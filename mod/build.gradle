@@ -7,7 +7,7 @@ plugins {
 // API), so it is applied without a version.
 apply plugin: 'fabric-loom'
 
-base { archivesName = 'farlands-g1-26.3-mod' }
+base { archivesName = 'farlands-g1' }
 
 repositories {
     maven { url 'https://maven.aliyun.com/repository/public' }
