@@ -1,47 +1,51 @@
-﻿# FarLands G2 路线图（宽化 / 弃 epoch）
+﻿# 修复路线图与交界点
 
-> 版本 0.1.0（权威：仓库根目录 VERSION）
+> 版本：见仓库根目录 `VERSION`（唯一权威）
 
-## 项目定位
+原则：**每条修复线独立推进，每次只修到一个交界点；交界点之间的一切中间态用开关隔离，绝不混入主线。**
 
-G2 = 沿用 G1 的全部经验与工具链，但**放弃 epoch（local 域）路线**，改走**全链路宽化**：
-引擎自身以真实坐标运行（int → long/BigInteger 容器 + 128 位存储 key），从而让**真实的距离现象**
-（地形采样、实体、渲染、碰撞、tick）都能发生，而不是被 local 域屏蔽。
+> 状态（2026-09-23）：A–F 全部完成（E5，2026-09-20）；当前进入"远域现象研究"域（F0/R10）。
+> 历史设计文档（E 线、宽化线）已归档到 `docs/archive/`。
 
-> 基线：G2 初始提交 = G1 代码基线（可构建、可用）。`epoch` 相关代码将随宽化推进逐步移除。
+## 修复线
 
-## 为什么另起 G2（G1 的边界）
+| 线 | 内容 | 状态 |
+|---|---|---|
+| **A 稳定线** | 2^31 可玩不崩（矿井跳过、生成限流、包节流、光照守卫、看门狗） | ✅ J1 |
+| **B 容器宽化线** | int→long 容器（Vec3i/BlockPos/ChunkPos/SectionPos/NoiseChunk 带 origin） | ✅ J2 |
+| **C 统一投影线** | 单一投影函数（FarProjection.unwrapX/Z 为唯一块域约定） | ✅ J2 |
+| **D 生成连续性线** | 2^31 无缝（RealContext、含水层、表层规则） | ✅ J3 |
+| **E 存储/纪元线** | 2^63 区块寻址（最终架构：local 域 + identity jar + epoch） | ✅ E4/E5 |
+| **F 消费者线** | 光照/实体/tick/结构 | ✅ J5 |
 
-- G1（epoch 路线）= 当年设计账本里的"路线 B 滑动 epoch"：引擎只看 local int 域 →
-  可玩、可旅行、可研究地形量化。
-- G1 的硬边界：实体 / 渲染 / 交互全在 local → **2^53 以上的非地形精度现象不会发生**；
-  >1.8e308 地形是 Infinity 固定值。
-- G2（路线 A）= 真 128 位：见 `docs/archive/WIDE-DESIGN.md`（已随基线带入）。
+## 交界点（可验证的里程碑）
 
-## 依赖序（不是进度序）
+```
+J1 [A]   稳定版：出生点正常、2^31 不卡不 OOM、有缝但可玩            ✅ 2026-08-15
+J2 [B+C] 全部块域访问器路由 FarProjection；正常坐标区逐位零变化      ✅ 2026-08
+J3 [D]   2^31 两侧地形连续、无沟、正负半轴各唯一                    ✅ 2026-08-18
+J4 [E]   2^63 区块寻址不碰撞；光照在 2^30 内正常、以外安全降级       ✅
+J5 [F]   2^63 里程碑：光照/实体/tick/结构全通                       ✅
+```
 
-1. **宽容器**：`Vec3i / BlockPos / ChunkPos / SectionPos` 等 int → long/BigInteger（当前里程碑）
-2. **含水层宽化**：2^31 沟的直接根因（`minGridX/Y/Z` → long，缓存填充循环坐标从宽 origin 推导）
-3. **噪声采样双域 → 单域**：宽 origin + `getBlockXDouble` 宽域
-4. **128 位存储 key**：光照（SectionPos）、区块存储（ChunkPos）的 64 位打包 long 换成长对/BigInteger
-5. **消费者**：光照、实体、tick、结构逐个打通（看门狗 / jstack 兜底）
+## 后续里程碑（现象研究域）
 
-## 交界点（可验证里程碑）
-
-| 编号 | 内容 | 验收 | 状态 |
-|---|---|---|---|
-| W1 | 宽容器（int → long/BigInteger） | 正常坐标逐位零变化；越界不再回绕 | ⏳ |
-| W2 | 含水层宽化 | 2^31 处无沟；与 D 线等价 | ⏳ |
-| W3 | 噪声单域 | 宽 origin 采样连续 | ⏳ |
-| W4 | 128 位存储 key | 2^63 区块 / 光照 key 不碰撞 | ⏳ |
-| W5 | 消费者全通 | 2^63 光照 / 实体 / tick / 结构 | ⏳ |
+| 阶段 | 内容 | 状态 |
+|---|---|---|
+| E4 | 2^31-1 边界跨越（地形连贯 + AABB/挖掘/放置） | ✅ 2026-09-19 |
+| E5 | 任意距离传送（/realtp、归档重定位、BigInteger 精确纪元） | ✅ 2026-09-20 |
+| S0/F0 | 实验基建与干扰基线（WG 指纹、world-diff、vanilla-rig、确定性协议） | ✅ 2026-09-22 |
+| F0 修复 | BlockPos 打包加宽 bug（hashCode/迭代顺序 → 特征放置差异） | ✅ 2026-09-22 |
+| 现象表 | 2^53/2^55/2^56/2^63 量化；~1.8088e24 远地起点；>2.43e27 未终止 | 见 docs/EXPERIMENTS.md §8 |
+| 待办 | 终止点二分、地下层起点标定、L1/L2 噪声层实验 | 进行中 |
 
 ## 隔离机制
 
-- 走开关隔离（继承 G1）：每条线一个开关，整线通过交界点才并入默认构建。
-- `farlands.wide` 等 flags 语义沿用；epoch 相关开关在迁移完成前保留为回退。
+- 每条线一个开关：`farlands.wide`(B) / `farlands.continuity`(D) / `farlands.epoch`(E)
+- **只有"整线完成并通过交界点验收"才并入默认构建**
+- 每到一个交界点 = 一个 git 提交
 
-## 铁律（继承 G1）
+## 铁律（项目历史教训）
 
 1. 域账本先行（先理清坐标域再动代码）
 2. 验证代码真的在跑（flush、构建失败禁止部署、版本行、jar 标记）
@@ -49,18 +53,12 @@ G2 = 沿用 G1 的全部经验与工具链，但**放弃 epoch（local 域）路
 4. 每轮只改一个变量
 5. 双端共享状态先上日志
 
-## 当前状态
+## 当前状态（2026-09-24）
 
-- 基线：G1 代码（可构建）。已完成身份迁移（`farlands-g1` → `farlands-g2`，包 `com.farlands.g2`）。
-- W1/W2/W4 容器与含水层宽化、W5 部分消费者已完成（记录见 `docs/EXPERIMENTS.md` §7）。
-- **里程碑（2026-09-29 定）**：
-  - **M1（当前）**：可及域（chunk ∈ int 域 ⇒ 真实 block ±2^35）无回绕读写（diag=0）、`gen OK`、
-    正常坐标逐位不变。已知阻断（优先级）：bug A（surface 生物群系回绕崩溃）>
-    bug C（特征回绕写）> bug B（MAX−1/MAX 静默挂起，归 W4）。
-  - **M2**：W4（chunk key 128bit + 存档 + 客户端）→ headless 可在 chunk 2^49（真实 block 2^53）
-    生成并给出量化指纹（第一个现象的可测量形态）。
-  - **M3**：客户端/渲染 → 进游戏目视现象。
-  - 判据：只修挡 M1/M2 验收的；其余记账。
-- 观测侦察记录：`docs/EXPERIMENTS.md` §9；半成品分支 `wip/m1-surface-feature-wrap`（未验证）。
-- 随基线带入的历史结论：`docs/EXPERIMENTS.md`（现象表 / 起点随种子浮动）、
-  `docs/archive/WIDE-DESIGN.md`（宽化设计账本与当年失败链）。
+- 版本线：**1.0.1**（权威：仓库根目录 VERSION；1.0.0 有致命远域崩溃，必升）
+- 架构：local 域引擎（identity jar）+ BigInteger 精确纪元 + 归档式重定位
+- 实验域：F0 通过（BlockPos 修复后固体地形 = 原版，两轮一致）；现象表见 EXPERIMENTS §8
+- B 线（整数子系统真实坐标化）：13 处已真实坐标化；远域起点机测定案见 EXPERIMENTS §8.3 / FARLANDS-MECHANISM §8
+- 修复：`WgrPatch` 从未注入导致的远域崩溃、`/realtp` 极远采样低 1 ULP（FARLANDS-MECHANISM §9）
+- 红线：R1–R6 见 docs/USAGE.md；R7–R10 见 AGENTS.md
+- F3：真实坐标显示（精确 BigInteger）+ Local (in-epoch) + Epoch Laps (2^31) + Real double ULP

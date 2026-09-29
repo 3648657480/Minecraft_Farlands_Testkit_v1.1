@@ -1,6 +1,6 @@
 package farlands.probe;
 
-import com.farlands.g2.runtime.EndIslandMath;
+import com.farlands.g1.runtime.EndIslandMath;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.levelgen.LegacyRandomSource;
 import net.minecraft.world.level.levelgen.synth.SimplexNoise;

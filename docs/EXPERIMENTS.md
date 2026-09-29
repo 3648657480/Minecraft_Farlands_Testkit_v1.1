@@ -1,6 +1,6 @@
-# 实验协议与记录（S0 / F0）
+﻿# 实验协议与记录（S0 / F0）
 
-> 版本 1.0.0（权威：仓库根目录 VERSION）
+> 版本：见仓库根目录 `VERSION`（唯一权威）
 > 适用红线：R5、R8、R9。本文档是地形生成器深层调试域的**唯一**实验规范与记录。
 > 违反任一前提的实验结论一律作废。
 
@@ -56,8 +56,10 @@ testgen 规格串：`0,0;62,62;62500,62500;625000,625000;1812500,1812500`
 | 关闭随机刻 | harness 设 `random_tick_speed=0` |
 | 保存 tick | delay+settle（固定） |
 
-**重要（dev 缓存）**：dev jar 的补丁组由 `G2JarProcessor.Spec` 缓存（flags 已纳入缓存键）。
-若结果可疑，先看构建日志 `[FarLands-G2] Scanned ... patched ...` 行确认补丁真的应用了。
+**重要（dev 缓存）**：dev jar 的补丁组由 `G1JarProcessor.Spec` 缓存；缓存键 =
+`wide/continuity/epoch/unlock` + `FarLandsPatcher.PATCH_REVISION`。
+**任何补丁集改动都必须 bump `PATCH_REVISION`**，否则 loom 会复用旧 jar（曾因此误判补丁是否生效）。
+若结果可疑，看构建日志 `[FarLands-G1] Scanned ... patched ...` 行确认补丁真的应用了。
 
 ### 2.3 无条件补丁集（flags 全关也生效）
 
@@ -128,15 +130,16 @@ testgen 规格串：`0,0;62,62;62500,62500;625000,625000;1812500,1812500`
 
 | 对象 | 结论 |
 |---|---|
-| `Vec3iPatch` | 只新增 `getRealX/Y/Z` 访问器，无调用方 → 惰性 |
+| `Vec3iPatch` | 新增 `getRealX/Y/Z` 访问器，**被 `AabbClipPatch` 调用**（改 `AABB.clip` 的 move 参数）→ 正常坐标下为恒等，无影响 |
 | `GsuPatch` | 客户端渲染器（GlobalSettingsUniform）→ 与地形无关 |
-| `WgrPatch` | 仅 `\|centerChunk\| > 134M` 触发（P3=625k chunk）→ 不触发 |
+| `WgrPatch` | 已改为 `isEpochActive()` 门控（原 `\|centerChunk\|>134M` 守卫在 local/epoch 域永不触发，且因幂等检测写错实际从未注入——见 WgrPatch 修复提交）。正常坐标下只是"查不到 chunk 返回 center"的兜底，不改变生成 |
 | `BoundingBoxPatch` | 正常坐标下 `minX/maxX` clamp 为 no-op；`getLength` 与原版一致（无 +1）；Beardifier 只用 `minX/maxX/isInside` → 正常坐标无影响（`getXSpan` 的 [1,256] clamp 仅在跨度 >256 时有别） |
 | `NoiseChunkMixin`（Aquifer 包装） | 无异常时纯委托 → 行为保持 |
-| `SurfaceSystemProbeMixin` | 只读日志 → 无行为 |
 
-**未排除**：`FunctionContextRealPatch.noiseOnly`（坐标重写）、mod 的 `NoiseChunkRealCoordsMixin`、
-其余常驻 mod mixin（`ChunkMapEpochMixin`、`GenerationChunkHolderMixin` 等）。
+**未排除**：`FunctionContextRealPatch.noiseOnly`（坐标重写）、mod 的 `NoiseChunkRealCoordsMixin`，
+以及 B 线真实坐标化的常驻 mod mixin 组。
+注：`SurfaceSystemProbeMixin`、`ChunkMapEpochMixin`、`GenerationChunkHolderMixin` 从未注册进任何
+`farlands-*.mixins.json`，属死代码，已随清理批次删除。
 
 ---
 
@@ -166,92 +169,6 @@ testgen 规格串：`0,0;62,62;62500,62500;625000,625000;1812500,1812500`
 
 ---
 
-## 7. W5-E：2^31 缝上区块生成刷怪死循环（NaturalSpawner）
-
-- 日期：2026-09-29
-- 假设：`NaturalSpawner.spawnMobsForChunkGeneration` 用 int 计算候选窗口 `[xo, xo+16)`
-  （`xo = ChunkPos.getMinBlockX() = chunkX<<4`）。当 `xo+16` 在 2^31 缝上溢出时，窗口判定
-  `x < xo+16` 永远为真/永远为假，重采样 `while` 循环不终止 → 服务端 tick 挂起（Watchdog STUCK）。
-- 参数：种子 `12345`；坐标 `(134217727,46656)`（`forest`，CREATURE 非空）；
-  wide=true continuity=true epoch=false；`-Dmax.bg.threads=1`；`Settle=20`；其余同 §2.2。
-- 版本标记：
-  - 对照（补丁集临时去掉 `NaturalSpawnerWidePatch`，PATCH_REVISION=27 临时构建）：
-    `[FarLands-G2] Scanned 10952 classes, patched 57`
-  - 修复（PATCH_REVISION=26，含 `NaturalSpawnerWidePatch`）：
-    `[FarLands-G2] Scanned 10952 classes, patched 58`，
-    `NaturalSpawnerWidePatch (wide creature spawn at 2^31): 1`
-- 预期（对照）：服务端在 `generateSpawn` 阶段挂起；Watchdog 报 STUCK/RUNNABLE，栈顶为
-  `NaturalSpawner.spawnMobsForChunkGeneration`。
-- 实测（对照）：`[Watchdog] STUCK thread=Worker-Main-8 state=RUNNABLE`；
-  `NaturalSpawner.spawnMobsForChunkGeneration(NaturalSpawner.java:523)` →
-  `NoiseBasedChunkGenerator.spawnOriginalMobs(:504)` → `ChunkStatusTasks.generateSpawn(:131)`；
-  60 s 后 Watchdog 强制关闭。
-- 实测（修复）：同坐标 `gen OK`（无 STUCK）。bytecode 复验（javap）：
-  `ChunkPos.getMinBlockXLong/getMinBlockZLong` 进入方法；窗口判定为 long `lcmp`；
-  `getTopNonCollidingPos` 描述符 `(LevelReader,EntityType,long,long)`；
-  与原版 RNG 调用序列逐项一致（13 次调用，顺序相同）。
-- 结论：**在本实验条件下**，2^31 缝上的 `(134217727, z)` 与镜像 `(-134217729, z)` 在 CREATURE
-  非空生物群系会触发该 int 窗口溢出死循环；宽化后同条件不再复现。此结论仅适用于上述条件
-  （R10：不构成对外部记录的否定或"更准确"声称）。
-- 证据：`exp-spctrl.log`、`crash-2026-09-29_13.53.10-server.txt`、`exp-spfinal.log`、
-  `exp-spdetA.log` / `exp-spdetB.log`（修复后同坐标 `gen OK`）。
-
-### 7.1 远域 WG 指纹不可复现（预存观察，非本轮引入）
-
-- 同构建、同坐标 `(134217727,46656)`、背靠背两次：`surf=a56522585a67 floor=021ce9138846` 与
-  `surf=88534b3d37a1 floor=f057a32b3690`（`topY=72`、biome 相同）。
-- 海洋坐标 `(134217727,0)` 的既有日志（无刷怪路径参与）也出现多种 floor 值。
-- 因此 2^31 远域的 WG 指纹**不满足 §2.1 的同配置可复现性**；本轮仅把"挂起/不挂起"作为该
-  坐标的判定量，未从远域哈希下结论；机制未在本轮归因。
-
-### 7.2 未处理：trees 远读（不同路径）
-
-- 现象（用户提供）：`placed_feature / trees_birch_and_oak_leaf_litter` 生成期出现
-  "unsafe terrain read ... chunk [-132342728,-3] while generating [-134217725,-3]
-  (distance: 1874997)"。
-- 该读取发生在特征放置状态，不在 `spawnMobsForChunkGeneration`（SPAWN 状态）路径上；
-  本轮未定位、未修改，列为遗留项。
-
-### 7.3 W5-F：spawn 状态内仍残留的 int 回绕（位置换算）— 已修复
-
-- 日期：2026-09-29
-- 假设：W5-E 宽化了 `spawnMobsForChunkGeneration` 的候选列，但候选的 double 坐标换算回
-  `BlockPos` 仍走 int 域：`NaturalSpawner` 的 `BlockPos.containing(fx,y,fz)`、
-  `Entity.setPosRaw` 缓存的 `blockPosition`、`LevelReader.containsAnyLiquid` 的
-  `Mth.floor..Mth.ceil` 循环、`WorldGenRegion.addFreshEntity` 的 section 换算。
-  2^31 之后这些位置落到镜像负半轴：spawn 状态读取写区外的区块，且
-  `containsAnyLiquid` 的 floor 回绕 + ceil 饱和形成约 4.29e9 次迭代循环 →
-  `Mob.checkSpawnObstruction` 空转，Watchdog STUCK。
-- 参数：种子 `12345`；坐标 `(134217731,1025)`（镜像生物群系 plains，实际为 forest）；
-  wide=true continuity=true epoch=false；`-Dmax.bg.threads=1`。
-- 版本标记：修复前 PATCH_REVISION=26（对照，临时打开 far-read 诊断）：
-  `[FarLands-G2][diag] FAR read chunk=(-134217725,1025) center=(134217731,1025) writeRadius=-1 step=minecraft:spawn`，
-  调用链 `Mob.checkSpawnObstruction → LevelReader.containsAnyLiquid`；随后
-  `[Watchdog] STUCK thread=Worker-Main-3 state=RUNNABLE`，60 s 强制关闭
-  （`crash-2026-09-29_15.05.28-server.txt`）。修复后 PATCH_REVISION=28
-  （27 为首版修复、28 为 BlockPos ctor 匹配加固后的最终构建）。
-- 预期（修复）：同坐标 `gen OK`；spawn 状态 0 条 unsafe read；0 次 STUCK。
-- 实测（修复）：`(134217731,1025)`、`(134217727,46656)`、`(134217731,46656)` 均 `gen OK`；
-  无 `step: minecraft:spawn` 的 unsafe read；STUCK=0；spawn 尝试坐标为真实宽值
-  （`x=2147483708 z=16408`，类型 pig）。
-- 正常坐标复验（逐位不变）：`(0,0) surf=b9216bad2029 floor=8936c275d063 biome=4bf4e2ea5526`；
-  `(62,62) floor=8682357e5167 biome=bb77ccfc9cac`。
-- bytecode 复验（javap，REV27 合并 jar）：`NaturalSpawner` 内
-  `java/lang/Math.floor` + `BlockPos.<init>(JJJ)`；`Entity.setPosRaw` 内
-  `Mth.lfloor`×3 + `BlockPos.<init>(JJJ)`；`LevelReader.containsAnyLiquid` 使用
-  `Mth.lfloor`/`Mth.ceilLong` 与 long 循环；`WorldGenRegion.addFreshEntity` 使用
-  `entity.getX/getZ + Mth.lfloor >> 4`。
-- 结论：**在本实验条件下**，spawn 状态残留的 int 回绕位于"实拟坐标→BlockPos"的换算点；
-  宽化后同条件不再挂起、不再产生 spawn 状态写区外读取。此结论仅适用于上述条件（R10）。
-- 遗留（本轮未改）：`spawnOriginalMobs` 的生物群系 holder 仍由
-  `chunkPos.getWorldPosition()`（int 回绕）经 `BiomeManager.getBiome` 取得，远域可能选到
-  镜像生物群系（本例 forest→plains）；trees 远读同 §7.2。
-- 证据：`exp-s2x-attempt.log`（对照，挂起+STUCK）、`exp-s2x-fix1.log`、
-  `exp-s2x-final.log`、`exp-s2x-final-nodiag.log`（spawn 状态 unsafe read=0、STUCK=0）、
-  `exp-s2n-final.log`（正常坐标指纹逐位不变）。
-
----
-
 ## 8. 远域现象表（本项目实验条件下的实测结果）
 
 > **表述原则（R10）**：本表全部数值均为**特定实验条件下的特定结果**，不构成对 Minecraft Wiki
@@ -265,24 +182,25 @@ testgen 规格串：`0,0;62,62;62500,62500;625000,625000;1812500,1812500`
 | 2^55 = 36,028,797,018,963,968 | 主地形量化：规则阶梯/条带（奶酪状） | ulp = 8 > 格宽 4 | 本项目条件下已测试 |
 | 2^56 = 72,057,594,037,927,936 | 平板状结构 + 水面瓷砖（16 格） | ulp = 16 | 本项目条件下已测试 |
 | 2^63 = 9,223,372,036,854,775,808 | 同质拼图（128 chunk 均匀块） | ulp = 2048 | 本项目条件下已测试 |
-| **1,808,764,368,950,000,000,099,728**（≈1.80876436895×10^24） | 本项目条件下测得的"主地形改变/条板墙结构"起点（**种子 `-7820689566140440746`**） | 疑似 `PerlinNoise.wrap()` 取整失效（待归因） | 本项目条件下实测（人工二分） |
+| **1,808,764,368,955,220,493,860,864**（桶 **k0**，≈1.80876436895522×10^24） | **主噪声损毁 onset**：地表冲到接近建造上限、条板墙结构 | `PerlinNoise.wrap()` 的 `+0.5` 误舍入（`2⁸⁸/171.103` 需 +1 上取整才触发折叠） | 本项目条件下**机测**（`topY` 扫描，2 种子一致；见 §8.3） |
+| ~~1,808,764,368,950,000,000,099,728~~（旧记录，≈低 19448 ULP） | **作废**（落在 onset 之下，故"起点对不上"） | — | 已由 §8.3 取代 |
 | >2.43×10^27 | 本项目条件下地形未终止，仅高度重复 | — | 本项目条件下实测 |
 
 **级联性质（本项目条件下的观察）**：在本管线的实验条件中，不存在单一"起点"——各噪声 wrap
 失效阈值不同，按层先后崩坏（地下先、地表后）。因此本项目的记录方式为分层阈值，而非单点。
 
-**与 Wiki 记录值的对照**：Wiki 记录 1,808,764,368,955,220,466,364,897；本项目实测
-1,808,764,368,950,000,000,099,728。两者相差 5.22×10^12 格。**该差异不作优劣判断**——
-Wiki 记录基于其自身实验条件，本项目结果基于自研管线，二者不可直接比较（见 R10）。
-**注意**：该差距的一部分也可能来自**种子不同**（见 §8.1）——对照只有在同种子同 epoch 下才有效。
+**与"编年史/外部"记录值的对照**：外部记为 1,808,764,368,955,220,466,364,897；本项目机测 onset
+= 桶 **k0** = 1,808,764,368,955,220,493,860,864。两者落在**同一个 double 桶**内
+（该量级 ULP = 2²⁸，最小可分辨粒度就是一个桶）→ **1 个 ULP 内一致**。**不作优劣判断**（R10）。
+旧记录 1,808,764,368,950,000,000,099,728 低 19448 ULP、在 onset 之下，**已作废**。
 
 ### 8.1 "精确起点坐标"是浮动的（不存在普适值）
 
 - **固定层（与种子无关）**：量化档位只由**量级**决定——2^53 起 ulp=2、2^55=8、2^56=16、2^63=2048…
   （double 精度效应，任何种子相同）。
-- **浮动层（与种子绑定）**：某个量级上"看不看得见条带/墙结构"取决于**噪声场**，而噪声场由**种子**决定
-  → **视觉上的"起点坐标"随种子浮动**。上表 `1,808,764,368,950,000,000,099,728` 是
-  **种子 `-7820689566140440746`** 条件下的结果；换种子会挪位。
+- **浮动层（与种子绑定）**：某量级上"看不看得见条带/墙结构"取决于**噪声场**，而噪声场由**种子**决定
+  → **视觉上的"起点坐标"随种子浮动**。但要区分：**主噪声损毁 onset 是固定的**（桶 k0，与种子无关，
+  见 §8.3）；随种子浮动的只是级联里**更早、更弱的层**（约 2⁶⁰–2⁷⁵ 的地表条带/变平）。
 - **第三变量（epoch 精确值）**：采样 = `epoch.double + local`；在 1.8e24 处相邻方块被压进同一 ULP
   （≈2.68×10^8 格），"结构从哪一格出现"还取决于 epoch 取的那个精确数值。
 - **结论**：不存在普适的"精确起点坐标"。可复现的只有"**量级阈值**（种子无关）" +
@@ -310,38 +228,82 @@ Wiki 记录基于其自身实验条件，本项目结果基于自研管线，二
 **F3 显示（本项目 1.0.0）**：XYZ/Block/Chunk 显示真实坐标（超 double 精度用 BigInteger 精确值）；
 另有 `Local (in-epoch)`、`Epoch ... Laps (2^31)`、`Real double ULP` 行。
 
+### 8.3 起点机测定案（2026-09-24，2 种子）
+
+**判据**（可机测，不靠目视）：主噪声损毁后地表冲到接近建造上限；读 testgen 的 `topY`。
+**方法**：`-Dfarlands.spawnset=<坐标>,100,<坐标>` 设 epoch → 生成 (0,0)/(62,62) → 读 `topY`。
+
+| 坐标 | seed 12345 | seed -7820689566140440746 | seed -7544029881582320318 |
+|---|---|---|---|
+| 1.3e24 / 1.5e24 / 1.7e24 / 1.805e24 | 62 | 62 | 62 |
+| 旧记录 `1.80876436895000e24` | 62 | – | – |
+| 桶 k0−2 `1808764368955219956979456` | – | – | 62 |
+| 桶 k0−1 `1808764368955220225425408` | 62 | 62 | 62 |
+| **桶 k0 `1808764368955220493860864`** | **252** | **251** | **252** |
+| 2^81 / 2^85 / 2^90 | 252 | 252 | 252 |
+
+> **3 种子复核（2026-09-27，seed `-7544029881582320318`）**：k0−2 / k0−1 / 1.5e24 → `topY=62`（正常）；
+> k0 / 2^81 → `topY=252`（损毁）。k0 的 WG 指纹示例：`(0,0) surf=ccaf8f77f456 floor=945e397591c5`、
+> `(62,62) surf=3e451c4ee96e floor=6fc9e118b055`，`biome=71776462bb38`。
+> 即 **onset 在 k0 处 1 ULP 突变、3 种子一致、可复现**。**注意**：`topY` 只捕捉**主噪声损毁**；
+> 更早、更弱的"肉眼条带/变平"层（约 2⁶⁰–2⁷⁵）**比 k0 早且随种子浮动**，不在此机测指标内。
+
+- **结论**：转折在 **1 个 ULP 内**、正好桶 **k0**、**两种子一致** → 主噪声 onset 固定、不随种子变。
+- 旧记录低 19448 ULP、在 onset 之下 → **作废**；onset = k0，与编年史/INF 同一 double（ULP=2²⁸）。
+- 理论式 `2⁸⁸/171.103` 落桶 k0−1（距 k0−1/k0 分界 0.0103 ULP）→ 需 **+1 上取整** 才触发折叠。
+- 更早的"地表条带/变平"（约 2⁶⁰–2⁷⁵）是级联里更早的弱层、随种子变，**与主噪声损毁无关**。
+- 证据：`exp-SCANA*-*.log`、`exp-SCANB-*.log`、`exp-NARROW-*`。
+- **不构成对外部记录的否定/更正**（R10）。
+
+### 8.4 可见「奶酪墙」的实测位置（2026-09-27，客户端）
+
+> **修正 §8.3 的误导**：k0 是**机测**主噪声 onset（`topY` 突变点），**但客户端在 k0 附近看不到“墙”**
+> ——k0 epoch 内（local 0 附近）是**一整片 256 平台**（扫 local 0→1e8：topY 全 252、floor 指纹相同）。
+
+**可见的「奶酪墙」（62↔256 / 漂浮板地形）在 epoch 的 local 边沿**：
+
+| 项 | 值 |
+|---|---|
+| 真实 X | **`1808764368955220359643137`** |
+| local X | `−134217727` = **−(2²⁷−1)** |
+| epoch | `1808764368955220493860864`（= k0） |
+| 关系 | 墙 = **epoch − (2²⁷−1)** = **epoch − 134,217,727** |
+| 观测 | MC 26.2 客户端，fork jar + 1.0.1；`/realtp`；F3 `Local (in-epoch) = (−134217727, 256, 0)`，地形为漂浮板/奶酪 |
+
+- **想看“边境之地（奶酪墙）”→ 去 `1808764368955220359643137`，不是 k0**
+  （k0 只有一片 256 平台、没有可见的墙——去 k0 只会看到平台/空气）。
+- **它会“动”的原因**：墙在 **local ±2²⁷**（local 域边界），真实坐标 = **epoch ± 2²⁷** → 换 epoch 就换位置。
+- **复现**：先 `/realtp 1808764368955220493860864 100 0`（把 epoch 设成 k0），再
+  `/realtp 1808764368955220359643137 100 0`。
+- 证据：F3 截图（2026-09-27）。
+- **R10**：本项目条件下的特定结果。
+
 ---
 
-## 9. M1 侦察：可及域扫描与 2^31 int 回绕边界（2026-09-29）
+## 9. B（整数子系统真实坐标化）记录
 
-- 目的：确定"当前可寻址域"（chunk ∈ int 域 ⇒ 真实 block ±2^35）的干净程度与剩余回绕点，
-  为后续修复定账（M1）。
-- 参数：种子 `12345`；wide=true continuity=true epoch=false；`-Dmax.bg.threads=1`；
-  `-Dfarlands.diag.farread=true`；fresh world；Settle=120；协议同 §2.2。
-- 预期（先写）：全部 `gen OK`、无 STUCK、无 unsafe read；本区间 double ulp=1 ⇒ 预期"无距离现象"；
-  任何异常记为 bug（现象自 2^53 block 起，需 W4 寻址才可达）。
-- 实测：
-  - `134217727,0`（2^27，对照）/ `268435455,0` / `536870911,0` / `1073741823,0`（2^30）/
-    `1610612736,0`（3·2^29）：`gen OK`。
-  - `1610612736,0`：features 步刷屏
-    `Detected setBlock in a far chunk [1,0], pos: MutableBlockPos{x=16..31, y=62, z=16..31}`——
-    特征回绕写（**bug C**，与 §7.2 trees 远读同类）。
-  - `2147482646,0`（MAX−1002）：`generateSurface` 抛
-    `IllegalArgumentException: Requested out of range value (-1004,-1) from
-    StaticCache2D[2147482635,-9,2147482656,12]`；栈
-    `SurfaceSystem.buildSurface(:124) → BiomeManager.getBiome(:79) → LevelReader.getNoiseBiome(:64)
-    → WorldGenRegion.getChunk(:128)`；worker 死亡后 future 永不完成 → 60 s Watchdog（**bug A**）。
-  - `2147483646,0` / `2147483647,0`（MAX−1 / MAX）：静默挂起——无异常、无 RUNNABLE worker、
-    future 挂起（**bug B**，疑似 int 上界/区域边界，归 W4 域；不追）。
-  - 负侧镜像（`-2147483646` / `-2147483647`）未测（被 bug B 阻塞）。
-- 结论（本实验条件下，R10）：
-  1. 2^27~2^30 段未见回绕异常；3·2^29 起 features 出现回绕写；MAX−1002 起 surface 步崩溃；
-     MAX−1/MAX 静默挂起。
-  2. 可及域内**无距离现象**；因此可及域内一切异常均为 int 回绕 bug，
-     不存在"把现象修坏"的问题。
-  3. "静默挂起"≠"没崩溃"：road1/cei1/cei2 的挂起无异常、无 worker；bis1 为 worker 抛异常后
-     future 永不完成。今后挂起必须检查 `Caught exception in thread` 与未来状态。
-- 证据：`logs/m1-recon-20260929/`（`exp-road1.log` / `exp-cei1.log` / `exp-cei2.log` /
-  `exp-bis1.log` + `crash-2026-09-29_16.06.04 / 16.33.19 / 16.46.15-server.txt`；`logs/` 未跟踪）。
-- 后续：修 bug A（surface 生物群系宽化）＋ bug C（特征回绕写）；bug B 记账给 W4。
-  半成品存于分支 `wip/m1-surface-feature-wrap`（未验证，勿并入）。
+### B-1 末地岛屿密度（`EndIslandDensityFunction`）—— 通过
+
+- 日期：2026-09-24
+- 假设：把 `getHeightValue(islandNoise, blockX()/8, blockZ()/8)` 的 **int local section**
+  换成真实 section（宽版），远域不再按 local int 重复；正常坐标逐位零变化。
+- 参数：种子 `12345`；flag wide/continuity/epoch=true；`-Dim the_end`；
+  `-Dfarlands.spawnset=<epoch>,100,0`；`Settle=200`；WG 指纹仪器（§2）。
+- 版本标记：`[FarLands-G1] 1.0.0 epoch build`；`[FarLands-Test] dimension=minecraft:the_end`。
+- 预期：正常 epoch=0 与 vanilla-rig 逐位一致；epoch 2^32 vs 2^33 指纹不同。
+- 实测（WG 指纹，surf=floor）：
+  - 正常：mod (0,0)=`4f2ee214f69f`、(62,62)=`5f4ecdb7b71c`、(25000,25000)=`5f4ecdb7b71c`
+    = vanilla-rig；`worldDiff -Pdim=the_end` IDENTICAL（3/3 full 相同，combined hash 同）。
+  - 远域：epoch 2^32 → (0,0)=`d6f4a44b7018`、(62,62)=`da1504748017`；
+    epoch 2^33 → (0,0)=`8813938d4b2c`、(62,62)=`b0b9fdb53ac2`（不同）。
+  - A/B（临时移除 `DensityFunctionsEndIslandMixin`，E=2^32）：(62,62)=`5f4ecdb7b71c`
+    （= epoch=0）→ 未补丁时 local 重复。
+- 数值探针（`:mod:endIslandProbe`）：正常 section（含 int 溢出区）3 种子 72033 点 0 mismatch；
+  `2^28` 走 vanilla-int、`2^28+1` 走 wide；广域 epoch 2^32/2^33 宽版不同、local 版相同。
+- 修正：原纯 double 版在 `section ≥ 32768`（vanilla int 平方溢出，末地世界边界内）与 vanilla 不一致；
+  改为 `|section| ≤ 2^28` 调 vanilla int 版、超出才 wide（`EndIslandMath`）。
+- 结论：本项目条件下，末地岛屿密度已真实坐标化；正常坐标（vanilla 全部可达范围）逐位零变化，
+  远域（epoch 2^32/2^33）不再周期。**不构成对外部记录的否定/更正**（R10）。
+- 证据：`exp-B-end-norm2-{mod,van}.log`、`exp-B-end-E232b.log`、`exp-B-end-E233b.log`、
+  `exp-B-end-E232-nomix.log`、`report-B-end-norm2.txt`；代码 `EndIslandMath` + `DensityFunctionsEndIslandMixin`。
+- 待办：carver/feature（增量 2/3，代码层已改）按同样协议做无头验收。

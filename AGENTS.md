@@ -1,4 +1,4 @@
-# AGENTS.md
+﻿# AGENTS.md
 
 > Version 1.0.0 (authority: repo-root VERSION)
 
@@ -50,7 +50,7 @@ claims.
   (sampling).
 - Fork jar must be identity-patched (wide + continuity + epoch flags) and
   kept in sync with the mod's patch set. Mismatch = double conversion.
-- Config sources: the global template `config/farlands-g2.properties`
+- Config sources: the global template `config/farlands-g1.properties`
   (auto-created at init) and the per-world `farlands.properties` (set on the
   create-world FarLands tabs, or edited outside the game), with
   `-Dfarlands.<key>=<value>` JVM overrides on top. Invalid values halt the JVM

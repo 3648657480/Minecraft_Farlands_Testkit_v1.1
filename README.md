@@ -1,14 +1,16 @@
-# FarLands G2
+﻿# FarLands G1
 
 > [中文说明](README.zh-CN.md) | **English**
-> Version 0.1.0 (authority: repo-root VERSION)
+> Version: see repo-root `VERSION` (the single authority)
 
-Minecraft 26.2 Far Lands toolset (G2): **abandons the epoch / local-domain route**
-in favour of a full wide-coordinate engine (int -> long/BigInteger containers +
-128-bit storage keys), so real distance phenomena occur in every layer - terrain
-sampling, entities, rendering, collision, ticks - with no scaling and no fake
-coordinates. Baseline inherited from G1 (epoch route); the epoch code is removed
-as the wide route lands.
+> **1.0.0 has a fatal far-domain crash - upgrade to the latest version** (see
+> [CHANGELOG.md](CHANGELOG.md)). If your startup banner shows `1.0.0`, update.
+
+> **Status**: G1 is **paused as a "playable / studyable" release** - the
+> epoch / local-domain route has reached its design boundary.
+
+Minecraft 26.2 Far Lands toolset: real-coordinate exploration up to 2^63
+(eventually 1e306) - no scaling, no fake coordinates, real terrain.
 
 **Player guides**: [English](docs/USAGE.en.md) | [中文](docs/USAGE.md)
 
@@ -44,24 +46,58 @@ rewrites them in place on your machine.
 
 ## Requirements
 
-- Java 25 (the same runtime Minecraft 26.2 uses)
-- The official Minecraft 26.2 client jar, obtained by yourself
+- **Java 21 or newer (25 recommended)**. If `java -version` shows `1.8`, `java -jar` fails with
+  `UnsupportedClassVersionError` - the bundled `patch.bat` auto-picks Java 21+.
+- Your own legitimately obtained **Minecraft 26.2 client jar** (a named/mojmap version jar, e.g. the
+  Fabric `...\versions\26.2-Fabric 0.19.3\26.2-Fabric 0.19.3.jar`).
 
-## Build
+## Download (recommended - one file, no build needed)
+
+Grab the **latest** bundle `FarLands-G1-<version>.zip` from
+[Releases](https://github.com/3648657480/Minecraft_Farlands_Testkit/releases). **One download, it contains**:
+
+- `patcher-cli-<version>.jar` - the command-line patcher for your own client jar
+- `farlands-g1-mod-<version>.jar` - the Fabric mod
+- `docs/` (player guides) + `INSTALL.md` (one-page install) + `README` + `LICENSE`
+
+Unzip and follow `INSTALL.md`. **You do not need to build this project.**
+
+## Before you start (read this)
+
+1. **Remove / disable Fabric API** (`mods\fabric-api-*.jar`): this project is self-contained, and its mixins
+   conflict with Fabric API - keep **only** `farlands-g1-mod-*.jar` in `mods\`, otherwise the FarLands mixins may
+   not apply (e.g. no FarLands tabs on the create-world screen / no `farlands.properties`).
+2. **Version must match**: the patch targets **Minecraft 26.2 + Fabric Loader 0.19.3**; use `26.2-Fabric 0.19.3`.
+3. **You replace the version jar**: rename the patched `..._fork.jar` to the original version jar's name and
+   **replace the original** (back the original up first).
+4. **Disable your launcher's "file/integrity verification"**: the jar is rewritten and no longer Mojang-signed;
+   with verification on it is flagged as corrupt or auto-"repaired" (wiping the patch).
+5. **Prefer launching offline (do not sign in with a premium account)**: a modified client is incompatible with
+   the premium auth/integrity flow. (Supply your own legitimate game copy.)
+6. **Expected**: the patcher drops the 2 jar signature files, so the output has 2 fewer entries; all other entries
+   (lang, textures, directories) are preserved as-is.
+
+## Install
+
+1. **Back up**: copy the version's `26.2.jar` to `26.2.jar.bak`.
+2. **Patch**: run the bundled **`patch.bat`** (drag your client jar onto it; it auto-picks Java 21+ and
+   handles paths), or run `patcher-cli-<version>.jar` manually - see
+   [docs/USAGE.en.md](docs/USAGE.en.md) §1.1 for the command and path notes.
+3. **Replace**: use the fork jar as that version's jar.
+4. **Mod**: put `farlands-g1-mod-<version>.jar` into `mods/`.
+5. **Launch**: the banner `[FarLands-G1] <version> epoch build` means success.
+6. **Create world**: set epoch/terrain on the FarLands tabs.
+
+Full walkthrough: [docs/USAGE.en.md](docs/USAGE.en.md).
+
+## Build from source (developers only)
 
 ```
 gradlew clean build
 ```
 
-Produces `patcher-cli/build/libs/patcher-cli-1.0.0.jar` and
-`mod/build/libs/farlands-g2-mod-1.0.0.jar`.
-
-## Install
-
-1. Patch your own client jar with `patcher-cli-1.0.0.jar`; use the fork jar as the version jar (back up the original).
-2. Put `farlands-g2-mod-1.0.0.jar` into `mods/` and launch.
-3. Set epoch and terrain options on the FarLands tabs when creating a world.
-   Full walkthrough: [docs/USAGE.en.md](docs/USAGE.en.md).
+Artifacts land in `patcher-cli/build/libs/` and `mod/build/libs/`. Only needed if you
+want to change the code or compile it yourself.
 
 ## In-game
 
@@ -75,7 +111,23 @@ move to `world/farlands_epochs/`, the target epoch's archive is restored if it
 exists, and the middle is simply never generated. The player lands at local
 origin of the new epoch - same real coordinates, seamless terrain.
 
-## Distance phenomena
+## Distance phenomena (just teleport there - no bisecting)
+
+In-game `/realtp <x> 100 0` (lower render distance to 4-6 first). Seed-independent, reproducible:
+
+| To see | `/realtp <x> 100 0` |
+|---|---|
+| Quantization onset 2^53 | `9007199254740992` |
+| 2^55 regular bands | `36028797018963968` |
+| 2^56 slabs + tiles | `72057594037927936` |
+| 2^63 uniform puzzle | `9223372036854775808` |
+| **Far Lands "cheese wall" (the visible one)** | **`1808764368955220359643137`** |
+| 1e306 / double limit | `1e306` |
+
+(Do NOT go to k0 `1808764368955220493860864` for the wall - it is a flat 256 plateau; the visible
+cheese wall is at `1808764368955220359643137` = k0 - (2^27-1). See `docs/EXPERIMENTS.md` §8.4.)
+
+(Only the earlier weak-layer banding ~2^60-2^75 floats with the seed - research use.)
 
 Measurements, method and conditions live in
 [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md). They are specific results under
@@ -90,6 +142,7 @@ the red lines in [AGENTS.md](AGENTS.md) (R10).
 - [docs/REVIEW.md](docs/REVIEW.md) - architecture review (coordinate domains, mechanisms)
 - [docs/ROADMAP.md](docs/ROADMAP.md) - milestones and lessons
 - [docs/WORKFLOW.md](docs/WORKFLOW.md) - build/test/deploy workflow
+- [docs/UNLOCK-DESIGN.md](docs/UNLOCK-DESIGN.md) - unlock-mode design note (opt-in lab tool, not in the default build)
 - [AGENTS.md](AGENTS.md) - binding red lines (R7-R10) and the five iron rules
 - [docs/archive/](docs/archive/) - historical design notes (E line, wide containers)
 

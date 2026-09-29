@@ -2,7 +2,7 @@ param(
     [Parameter(Mandatory = $true)][string]$Tag,
     [string]$Wide = "true",
     [string]$Continuity = "true",
-    [string]$Epoch = "false",
+    [string]$Epoch = "true",
     [Parameter(Mandatory = $true)][string]$TestGen,
     [string]$SpawnSet = "",
     [string]$TestSpawn = "",
@@ -10,7 +10,7 @@ param(
     [int]$TimeoutMin = 12
 )
 
-$root = "C:\Project-G2"
+$root = "C:\Project-G1"
 $log = "C:\Users\EASON\AppData\Local\Temp\opencode\server-$Tag.log"
 Remove-Item $log -ErrorAction SilentlyContinue
 Remove-Item "$root\mod\run\world" -Recurse -Force -ErrorAction SilentlyContinue

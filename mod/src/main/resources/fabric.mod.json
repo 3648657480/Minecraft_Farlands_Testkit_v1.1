@@ -1,8 +1,8 @@
 {
     "schemaVersion": 1,
-    "id": "farlands-g2",
+    "id": "farlands-g1",
     "version": "${version}",
-    "name": "FarLands G2 Mod",
+    "name": "FarLands G1 Mod",
     "description": "Runtime support for the FarLands patched client (2^63 coordinates)",
     "authors": ["FarLands Dev"],
     "license": "MIT",
@@ -12,7 +12,7 @@
         "minecraft": "${minecraft_version}"
     },
     "entrypoints": {
-        "main": ["com.farlands.g2.G2Mod"]
+        "main": ["com.farlands.g1.G1Mod"]
     },
     "mixins": [
         "farlands-core.mixins.json",

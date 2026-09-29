@@ -1,6 +1,7 @@
-# FarLands G2 使用手册
+﻿# FarLands G1 使用手册
 
-> 版本 1.0.0（权威：仓库根目录 VERSION）
+> 版本：见仓库根目录 `VERSION`（唯一权威）
+> **1.0.0 有致命远域崩溃，请升级到 1.0.1**（见 CHANGELOG.md）。
 > 文体：严格尊重体（Strict Respect Style）。
 > 指令式，但解释理由；零容忍，但后果已验证；给自由，但不纵容无知。
 > 本手册所有后果均标注验证状态。未验证项默认按红线对待。
@@ -11,20 +12,35 @@
 
 ### 1.1 安装
 
+先从 [Releases](https://github.com/3648657480/Minecraft_Farlands_Testkit/releases) 下载**最新版分发包**
+`FarLands-G1-<版本>.zip`。**一个文件**，解压后含 `patcher-cli-<版本>.jar`、`farlands-g1-mod-<版本>.jar`
+与 `docs/`（`<版本>` = 发布页 / 仓库根 `VERSION`；**无需自行编译**）。
+
+**环境前提**：Java **21 或更新（推荐 25）**。⚠️ 若 `java -version` 显示 `1.8`，直接 `java -jar`
+会报 `UnsupportedClassVersionError`——请用分发包里的 `patch.bat`（自动挑 Java 21+），或手动换成
+Java 21+ 的完整路径。输入 jar 需为**命名（mojmap）的** 26.2 版本 jar（如 Fabric 的
+`...\versions\26.2-Fabric 0.19.3\26.2-Fabric 0.19.3.jar`）。
+
 执行：
 
-1. 备份原版 jar（复制为 `<版本>.jar.bak`）
-2. 打补丁：
+1. 备份原版 jar（复制为 `26.2.jar.bak`）
+2. 打补丁——**方式 A（推荐）**：把客户端 jar **拖到 `patch.bat` 上**（自动找 Java 21+、在 jar 同目录
+   生成 `..._fork.jar`）。
+   **方式 B（手动）**：先 `cd` 到分发包目录，`--in/--out` 写完整路径：
 
 ```powershell
 java "-Dfarlands.wide=true" "-Dfarlands.continuity=true" "-Dfarlands.epoch=true" `
-  -jar patcher-cli-1.0.0.jar `
-  --in <官方26.2.jar> --out <fork.jar>
+  -jar patcher-cli-<版本>.jar `
+  --in  "<你的 26.2 客户端 jar 完整路径>" `
+  --out "<输出 fork jar 完整路径>"
 ```
 
+   （若默认 `java` 是 1.8，把 `java` 换成 Java 21+ 的完整路径，如 `C:\Program Files\Java\jdk-21\bin\java.exe`。
+   `--out` 指向的文件不能已存在。）
+
 3. 用 fork jar 替换版本目录下的同名 jar
-4. 将 `farlands-g2-mod-1.0.0.jar` 放入 `mods\`
-5. 启动
+4. 将 `farlands-g1-mod-<版本>.jar` 放入 `mods\`
+5. 启动（横幅 `[FarLands-G1] <版本> epoch build` 即成功）
 
 ### 1.2 传送
 
@@ -43,7 +59,7 @@ java "-Dfarlands.wide=true" "-Dfarlands.continuity=true" "-Dfarlands.epoch=true"
 配置在**创建世界之前**设定，或**退出世界后**编辑文件，**绝不在运行中的世界内改配置**：
 
 1. **创建世界界面**：三个标签页（**FarLands** 纪元与重定位、**地形 / Terrain** 地形策略、**测试 / Test** 测试工具键）在生成前写入 `farlands.properties`。
-2. **全局模板**：`config\farlands-g2.properties`（模组初始化时自动创建）——新世界的默认值。
+2. **全局模板**：`config\farlands-g1.properties`（模组初始化时自动创建）——新世界的默认值。
 3. **世界文件**：`<世界目录>\farlands.properties`——只能在**世界外**编辑，重新进入世界后生效。
 
 逐项详解见 [配置指南](CONFIG.md) §0。
@@ -214,12 +230,26 @@ R7（后果描述写实）、R8（严谨严格）、R9（地形生成器深层�
 
 ---
 
-## 附录：现象坐标
+## 附录：现象坐标（直接去看，不用二分）
 
-远域现象（坐标、机制、验证状态）见 [EXPERIMENTS.md](EXPERIMENTS.md) §8
-（本项目实验条件下的特定结果，红线 R10）。
+**直接 `/realtp <x> 100 0` 传过去即可**（先把渲染距离降到 4–6）。以下坐标在本管线
+**与种子无关、可复现**：
 
-**重要：现象"起点坐标"随种子浮动。**
+| 想看 | `/realtp <x> 100 0` |
+|---|---|
+| 量化起点 2⁵³ | `9007199254740992` |
+| 2⁵⁵ 规则条带 | `36028797018963968` |
+| 2⁵⁶ 平板 + 瓷砖 | `72057594037927936` |
+| 2⁶³ 均匀拼图 | `9223372036854775808` |
+| **边境之地「奶酪墙」（想看的那个）** | **`1808764368955220359643137`**（= k0 − 2²⁷+1，epoch 边沿） |
+| 1e306 / double 极限 | `1e306` |
 
-- 量级阈值（2^53 / 2^55 / 2^56 / 2^63）与**种子无关**；但"在哪一格开始出现条带/墙结构"由**种子**（以及 epoch 的精确值）决定。
-- 所以记录里的坐标是**特定种子下的结果**，不是普适坐标；换种子请重新二分（方法见 [EXPERIMENTS.md](EXPERIMENTS.md) §8.1/§8.2），并连同种子一起记录。
+> ⚠️ **别去 k0（`1808764368955220493860864`）找墙**：那是“主噪声 onset”的机测点，
+> 但在客户端那里只有**一整片 256 平台**（没有可见的墙/边界）。**可见的奶酪墙在
+> `1808764368955220359643137`**（= k0 − (2²⁷−1)）。详见 [EXPERIMENTS.md](EXPERIMENTS.md) §8.4。
+
+- 上面这些是**量级 / 桶阈值**，**与种子无关、无需二分**。机测（3 个种子）显示：k0 处
+  地表 1 ULP 内直接突变（`topY` 62 → 252），3 种子一致（见 [EXPERIMENTS.md](EXPERIMENTS.md) §8.3）。
+- **只有**“级联里更早、更弱的肉眼条带 / 变平层”（约 2⁶⁰–2⁷⁵）**才**随种子浮动——那是**研究用途**，
+  不是“看边境之地”所必需；要研究它再做二分（[EXPERIMENTS.md](EXPERIMENTS.md) §8.1/§8.2）。
+- 表述原则（R10）：本篇数值均为本项目实验条件下的特定结果。

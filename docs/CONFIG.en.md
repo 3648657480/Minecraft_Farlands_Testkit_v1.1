@@ -1,6 +1,6 @@
-# FarLands G2 Configuration Guide
+﻿# FarLands G1 Configuration Guide
 
-> Version 1.0.0 (authority: repo-root VERSION)
+> Version: see repo-root `VERSION` (the single authority)
 > Style: Strict Respect Style. The single configuration reference: global
 > template, create-world tabs, world file, and per-key details.
 > Every consequence carries a verification status. Unverified items are
@@ -15,12 +15,12 @@ Configuration has three sources, in priority order (high -> low):
 ```
 JVM override   -Dfarlands.<key>=<value>              at process start
   > world file   <world folder>\farlands.properties    at world load
-    > global template  config\farlands-g2.properties   created at mod init
+    > global template  config\farlands-g1.properties   created at mod init
 ```
 
 ### 0.1 Global template
 
-File: `config\farlands-g2.properties` (Fabric config dir).
+File: `config\farlands-g1.properties` (Fabric config dir).
 
 Created: **at mod init**, before any world exists, auto-created with documented
 defaults.
@@ -567,7 +567,7 @@ template.
 
 ### 8.2 Global template
 
-- Path: `config\farlands-g2.properties` (Fabric config dir)
+- Path: `config\farlands-g1.properties` (Fabric config dir)
 - Auto-created at mod init (before any world), with documented defaults
 - New worlds (with or without the screen) inherit it
 - A dedicated server has no screen and uses the global template directly

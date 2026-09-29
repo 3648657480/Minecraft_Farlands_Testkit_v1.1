@@ -1,6 +1,6 @@
-# 工作流速查（FarLands G2）
+﻿# 工作流速查（FarLands G1）
 
-> 版本 1.0.0（权威：仓库根目录 VERSION）
+> 版本：见仓库根目录 `VERSION`（唯一权威）
 
 ## 构建
 
@@ -9,7 +9,7 @@ cd C:\Project-G1
 .\gradlew.bat :patcher-cli:build :mod:build --no-daemon
 ```
 
-产物：`mod/build/libs/farlands-g2-mod-1.0.0.jar`（mod）
+产物：`mod/build/libs/farlands-g1-mod-1.0.0.jar`（mod）
 + `patcher-cli/build/libs/patcher-cli-1.0.0.jar`（补丁工具）
 
 版本号来自仓库根目录 `VERSION`（唯一权威），并进入 `fabric.mod.json` 与 jar 名。
@@ -77,16 +77,16 @@ tools\exp-run.ps1 -Tag F0-x -OutDir <证据目录> -TestGen "0,0;62,62;..." `
 /realtp <targets> <x> <y> <z>    实体传送（命令方块可用）
 ```
 
-世界配置见 [CONFIG.md](CONFIG.md)：全局模板 `config/farlands-g2.properties` +
+世界配置见 [CONFIG.md](CONFIG.md)：全局模板 `config/farlands-g1.properties` +
 创建世界界面 FarLands 标签页 + `<世界>/farlands.properties`。
 
 ## 日志标记
 
 | 标记 | 来源 |
 |---|---|
-| `[FarLands-G2] <version> epoch build (realtp + relocate)` | mod 版本，`<version>` 来自仓库根目录 VERSION（测试第一项必看） |
-| `[FarLands-G2] EPOCH set to real (...)` | epoch 设定（from farlands.properties / spawnset） |
-| `[FarLands-G2] config auto-created` | 新世界自动初始化 |
+| `[FarLands-G1] <version> epoch build (realtp + relocate)` | mod 版本，`<version>` 来自仓库根目录 VERSION（测试第一项必看） |
+| `[FarLands-G1] EPOCH set to real (...)` | epoch 设定（from farlands.properties / spawnset） |
+| `[FarLands-G1] config auto-created` | 新世界自动初始化 |
 | `[FarLands] /realtp ...` | 命令执行（real → local） |
 | `[FarLands] ...relocate...` | 重定位流程（归档/平移） |
 | `[FarLands-Test]` | 无头探针 |

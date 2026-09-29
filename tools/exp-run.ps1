@@ -5,7 +5,7 @@ param(
     [ValidateSet("mod", "vanilla")][string]$Rig = "mod",
     [string]$Wide = "true",
     [string]$Continuity = "true",
-    [string]$Epoch = "false",
+    [string]$Epoch = "true",
     [int]$Settle = 400,
     [int]$Delay = 300,
     [int]$BgThreads = 1,
@@ -19,7 +19,7 @@ param(
 # The world is deleted first so the run starts from a clean generation.
 # Rig=mod runs the patched dev server (subject); Rig=vanilla runs the
 # unpatched harness server (reference). Both use the same testgen protocol.
-$root = "C:\Project-G2"
+$root = "C:\Project-G1"
 if ($Rig -eq "vanilla") {
     $runDir = "$root\vanilla-rig\run"
     $task = ":vanilla-rig:runServer"

@@ -1,6 +1,7 @@
-# FarLands G2 Manual
+﻿# FarLands G1 Manual
 
-> Version 1.0.0 (authority: repo-root VERSION)
+> Version: see repo-root `VERSION` (the single authority)
+> **1.0.0 has a fatal far-domain crash - upgrade to 1.0.1** (see CHANGELOG.md).
 > Style: Strict Respect Style.
 > Directive, but explains why; zero-tolerance, but consequences are verified;
 > gives freedom, but does not indulge ignorance.
@@ -13,20 +14,36 @@
 
 ### 1.1 Install
 
+First download the **latest** bundle `FarLands-G1-<version>.zip` from
+[Releases](https://github.com/3648657480/Minecraft_Farlands_Testkit/releases). **One file**; unzip to get
+`patcher-cli-<version>.jar`, `farlands-g1-mod-<version>.jar` and `docs/`
+(`<version>` = the release page / repo-root `VERSION`; **you do not need to build the project**).
+
+**Prerequisite**: Java **21 or newer (25 recommended)**. If `java -version` shows `1.8`, `java -jar`
+fails with `UnsupportedClassVersionError` - use the bundled `patch.bat` (auto-picks Java 21+), or point
+at a Java 21+ `java.exe` explicitly. The input jar must be a **named (mojmap)** 26.2 version jar (e.g.
+the Fabric `...\versions\26.2-Fabric 0.19.3\26.2-Fabric 0.19.3.jar`).
+
 Execute:
 
-1. Back up the original jar (copy it to `<version>.jar.bak`)
-2. Patch:
+1. Back up the original jar (copy it to `26.2.jar.bak`)
+2. Patch - **Option A (recommended)**: drag your client jar onto **`patch.bat`** (auto-picks Java 21+,
+   writes `..._fork.jar` next to it).
+   **Option B (manual)**: `cd` into the bundle folder and use full paths:
 
 ```powershell
 java "-Dfarlands.wide=true" "-Dfarlands.continuity=true" "-Dfarlands.epoch=true" `
-  -jar patcher-cli-1.0.0.jar `
-  --in <official-26.2.jar> --out <fork.jar>
+  -jar patcher-cli-<version>.jar `
+  --in  "<full path to your 26.2 client jar>" `
+  --out "<full path to the fork jar>"
 ```
 
+   (If your default `java` is 1.8, replace `java` with a Java 21+ path such as
+   `C:\Program Files\Java\jdk-21\bin\java.exe`. The `--out` file must not already exist.)
+
 3. Replace the same-named jar in the versions folder with the fork jar
-4. Put `farlands-g2-mod-1.0.0.jar` into `mods\`
-5. Launch
+4. Put `farlands-g1-mod-<version>.jar` into `mods\`
+5. Launch (the banner `[FarLands-G1] <version> epoch build` means success)
 
 ### 1.2 Teleport
 
@@ -48,7 +65,7 @@ leaving the world** - **never from inside a running world**:
 1. **Create-world screen**: three tabs (**FarLands** for epoch/relocation,
    **Terrain** for terrain policy, **Test** for test-harness keys) are written
    to `farlands.properties` before generation.
-2. **Global template**: `config\farlands-g2.properties` (auto-created at mod
+2. **Global template**: `config\farlands-g1.properties` (auto-created at mod
    init) - the defaults for new worlds.
 3. **World file**: `<world folder>\farlands.properties` - edit it **outside**
    the world; it applies when you re-enter.

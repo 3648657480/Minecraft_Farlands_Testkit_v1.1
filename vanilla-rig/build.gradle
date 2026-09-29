@@ -12,7 +12,7 @@ base { archivesName = 'farlands-vanilla-rig' }
 // the FarLands patch set to the reference jar (still without the mod).
 if (System.getProperty('farlands.rig.patch') == 'true') {
     loom {
-        addMinecraftJarProcessor(com.farlands.g2.loom.G2JarProcessor)
+        addMinecraftJarProcessor(com.farlands.g1.loom.G1JarProcessor)
     }
 }
 
@@ -40,6 +40,9 @@ loom {
             }
             if (System.getProperty('farlands.testgen.delay') != null) {
                 property 'farlands.testgen.delay', System.getProperty('farlands.testgen.delay')
+            }
+            if (System.getProperty('farlands.testgen.dim') != null) {
+                property 'farlands.testgen.dim', System.getProperty('farlands.testgen.dim')
             }
         }
     }

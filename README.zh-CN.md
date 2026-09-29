@@ -1,12 +1,15 @@
-# FarLands G2
+﻿# FarLands G1
 
 > **中文** | [English](README.md)
-> 版本 0.1.0（权威：仓库根目录 VERSION）
+> 版本：见仓库根目录 `VERSION`（唯一权威）
 
-Minecraft 26.2 边境之地工具集（G2）：**放弃 epoch / local 域路线**，改走**全链路宽化**
-（int → long/BigInteger 容器 + 128 位存储 key），让**真实的距离现象**在每一层都发生
-——地形采样、实体、渲染、碰撞、tick——不缩放、不假坐标。基线继承自 G1（epoch 路线）；
-宽化推进的同时逐步移除 epoch 代码。
+> **1.0.0 有致命远域崩溃，请升级到最新版**（见 [CHANGELOG.md](CHANGELOG.md)）。
+> 启动横幅显示 `1.0.0` 的话就更新。
+
+> **状态**：G1 作为「可玩 / 可研究」版本**暂结项**（epoch / local 域路线已到其设计边界）。
+
+Minecraft 26.2 边境之地工具集：在**真实坐标**下探索到 2^63（终局 1e306）——
+不缩放、不假坐标、地形真实。
 
 **玩家指南**：[中文](docs/USAGE.md) | [English](docs/USAGE.en.md)
 
@@ -35,24 +38,51 @@ Minecraft 26.2 边境之地工具集（G2）：**放弃 epoch / local 域路线*
 
 ## 环境要求
 
-- Java 25（与 Minecraft 26.2 相同）
-- 官方的 Minecraft 26.2 客户端 jar（自行获取）
+- **Java 21 或更新（推荐 25）**。⚠️ 若 `java -version` 显示 `1.8`，直接 `java -jar` 会报
+  `UnsupportedClassVersionError`——用分发包里的 `patch.bat` 会自动挑 Java 21+。
+- 你自己合法获取的 **Minecraft 26.2 客户端 jar**（需为命名/mojmap 的版本 jar，例如 Fabric 的
+  `...\versions\26.2-Fabric 0.19.3\26.2-Fabric 0.19.3.jar`）。
 
-## 构建
+## 下载（推荐，一次搞定，无需编译）
+
+从 [Releases](https://github.com/3648657480/Minecraft_Farlands_Testkit/releases) 下载**最新版分发包**
+`FarLands-G1-<版本>.zip`。**一个文件，解压即含**：
+
+- `patcher-cli-<版本>.jar` —— 给你自己的客户端 jar 打补丁的命令行工具
+- `farlands-g1-mod-<版本>.jar` —— Fabric 模组
+- `docs/`（玩家指南）+ `INSTALL.md`（一页安装说明）+ `README` + `LICENSE`
+
+解压后照其中的 `INSTALL.md` 走即可。**你不需要编译本项目。**
+
+## 重要提示（务必先看）
+
+1. **必须移除 / 禁用 Fabric API**（`mods\fabric-api-*.jar`）：本项目自带所需功能，且其 mixin 与 Fabric API
+   冲突——`mods\` 里只放 `farlands-g1-mod-*.jar`，否则标签页 / 配置可能不生效。
+2. **版本必须对上**：补丁针对 **Minecraft 26.2 + Fabric Loader 0.19.3**；请用 `26.2-Fabric 0.19.3`。
+3. **替换的是版本 jar**：把 patch 出来的 `..._fork.jar` 改名为原来的版本 jar 名来**替代原 jar**（原版先备份）。
+4. **关闭启动器的「文件校验 / 完整性校验」**：jar 已被改写、不再是 Mojang 签名，开着校验会被判损坏或被自动修复覆盖。
+5. **建议用离线账号启动（不要用正版登录）**：改过的客户端与正版鉴权/完整性流程不兼容。（请自备合法游戏副本。）
+6. **正常现象**：patcher 会丢弃 2 个 jar 签名文件，故输出比输入少 2 项；语言/材质/目录等其余条目**原样保留**。
+
+## 安装
+
+1. **备份**：把版本目录里的 `26.2.jar` 复制成 `26.2.jar.bak`。
+2. **打补丁**：运行分发包里的 **`patch.bat`**（把客户端 jar 拖上去即可；它会自动挑 Java 21+ 并处理
+   路径），或手动运行 `patcher-cli-<版本>.jar`——命令与路径注意事项见 [docs/USAGE.md](docs/USAGE.md) §1.1。
+3. **替换**：用 fork jar 作为该版本的 jar。
+4. **放模组**：把 `farlands-g1-mod-<版本>.jar` 放进 `mods/`。
+5. **启动**：横幅显示 `[FarLands-G1] <版本> epoch build` 即成功。
+6. **建世界**：在 FarLands 标签页设定纪元与地形选项。
+
+完整流程见 [docs/USAGE.md](docs/USAGE.md)。
+
+## 从源码构建（仅开发者）
 
 ```
 gradlew clean build
 ```
 
-产物：`patcher-cli/build/libs/patcher-cli-1.0.0.jar` 与
-`mod/build/libs/farlands-g2-mod-1.0.0.jar`。
-
-## 安装
-
-1. 用 `patcher-cli-1.0.0.jar` 给你的客户端 jar 打补丁；用 fork jar 作为版本 jar（备份原版）。
-2. 把 `farlands-g2-mod-1.0.0.jar` 放进 `mods/` 并启动。
-3. 创建世界时在 FarLands 标签页设定纪元与地形选项。
-   完整流程见 [docs/USAGE.md](docs/USAGE.md)。
+产物在 `patcher-cli/build/libs/` 与 `mod/build/libs/`。只有想改代码或自己编译时才需要。
 
 ## 游戏内
 
@@ -65,7 +95,23 @@ gradlew clean build
 `world/farlands_epochs/`，目标纪元归档存在则恢复，中途从不生成。
 玩家落在新纪元的 local 原点——真实坐标不变，地形无缝。
 
-## 距离现象
+## 距离现象（直接去看，不用二分）
+
+游戏内 `/realtp <x> 100 0`（先把渲染距离降到 4–6）。以下坐标**与种子无关、可复现**：
+
+| 想看 | `/realtp <x> 100 0` |
+|---|---|
+| 量化起点 2⁵³ | `9007199254740992` |
+| 2⁵⁵ 规则条带 | `36028797018963968` |
+| 2⁵⁶ 平板 + 瓷砖 | `72057594037927936` |
+| 2⁶³ 均匀拼图 | `9223372036854775808` |
+| **边境之地「奶酪墙」（想看的那个）** | **`1808764368955220359643137`** |
+| 1e306 / double 极限 | `1e306` |
+
+（⚠️ 别去 k0 `1808764368955220493860864` 找墙——那里只有 256 平台；可见的奶酪墙在
+`1808764368955220359643137` = k0 − (2²⁷−1)。详见 `docs/EXPERIMENTS.md` §8.4。）
+
+（只有更早的弱层条带 ~2⁶⁰–2⁷⁵ 才随种子浮动，属研究用途。）
 
 测量过程、方法与实验条件见 [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md)。
 全部数值均为**特定实验条件下的特定结果**，不构成对外部记录的更正——
@@ -79,6 +125,7 @@ gradlew clean build
 - [docs/REVIEW.md](docs/REVIEW.md) - 架构复习（坐标域、机制）
 - [docs/ROADMAP.md](docs/ROADMAP.md) - 里程碑与教训
 - [docs/WORKFLOW.md](docs/WORKFLOW.md) - 构建/测试/部署工作流
+- [docs/UNLOCK-DESIGN.md](docs/UNLOCK-DESIGN.md) - 解限模式设计稿（opt-in 实验室工具，不并入默认构建）
 - [AGENTS.md](AGENTS.md) - 约束性红线（R7-R10）与五条铁律
 - [docs/archive/](docs/archive/) - 历史设计文档（E 线、宽化容器）
 

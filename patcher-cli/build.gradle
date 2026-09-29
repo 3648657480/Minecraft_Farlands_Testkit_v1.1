@@ -10,7 +10,7 @@ java {
 }
 
 application {
-    mainClass = 'com.farlands.g2.cli.Main'
+    mainClass = 'com.farlands.g1.cli.Main'
 }
 
 dependencies {
@@ -21,7 +21,7 @@ jar {
     dependsOn configurations.runtimeClasspath
     manifest {
         attributes(
-            'Main-Class': 'com.farlands.g2.cli.Main',
+            'Main-Class': 'com.farlands.g1.cli.Main',
             'Implementation-Title': 'FarLands Patcher',
             'Implementation-Version': project.version
         )

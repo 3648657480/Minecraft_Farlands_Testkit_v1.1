@@ -7,7 +7,7 @@ plugins {
 // API), so it is applied without a version.
 apply plugin: 'fabric-loom'
 
-base { archivesName = 'farlands-g1' }
+base { archivesName = 'farlands-g1-mod' }
 
 repositories {
     maven { url 'https://maven.aliyun.com/repository/public' }
@@ -22,10 +22,9 @@ dependencies {
 
 loom {
     runtimeOnlyLog4j = true
-    // Fault-tolerant as of PATCH_REVISION 29: inapplicable patches are skipped
-    // and reported, so the 26.3 mismatch scan runs to completion.
+    // F0 bisection: -Dfarlands.patch=false runs the mod on an unpatched jar.
     if (System.getProperty('farlands.patch') != 'false') {
-        addMinecraftJarProcessor(com.farlands.g2.loom.G2JarProcessor)
+        addMinecraftJarProcessor(com.farlands.g1.loom.G1JarProcessor)
     }
     runConfigs {
         server {
@@ -80,6 +79,7 @@ sourceSets {
         java {
             srcDir '../tools/chunk-translator/src'
             srcDir '../tools/world-diff/src'
+            srcDir '../tools/end-island-probe/src'
         }
     }
 }
@@ -89,6 +89,14 @@ tasks.register('worldDiff', JavaExec) {
     if (project.hasProperty('worldA')) args project.property('worldA')
     if (project.hasProperty('worldB')) args project.property('worldB')
     if (project.hasProperty('report')) args project.property('report')
+    if (project.hasProperty('dim')) systemProperty 'farlands.worlddiff.dim', project.property('dim')
+    workingDir = rootProject.projectDir
+}
+// B line: numeric probe for the End island density real-coordinate patch.
+// Usage: gradlew :mod:endIslandProbe
+tasks.register('endIslandProbe', JavaExec) {
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'farlands.probe.EndIslandProbe'
     workingDir = rootProject.projectDir
 }
 tasks.register('translateSave', JavaExec) {
