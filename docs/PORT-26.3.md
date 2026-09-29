@@ -253,3 +253,27 @@ invokeinterface Noise.get:(DDD)F    // 返回 float
 
 **风险**：阶段 2 是描述符级全表改动，为本项目最大单块工程量；建议**先做阶段 1 + 远域探针**，
 把"现象是否回来"钉死，再决定阶段 2 的精确范围。
+
+## 11. P3 阶段 1 实施与验证（2026-09-29）
+
+**补丁**：新增 `NoiseSamplerRealPatch` —— 把 26.3 采样器的 int→double 收窄点换成 `FarProjection.unwrapX/Z(int)`：
+- `NoiseFunction$Sampler` / `$ShiftedXzSampler` / `$ShiftedXyzSampler` 的 `sampleValue`（`ILOAD x/z; I2D`）
+- `PerlinNoise.addToVolume`（`DensityVolume.blockX/blockZ(I)I + I2D`，区块填充路径）
+
+注册于 `createDefault()`（无条件，与 `FunctionContextRealPatch` 同列）；`PATCH_REVISION 5 -> 6`；
+`Scanned 11383 classes, patched 20`（本补丁命中 5 类）。
+
+**验证**：
+- epoch=0：正常坐标 oracle **逐位不变**（`(0,0) floor=8936c275d063 biome=4bf4e2ea5526`；
+  `(62,62) floor=8682357e5167 biome=bb77ccfc9cac`）✓
+- epoch=1e9 / 2^53：指纹与原点**不同**（epoch 确实进入采样链：`(0,0)` 由 ocean 变为 forest/stony_shore，
+  地板与群系随 epoch 变化），且无崩溃 ✓
+
+**仪器教训（R8，重要）**：`k0` 与 `k0-1` 在 double 层**是同一个数**（`k0 = m·2^28`，该量级 ulp=2^28；
+`BigInteger.doubleValue()` 把两者压成同一 double，bit 模式相同）。因此 `k0/k0-1` 的"1 ULP 边界"
+**不能用配置/采样路径观测**；远域探针应使用**量级桶**（§8 的 2^53/2^54/2^55/2^56/2^63），
+与 G1/§8 的记录口径一致。附带修正：`FarConfig` 的 JVM 覆盖白名单加入 `epoch_x/epoch_z`
+（精确 BigInteger；`farlands.spawnset` 走 double、会舍入）。
+
+**下一步（P4）**：在量级桶上抽样（每桶 1-2 点）看量化特征（对量化步长）并与 §8/G1 记录对照；
+随后按需展开 P3 阶段 2（全链 double）。

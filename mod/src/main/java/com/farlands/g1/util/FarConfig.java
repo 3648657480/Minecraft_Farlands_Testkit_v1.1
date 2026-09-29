@@ -165,6 +165,11 @@ public final class FarConfig {
         override(p, "farlands.testgen.stop", "testgen_stop");
         override(p, "farlands.testgen.settle", "testgen_settle");
         override(p, "farlands.testspawn", "testspawn");
+        // 26.3 port: exact BigInteger epoch override. Experiments need the
+        // precise value; `farlands.spawnset` goes through doubles and rounds
+        // (a 1-ULP boundary value would land on the wrong side).
+        override(p, "farlands.epoch_x", "epoch_x");
+        override(p, "farlands.epoch_z", "epoch_z");
 
         try {
             if (p.containsKey("epoch_x")) {
