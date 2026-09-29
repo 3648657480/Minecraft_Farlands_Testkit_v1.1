@@ -47,6 +47,11 @@ public final class GsuPatch implements ClassPatch {
         if (node.fields.stream().anyMatch(f -> "renderOrigin".equals(f.name))) {
             return original;
         }
+        // Not applicable when the target method is absent (e.g. a reworked
+        // renderer on a newer version): skip instead of throwing.
+        if (findMethod(node, "update", UPDATE_DESC) == null) {
+            return original;
+        }
 
         node.fields.add(new FieldNode(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC | Opcodes.ACC_VOLATILE,
             "renderOrigin", "Lnet/minecraft/world/phys/Vec3;", null, null));
@@ -71,7 +76,7 @@ public final class GsuPatch implements ClassPatch {
 
         MethodNode update = findMethod(node, "update", UPDATE_DESC);
         if (update == null) {
-            throw new IllegalStateException(TARGET + "#update" + UPDATE_DESC + " not found");
+            return original;
         }
         update.instructions.clear();
         update.localVariables = null;

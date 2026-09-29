@@ -12,7 +12,7 @@ pluginManagement {
     }
 }
 
-rootProject.name = 'farlands-g3'
+rootProject.name = 'farlands-g1-26.3'
 
 include 'patcher-core'
 include 'patcher-cli'

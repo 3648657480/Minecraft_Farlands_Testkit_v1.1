@@ -7,7 +7,7 @@ plugins {
 // API), so it is applied without a version.
 apply plugin: 'fabric-loom'
 
-base { archivesName = 'farlands-g3-mod' }
+base { archivesName = 'farlands-g1-26.3-mod' }
 
 repositories {
     maven { url 'https://maven.aliyun.com/repository/public' }
@@ -22,11 +22,11 @@ dependencies {
 
 loom {
     runtimeOnlyLog4j = true
-    // G3 intake: jar processor disabled until the 26.3 patch set is ported.
-    // Re-enable with a fault-tolerant patcher that reports per-patch skips.
-    // if (System.getProperty('farlands.patch') != 'false') {
-    //     addMinecraftJarProcessor(com.farlands.g2.loom.G2JarProcessor)
-    // }
+    // Fault-tolerant as of PATCH_REVISION 29: inapplicable patches are skipped
+    // and reported, so the 26.3 mismatch scan runs to completion.
+    if (System.getProperty('farlands.patch') != 'false') {
+        addMinecraftJarProcessor(com.farlands.g2.loom.G2JarProcessor)
+    }
     runConfigs {
         server {
             // Forward every farlands.* system property to the run JVM so
