@@ -93,10 +93,27 @@ DebugEntryPosition(1)、Vec3iWide(1)
 - 扫描日志：`C:\Users\EASON\AppData\Local\Temp\opencode\g1263-scan.log`（未入库）
 - 26.3 client jar：`C:\Users\EASON\AppData\Local\Temp\opencode\g3intake\26.3-client.jar`
 
-## 6. 待确认（完整性）
+## 6. 完整性事件：外部写入（2026-09-29 19:54:37/38）
 
-- 补丁容错框架（`PATCH_REVISION 29`、`GsuPatch` 守卫、处理器重开）出现在 bootstrap 提交
-  （`594841f`）中，**非本会话作者所写**；若为项目成员/代理所作，请确认后按基线沿用；否则需要溯源。
+**事件**：2026-09-29 19:54:37–19:54:38，本仓库 3 个文件被**本机 opencode 之外的进程**写入：
+1. `patcher-core/src/main/java/com/farlands/g2/patch/FarLandsPatcher.java`（`PATCH_REVISION 29`、补丁容错/skip 报告）；
+2. `patcher-core/src/main/java/com/farlands/g2/patch/GsuPatch.java`（目标缺失 → 跳过而非抛异常）；
+3. `mod/build.gradle`（重新启用 jar 处理器；注释文本 "Fault-tolerant as of PATCH_REVISION 29…"）。
+前两个文件的写入发生在根提交 `594841f`（19:53:20）**之后**，被提交 `aad80c2`（19:59:03 命名纠正）无意纳入。
+
+**溯源结论（已穷尽本机可用手段）**：
+- 全部 opencode 会话在写入窗口 [19:54:20, 19:56:20] 内 **0 条工具活动**（`opencode.db` 取证）；
+- 本会话无对应 edit/write 记录；G1 侧无此框架（G1 `PATCH_REVISION=4`、`GsuPatch` 仍抛异常）；
+- `.claude` 等已知工具窗口内无活动；两次写入间隔 1 秒，形态为脚本/工具批量写入；
+- ⇒ **写入者未能确定**（非本机 opencode 会话）。请项目成员排查并行使用的其他工具/代理。
+
+**处置（复核后采纳）**：内容逐行复核（均为构建期行为：补丁跳过+报告、守卫、处理器重开；
+正常坐标零影响），且已被 20:18 的 26.3 失配扫描**执行验证**（`Scanned 11383 classes, patched 27`）。
+留存指纹：
+- `FarLandsPatcher.java` SHA-256 `3F02908822C48A103ECFE22520A0AB010EBDC0E7001AB8DF4B0A5BEE50D542C0`
+- `GsuPatch.java` SHA-256 `85630F595CEA6B9942A4CF990614ABD1A6DDDD8D59D410233AA2A751F3E6692D`
+- 汇总 diff（含 mod/build.gradle 外部段）SHA-256
+  `C9CD38F1537ED8605BC385264B3E8F7D1F22A8C2A6DDF995FD31BD8E4952F176`（temp，未入库）
 
 ## 7. P1 账本深挖：精度路径与补丁新目标（2026-09-29）
 
