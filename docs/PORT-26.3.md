@@ -97,3 +97,62 @@ DebugEntryPosition(1)、Vec3iWide(1)
 
 - 补丁容错框架（`PATCH_REVISION 29`、`GsuPatch` 守卫、处理器重开）出现在 bootstrap 提交
   （`594841f`）中，**非本会话作者所写**；若为项目成员/代理所作，请确认后按基线沿用；否则需要溯源。
+
+## 7. P1 账本深挖：精度路径与补丁新目标（2026-09-29）
+
+### 7.1 精度路径对照（P3 核心依据）
+
+| 环节 | 26.2（前版：double 链） | 26.3（现版：float 链） |
+|---|---|---|
+| 密度接口 | `DensityFunction.compute(FunctionContext): double`、`fillArray(double[], …)` | `DensityFunction.compileSampler(CompileContext): DensitySampler`、`range()`、`domainAxes()` |
+| 采样值 | double | `DensitySampler.sampleValue(…): float`、`sampleVolume(…)` |
+| 值存储 | `double[]` | `DensityBuffer{ protected final float[] values }`（`set/get/addTo(int,float)`） |
+| 采样域 | `NoiseChunk.forChunk(ChunkAccess, RandomState, …)`、`getInterpolatedDensity(): double` | `NoiseChunk(RandomState, Beardifier, NoiseGeneratorSettings, FluidPicker, Blender, DensityVolume)`；`DensityVolume{ int sizeX/Y/Z, int minBlockX/Y/Z, int stepBlockX/Y/Z }`（整块网格） |
+| 噪声内核 | `PerlinNoise{ ImprovedNoise[] noiseLevels; DoubleList amplitudes; double lowestFreq*Factor }`（全 double 插值） | `PerlinNoise extends GradientNoise`：`get(double,double[,double]): float`、`sampleAndLerp(int,int,int,float,float,float,float): float`；`GradientNoise{ double offsetX/Y/Z; static double wrap(double); float gradDot(int,float,float,float) }` |
+| 缩放 | — | `generator.NoiseFunction{ double xzScale; double yScale; DensityFunction shiftX/Y/Z }` → `compileSampler` |
+
+**结论**：26.3 保留 **double 输入坐标**（`get(double…)`、`wrap(double)`、`xzScale/yScale`），
+但**晶格索引 int、插值分数 float、返回值 float、密度缓冲 float**；前版为 `ImprovedNoise` 全 double
+插值 + `compute():double` + `double[]`。⇒ **P3 = 把这条链恢复为 double**（可对照 26.2 的
+`ImprovedNoise`/`PerlinNoise`/`DensityFunction` 实现；本机有 26.2 dev jar）。
+
+### 7.2 9 个失配补丁的新目标（P2 用）
+
+| 补丁 | 26.3 新目标 |
+|---|---|
+| NoiseChunkPatch | `NoiseBasedChunkGenerator.createNoiseChunk(ChunkAccess, StructureManager, Blender, RandomState, NoiseSettings)` 与 `private static chunkVolume(ChunkAccess, NoiseSettings): DensityVolume`（`forChunk` 已无） |
+| OreFeaturePatch | `OreFeature.place(WorldGenLevel, ChunkGenerator, RandomSource, BlockPos): boolean`；`doPlace(WorldGenLevel, RandomSource, double×6, int×5): boolean` |
+| HeightmapPlacementPatch | `HeightmapPlacement.modify(PlacementContext, RandomSource, BlockPos, Consumer<BlockPos>): void` |
+| PlacementModifierWidePatch | `PlacementModifier.modify(PlacementContext, RandomSource, BlockPos, Consumer<BlockPos>): void` |
+| CarverWidePatch | `WorldCarver.carveEllipsoid(ChunkPos, double×5, CarverOutput, CarveSkipChecker): void`；`carve(WorldGenerationContext, RandomSource, ChunkPos, ChunkPos, CarverOutput): boolean` |
+| NaturalSpawnerWidePatch | `NaturalSpawner.spawnMobsForChunkGeneration(ServerLevelAccessor, BlockPos, ChunkPos, RandomSource): void`；`getTopNonCollidingPos(LevelReader, EntityType, int, int): BlockPos`（仍 int） |
+| FeatureOriginWidePatch | `UnderwaterMagmaFeature.place(WorldGenLevel, ChunkGenerator, RandomSource, BlockPos): boolean` |
+| MonsterRoomFeaturePatch | `MonsterRoomFeature.place(WorldGenLevel, ChunkGenerator, RandomSource, BlockPos): boolean` |
+| BlockPosPatch | 构造仅 `BlockPos(int,int,int)`；`(Vec3i)` 已无（改用 `offset(Vec3i)` 等）；26.3 `BlockPos` 带 `PACKED_*`/`asLong()` 表示（需复核 Vec3i 字段宽度） |
+
+### 7.3 mod 适配新 API 要点（P2 用）
+
+- `Feature` 变**接口**：`place(WorldGenLevel, ChunkGenerator, RandomSource, BlockPos)`（无 `FeaturePlaceContext`）。
+- 表面/雕刻：`MaterialRule.compile(MaterialRuleContext): RuleEvaluator`；`NoiseBasedChunkGenerator.buildSurface(…, MaterialRule)`、
+  `generateCarvers(…, MaterialRule)`、`applyCarvingMask(…, CarvingMask$Filter)`、`buildTerrain(…)`、`doFill(NoiseChunk, ChunkAccess)`。
+- `Aquifer` 接口：`computeSubstance(int,int,int,double)` + `shouldScheduleFluidUpdate()`；`NoiseBasedAquifer`
+  保留同一 lattice 常量族（`X_RANGE…SAMPLE_OFFSET_X`、`FLOWING_UPDATE_SIMULARITY`）。
+- `GlobalSettingsUniform.update(int,int,double,long,`**`float`**`,int,Vec3,boolean)`（26.2 第 5 参为 `DeltaTracker`）。
+- `GpuBuffer` → `com.mojang.renderpearl.api.buffers.GpuBuffer`（接口：`size()/usage()/isClosed()/slice(long,long)`）。
+- 刷怪新搜索：`NoiseSpawnFinder.findSpawnPosition(List<SpawnTargetPoint>, DensitySamplerSet)`。
+- `ImprovedNoise` 在 26.3 `synth` 包中未见（待复核）——P3 若走"参考前版"需自带实现。
+
+**风险提示**：`DensityVolume.minBlockX/Y/Z` 为 **int** ⇒ 远域真坐标在 26.3 新管线如何承载，
+是 P2/P3 必须先量清的关键（大概率需在 `chunkVolume`/`createNoiseChunk` 处挂宽 origin）。
+
+### 7.4 容器表示复核（P2 宽化对照）
+
+- `Vec3i`：`private int x/y/z`（**仍 int**）；`BlockPos extends Vec3i`，另有 `PACKED_HORIZONTAL_LENGTH`/
+  `PACKED_Y_LENGTH`/`PACKED_*_MASK`/`asLong()` 的打包 long 表示（用于序列化/索引，不是加宽存储）。
+- `ChunkPos`：`private final int x/z` + `pack()/unpack(long)/getX(long)/getZ(long)`（打包 long）。
+- ⇒ G2 的容器宽化（`Vec3iWidePatch`/`ChunkPosPatch`/`BlockPosPatch`）在 26.3 上**仍有对应结构**：
+  扫描显示 `ChunkPosPatch: 2`、`Vec3iWidePatch: 1` 命中；`BlockPosPatch` 因 `(Vec3i)` 构造消失而失配（见 §7.2）。
+- `SectionPos` 需按 `net.minecraft.core.SectionPos`（包路径）复核。
+- **合成噪声栈**：26.3 `synth` 包为 `GradientNoise`/`NoiseStack(Perlin/SmearedPerlin)`/`SimplexNoise`/
+  `NormalNoise`/`BlendedNoise`/`LegacyFbmInitializer`，**无 `ImprovedNoise`** ⇒ P3 若采用"参考前版"路线，
+  需自带/移植 26.2 的 `ImprovedNoise` 全 double 实现。
