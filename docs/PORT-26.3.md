@@ -300,3 +300,25 @@ invokeinterface Noise.get:(DDD)F    // 返回 float
 2^53 点位是岸线平地，无信号）。可能原因（待测）：cell 插值掩盖、现象需要阶段 2（float→double）
 或 B 线 surface/material 挂点、或需游戏内观感判据。**下一批探针**：2^53 的陆地行、2^56/2^63、
 `floorWG` 行，以及采样器**数值探针**（同坐标 ON/OFF 直接比数值）。
+
+## 13. P4 第二批：区间统计仪器与初步数字（2026-09-29）
+
+**仪器**：testgen 增加 `statsX(pair=…,meanAbsD=…)` —— n×n 区域全部 chunk 的 WORLD_SURFACE_WG
+相邻列相等比例与平均步长（海洋/平地区域自动给出 `pair≈1.000` 的"无信号"标记）。
+**附带修复**：`EntityFluidInteractionFarGuardMixin` 的注入描述符 —— 26.3 `update` 返回 `boolean`；
+此前任何加载 `EntityFluidInteraction` 的运行（海洋/流体特征必触发）都会 Mixin apply 崩溃 → Watchdog。
+
+**实测**（seed 12345；5 区域 n=4；epoch=0 与 epoch=2^56）：
+
+| 区域 | epoch=0（biome / stats） | epoch=2^56（biome / stats） |
+|---|---|---|
+| 0,0 | ocean / pair=1.000, meanAbsD=0.00 | grove / 0.602, 1.04 |
+| 62,62 | frozen_ocean / 0.781, 0.55 | … / 0.538, 0.68 |
+| 100,100 | … / 0.893, 0.16 | … / 0.846, 0.28 |
+| 200,50 | … / 0.675, 0.44 | … / 0.806, 0.32 |
+| 300,300 | ocean / 1.000, 0.00 | … / 1.000, 0.00 |
+
+**局限（R8）**：epoch 改变群系（设计使然）→ 同坐标不同群系，pair 率不可直接对比；
+需"同群系 / 大样本 / 分群系统计"或游戏内观感作为最终判据。
+**现有硬证据**：epoch 确实进入噪声、地形与群系（对照 OFF = 与原点逐位相同，§12）；
+量化特征的统计形式待更严格采样。

@@ -174,9 +174,28 @@ public abstract class MinecraftServerTestGenMixin {
                 int n = parts.length > 2 ? Integer.parseInt(parts[2].trim()) : 1;
                 long t0 = System.currentTimeMillis();
                 ChunkAccess chunk = null;
+                // P4 quantisation statistics over the whole region: adjacent-equal
+                // fraction and mean |delta| of the WG surface along X.
+                long eqPairs = 0;
+                long totalPairs = 0;
+                double absSum = 0;
                 for (int dx = 0; dx < n; dx++) {
                     for (int dz = 0; dz < n; dz++) {
                         chunk = level.getChunk(cx + dx, cz + dz);
+                        for (int lz = 0; lz < 16; lz++) {
+                            int prev = Integer.MIN_VALUE;
+                            for (int lx = 0; lx < 16; lx++) {
+                                int h = chunk.getHeight(Heightmap.Types.WORLD_SURFACE_WG, lx, lz);
+                                if (lx > 0) {
+                                    totalPairs++;
+                                    if (h == prev) {
+                                        eqPairs++;
+                                    }
+                                    absSum += Math.abs(h - prev);
+                                }
+                                prev = h;
+                            }
+                        }
                     }
                 }
                 long genMs = System.currentTimeMillis() - t0;
@@ -211,7 +230,14 @@ public abstract class MinecraftServerTestGenMixin {
                     .append(" b(8,64,8)=").append(chunk.getBlockState(
                         new net.minecraft.core.BlockPos(cx * 16 + 8, 64, cz * 16 + 8)))
                     .append(" b(8,100,8)=").append(chunk.getBlockState(
-                        new net.minecraft.core.BlockPos(cx * 16 + 8, 100, cz * 16 + 8)));
+                        new net.minecraft.core.BlockPos(cx * 16 + 8, 100, cz * 16 + 8)))
+                    .append(" statsX(pair=")
+                    .append(totalPairs == 0 ? "-" : String.format(java.util.Locale.ROOT, "%.3f",
+                        (double) eqPairs / totalPairs))
+                    .append(",meanAbsD=")
+                    .append(totalPairs == 0 ? "-" : String.format(java.util.Locale.ROOT, "%.2f",
+                        absSum / totalPairs))
+                    .append(")");
                 System.out.println(sb);
                 System.out.flush();
             }

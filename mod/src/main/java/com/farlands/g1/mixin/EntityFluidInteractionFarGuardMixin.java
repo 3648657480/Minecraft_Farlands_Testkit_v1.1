@@ -5,7 +5,7 @@ import net.minecraft.world.entity.EntityFluidInteraction;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
  * Guards the fluid interaction at the +/-2^31 extreme.
@@ -18,17 +18,20 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * entirely at far coordinates restores full playability. Fluid physics
  * (swimming/lava) is simply disabled beyond +/-2e9 blocks until the
  * underlying lookup is fixed (tracked in ROADMAP).</p>
+ *
+ * <p>PORT 26.3: {@code update} now returns {@code boolean}; the guard
+ * returns {@code false} (= not in fluid), keeping the documented behavior.</p>
  */
 @Mixin(EntityFluidInteraction.class)
 public abstract class EntityFluidInteractionFarGuardMixin {
 
     @Inject(method = "update", at = @At("HEAD"), cancellable = true)
-    private void farlands$guardExtreme(Entity entity, boolean ignoreCurrent, CallbackInfo ci) {
+    private void farlands$guardExtreme(Entity entity, boolean ignoreCurrent, CallbackInfoReturnable<Boolean> cir) {
         double x = entity.getX();
         double z = entity.getZ();
         if (x > 2_000_000_000.0 || x < -2_000_000_000.0
             || z > 2_000_000_000.0 || z < -2_000_000_000.0) {
-            ci.cancel();
+            cir.setReturnValue(false);
         }
     }
 }
