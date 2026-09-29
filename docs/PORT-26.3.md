@@ -248,7 +248,7 @@ invokeinterface Noise.get:(DDD)F    // 返回 float
 - **阶段 1（B 线重挂点，现象恢复）**：§10.1 的采样器 `i2d → unwrap` 补丁（新补丁类，登记于 wide/continuity 之下）。
   验收：远域（大 epoch）出现距离现象、正常坐标 oracle 不变。
 - **阶段 2（全链 double）**：§10.2 逐个 float→double（描述符 + 调用点 `F2D/D2F` 调整），
-  开关 `farlands.noise_double`（默认待定）。验收：数值探针对齐 26.2 的 double 链 + 现象阈值对比。
+  并入同一开关 **`farlands.noise_double`**（默认 ON）。验收：数值探针对齐 26.2 的 double 链 + 现象阈值对比。
 - 参照实现：26.2 dev jar 的 `ImprovedNoise`/`PerlinNoise`/`DensityFunction`。
 
 **风险**：阶段 2 是描述符级全表改动，为本项目最大单块工程量；建议**先做阶段 1 + 远域探针**，
@@ -260,7 +260,8 @@ invokeinterface Noise.get:(DDD)F    // 返回 float
 - `NoiseFunction$Sampler` / `$ShiftedXzSampler` / `$ShiftedXyzSampler` 的 `sampleValue`（`ILOAD x/z; I2D`）
 - `PerlinNoise.addToVolume`（`DensityVolume.blockX/blockZ(I)I + I2D`，区块填充路径）
 
-注册于 `createDefault()`（无条件，与 `FunctionContextRealPatch` 同列）；`PATCH_REVISION 5 -> 6`；
+注册于 `createDefault()`，受 **`farlands.noise_double`** 开关控制（默认 **ON**；`-Dfarlands.noise_double=false`
+关闭 → 回到 26.3 原生 float 链）；`PATCH_REVISION 6 -> 7`；
 `Scanned 11383 classes, patched 20`（本补丁命中 5 类）。
 
 **验证**：

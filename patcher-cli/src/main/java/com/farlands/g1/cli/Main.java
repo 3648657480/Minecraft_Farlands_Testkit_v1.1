@@ -65,6 +65,7 @@ public final class Main {
         defaultFlag("farlands.wide");
         defaultFlag("farlands.continuity");
         defaultFlag("farlands.epoch");
+        defaultFlag("farlands.noise_double");
 
         FarLandsPatcher patcher = FarLandsPatcher.createDefault();
         try {
@@ -88,7 +89,7 @@ public final class Main {
         System.out.println("""
             Usage: farlands-patcher --in <minecraft-client.jar> --out <patched.jar> [--verbose]
 
-            The input jar must be your own copy of the Minecraft client (26.2).
+            The input jar must be your own copy of the Minecraft client (26.3).
             The output jar replaces it in your launcher profile; the FarLands mod
             (farlands-g1-mod) must be installed in the mods folder.""");
     }

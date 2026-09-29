@@ -41,7 +41,7 @@ public final class FarLandsPatcher {
      * to the patch set (not just the wide/continuity/epoch/unlock flags) must
      * bump it, otherwise dev runs silently reuse a stale patched jar.
      */
-    public static final int PATCH_REVISION = 6;
+    public static final int PATCH_REVISION = 7;
 
     private final List<ClassPatch> patches = new ArrayList<>();
     /** Skip tally (patch -> classes whose patch threw) for version-port mismatch reports. */
@@ -59,7 +59,18 @@ public final class FarLandsPatcher {
             Boolean.getBoolean("farlands.wide"),
             Boolean.getBoolean("farlands.continuity"),
             Boolean.getBoolean("farlands.epoch"),
-            unlockEnabled());
+            unlockEnabled(),
+            flag("farlands.noise_double", true));
+    }
+
+    /**
+     * Absent property takes the default; an explicit {@code true}/{@code false}
+     * overrides it. Used for switches whose product default is ON
+     * (e.g. {@code farlands.noise_double}).
+     */
+    public static boolean flag(String name, boolean defaultValue) {
+        String v = System.getProperty(name);
+        return v == null || v.isEmpty() ? defaultValue : Boolean.parseBoolean(v);
     }
 
     /**
@@ -75,6 +86,17 @@ public final class FarLandsPatcher {
     /** Explicit-flag variant: lets build tooling key its cache on the flags. */
     public static FarLandsPatcher createDefault(boolean wide, boolean continuity, boolean epoch,
             boolean unlock) {
+        return createDefault(wide, continuity, epoch, unlock, flag("farlands.noise_double", true));
+    }
+
+    /**
+     * Explicit-flag variant including the noise-precision compatibility switch
+     * ({@code farlands.noise_double}, default ON): restores the pre-26.3 double
+     * sampling chain (real epoch coordinates + double precision) so the Far
+     * Lands extend as far as before 26.3; OFF keeps the native 26.3 float chain.
+     */
+    public static FarLandsPatcher createDefault(boolean wide, boolean continuity, boolean epoch,
+            boolean unlock, boolean noiseDouble) {
         FarLandsPatcher p = new FarLandsPatcher();
         // 路线图隔离：每条线一个开关，只有通过交界点验收才并入默认构建。
         //   A 稳定线（默认）: 仅稳定性修复 + 访问器
@@ -89,8 +111,11 @@ public final class FarLandsPatcher {
         p.register(continuity ? FunctionContextRealPatch.global() : FunctionContextRealPatch.noiseOnly());
         // 26.3: the density pipeline was rewritten; FunctionContextRealPatch's
         // targets are gone. The equivalent real-coordinate injection for the
-        // new samplers lives in NoiseSamplerRealPatch (identity at epoch 0).
-        p.register(new NoiseSamplerRealPatch());
+        // new samplers lives in NoiseSamplerRealPatch (identity at epoch 0),
+        // controlled by the farlands.noise_double compatibility switch.
+        if (noiseDouble) {
+            p.register(new NoiseSamplerRealPatch());
+        }
         p.register(new Vec3iPatch());
         if (wide) {
             p.register(new Vec3iWidePatch());

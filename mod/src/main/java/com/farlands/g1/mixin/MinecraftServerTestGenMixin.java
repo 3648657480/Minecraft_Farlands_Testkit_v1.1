@@ -180,6 +180,8 @@ public abstract class MinecraftServerTestGenMixin {
                     }
                 }
                 long genMs = System.currentTimeMillis() - t0;
+                String rowX = chunk != null ? farlands$row(chunk, Heightmap.Types.WORLD_SURFACE_WG, 8, true) : "none";
+                String rowZ = chunk != null ? farlands$row(chunk, Heightmap.Types.WORLD_SURFACE_WG, 8, false) : "none";
                 int top = chunk != null ? chunk.getHeight(Heightmap.Types.WORLD_SURFACE, 8, 8) : -999;
                 String wgHash = chunk != null ? wgHash(chunk) : "none";
                 int nonEmpty = 0;
@@ -204,6 +206,8 @@ public abstract class MinecraftServerTestGenMixin {
                     .append(" sections=").append(nonEmpty)
                     .append(" surfWG=").append(chunk.getHeight(Heightmap.Types.WORLD_SURFACE_WG, 8, 8))
                     .append(" floorWG=").append(chunk.getHeight(Heightmap.Types.OCEAN_FLOOR_WG, 8, 8))
+                    .append(" rowX(z8)=").append(rowX)
+                    .append(" rowZ(x8)=").append(rowZ)
                     .append(" b(8,64,8)=").append(chunk.getBlockState(
                         new net.minecraft.core.BlockPos(cx * 16 + 8, 64, cz * 16 + 8)))
                     .append(" b(8,100,8)=").append(chunk.getBlockState(
@@ -273,5 +277,18 @@ public abstract class MinecraftServerTestGenMixin {
             hex.append(Character.forDigit((b >> 4) & 0xF, 16)).append(Character.forDigit(b & 0xF, 16));
         }
         return hex.toString();
+    }
+
+    /** Sixteen WG surface heights along one axis (quantization dump: pairs/steps). */
+    @Unique
+    private static String farlands$row(ChunkAccess chunk, Heightmap.Types type, int fixed, boolean xAxis) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < 16; i++) {
+            if (i > 0) {
+                sb.append(',');
+            }
+            sb.append(chunk.getHeight(type, xAxis ? i : fixed, xAxis ? fixed : i));
+        }
+        return sb.toString();
     }
 }

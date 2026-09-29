@@ -88,8 +88,11 @@ public abstract class TestGenMixin {
                 long genMs = System.currentTimeMillis() - t0;
                 int top = chunk != null ? chunk.getHeight(Heightmap.Types.WORLD_SURFACE, 8, 8) : -999;
                 String wgHash = chunk != null ? wgHash(chunk) : "none";
+                String rowX = chunk != null ? harness$row(chunk, Heightmap.Types.WORLD_SURFACE_WG, 8, true) : "none";
+                String rowZ = chunk != null ? harness$row(chunk, Heightmap.Types.WORLD_SURFACE_WG, 8, false) : "none";
                 System.out.println("[FarLands-Test] gen OK region (" + cx + "," + cz + ")+" + n + "x" + n
-                    + " topY=" + top + " timeMs=" + genMs + " wgHash=" + wgHash);
+                    + " topY=" + top + " timeMs=" + genMs + " wgHash=" + wgHash
+                    + " rowX(z8)=" + rowX + " rowZ(x8)=" + rowZ);
                 System.out.flush();
             }
             if (System.getProperty("farlands.testgen.stop") != null) {
@@ -148,5 +151,18 @@ public abstract class TestGenMixin {
             hex.append(Character.forDigit((b >> 4) & 0xF, 16)).append(Character.forDigit(b & 0xF, 16));
         }
         return hex.toString();
+    }
+
+    /** Sixteen WG surface heights along one axis (quantization dump: pairs/steps). */
+    @Unique
+    private static String harness$row(ChunkAccess chunk, Heightmap.Types type, int fixed, boolean xAxis) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < 16; i++) {
+            if (i > 0) {
+                sb.append(',');
+            }
+            sb.append(chunk.getHeight(type, xAxis ? i : fixed, xAxis ? fixed : i));
+        }
+        return sb.toString();
     }
 }
