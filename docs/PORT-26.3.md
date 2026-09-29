@@ -173,3 +173,36 @@ DebugEntryPosition(1)、Vec3iWide(1)
 - **合成噪声栈**：26.3 `synth` 包为 `GradientNoise`/`NoiseStack(Perlin/SmearedPerlin)`/`SimplexNoise`/
   `NormalNoise`/`BlendedNoise`/`LegacyFbmInitializer`，**无 `ImprovedNoise`** ⇒ P3 若采用"参考前版"路线，
   需自带/移植 26.2 的 `ImprovedNoise` 全 double 实现。
+
+## 9. P2（G1 基线）：26.3 移植进展与正常坐标 oracle（2026-09-29）
+
+**基线纠正**：此前误以 G2（宽域/弃 epoch）为基线。已整体切换到 **G1 main（epoch 引擎）**；
+G2 基线内容与 128 个残留文件已移除；26.3 接入物保留（恒等映射等）。提交 `2b1513c`。
+
+**实测（G1 基线，26.3）**：
+- 补丁集（wide+continuity+epoch=true）：`Scanned 11383 classes, patched 15`；
+  SKIP 2：`GsuPatch`（`GlobalSettingsUniform#update` 签名变更）、`NoiseChunkPatch`（`NoiseChunk#forChunk` 不存在）。
+  `ChunkPosEpochPatch` 等纪元补丁正常命中。
+- 补丁框架：加入失配容错（SKIP 记录 + 报告），`PATCH_REVISION 4 -> 5`。
+- mod 侧：B 线过时文件 12 项停用（见下清单）；epoch mixin 重挂点：
+  `SpawnFinderEpochMixin` → `NoiseSpawnFinder.findSpawnPosition`；
+  `PlayerSpawnFinderEpochMixin` 去除 `getSpawnPosInChunk`（26.3 已重写），保留 `findSpawn` 覆盖。
+- 服务端冒烟（seed 12345，epoch=0）：`[FarLands-G1] EPOCH set to real (0.0,0.0)`、
+  `setInitialSpawn skipped (epoch active, spawn = local origin)`；两坐标 `gen OK`。
+
+**正常坐标 oracle（patched+mod+epoch vs vanilla 26.3，同种子）**：
+
+| 坐标 | vanilla | mod(epoch=true) |
+|---|---|---|
+| (0,0) | `surf=b9216bad2029 floor=8936c275d063 biome=4bf4e2ea5526` | **同左** |
+| (62,62) | `surf=b9216bad2029 floor=8682357e5167 biome=bb77ccfc9cac` | **同左** |
+
+（与 26.2 历史 oracle 值亦一致——R10：仅本条件下。）
+
+**停用清单（P3 在新架构重做）**：`DensityFunctionsEndIslandMixin`、`FunctionContextMixin`、`NoiseChunkMixin`、
+`OreVeinifierRealRandomMixin`、`SurfaceSystemRealCoordsMixin`、`SurfaceRulesContext1/2NoiseMixin`、
+`SurfaceRulesVerticalGradientMixin`、`GeodeFeatureRealCoordsMixin`、`RealContext`、
+`F3Helper`（density 探针段）、`GsuHelper`（renderpearl 段）。
+
+**待办（P3）**：① 全链 double 恢复（§7.1）；② B 线在新架构重挂点（surface/material、densityfunction、
+feature/placement）；③ 2 个 SKIP 补丁重挂点；④ 远域探针 + 溢出表抽点（P4）。
