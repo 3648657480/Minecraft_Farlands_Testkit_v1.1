@@ -41,7 +41,7 @@ public final class FarLandsPatcher {
      * to the patch set (not just the wide/continuity/epoch/unlock flags) must
      * bump it, otherwise dev runs silently reuse a stale patched jar.
      */
-    public static final int PATCH_REVISION = 5;
+    public static final int PATCH_REVISION = 6;
 
     private final List<ClassPatch> patches = new ArrayList<>();
     /** Skip tally (patch -> classes whose patch threw) for version-port mismatch reports. */
@@ -87,6 +87,10 @@ public final class FarLandsPatcher {
             throw new IllegalArgumentException("farlands.epoch 依赖 farlands.wide（B 线容器宽化）");
         }
         p.register(continuity ? FunctionContextRealPatch.global() : FunctionContextRealPatch.noiseOnly());
+        // 26.3: the density pipeline was rewritten; FunctionContextRealPatch's
+        // targets are gone. The equivalent real-coordinate injection for the
+        // new samplers lives in NoiseSamplerRealPatch (identity at epoch 0).
+        p.register(new NoiseSamplerRealPatch());
         p.register(new Vec3iPatch());
         if (wide) {
             p.register(new Vec3iWidePatch());
