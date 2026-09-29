@@ -3,7 +3,6 @@
   "package": "com.farlands.harness",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
-    "FunctionContextShim",
     "TestGenMixin"
   ],
   "injectors": {

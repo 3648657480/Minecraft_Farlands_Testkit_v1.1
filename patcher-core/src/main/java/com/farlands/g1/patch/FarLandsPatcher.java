@@ -41,9 +41,13 @@ public final class FarLandsPatcher {
      * to the patch set (not just the wide/continuity/epoch/unlock flags) must
      * bump it, otherwise dev runs silently reuse a stale patched jar.
      */
-    public static final int PATCH_REVISION = 4;
+    public static final int PATCH_REVISION = 5;
 
     private final List<ClassPatch> patches = new ArrayList<>();
+    /** Skip tally (patch -> classes whose patch threw) for version-port mismatch reports. */
+    private final Map<String, Integer> skipCounts = new java.util.LinkedHashMap<>();
+    /** Dedup for per-class SKIP log lines (first occurrence per patch + class). */
+    private final java.util.Set<String> loggedSkips = new java.util.HashSet<>();
 
     public FarLandsPatcher register(ClassPatch patch) {
         patches.add(patch);
@@ -120,27 +124,44 @@ public final class FarLandsPatcher {
     }
 
     public byte[] patchClass(String internalName, byte[] original) {
-        byte[] current = original;
-        for (ClassPatch patch : patches) {
-            if (patch.matches(internalName)) {
-                current = patch.apply(current);
-            }
-        }
-        return current;
+        byte[][] holder = new byte[1][];
+        patchClassAndDescribe(internalName, original, holder);
+        return holder[0];
     }
 
-    /** Patches a class and returns the name of the patch that changed it (null if unchanged). */
+    /**
+     * Patches a class and returns the name of the patch that changed it (null if unchanged).
+     *
+     * <p>Fault tolerance: a patch that throws — normally because its target
+     * method/field does not exist on a different game version — is SKIPPED and
+     * tallied instead of aborting the run, so a version port can be scanned for
+     * its full mismatch list.</p>
+     */
     public String patchClassAndDescribe(String internalName, byte[] original, byte[][] output) {
         byte[] current = original;
         String changedBy = null;
         for (ClassPatch patch : patches) {
-            if (patch.matches(internalName)) {
-                byte[] out = patch.apply(current);
-                if (out != current) {
-                    changedBy = patch.describe(internalName);
-                }
-                current = out;
+            if (!patch.matches(internalName)) {
+                continue;
             }
+            byte[] out;
+            try {
+                out = patch.apply(current);
+            } catch (Throwable t) {
+                String who = patch.describe(internalName);
+                skipCounts.merge(who, 1, Integer::sum);
+                if (loggedSkips.add(who + " @ " + internalName)) {
+                    System.out.println("[FarLands-G1][patch] SKIP " + who + " on " + internalName
+                        + " (" + t.getClass().getSimpleName()
+                        + (t.getMessage() == null ? "" : ": " + t.getMessage()) + ")");
+                    System.out.flush();
+                }
+                continue;
+            }
+            if (out != current) {
+                changedBy = patch.describe(internalName);
+            }
+            current = out;
         }
         output[0] = current;
         return changedBy;
@@ -242,7 +263,7 @@ public final class FarLandsPatcher {
         } catch (java.nio.file.AtomicMoveNotSupportedException e) {
             Files.move(tmp, output, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
         }
-        return new PatchReport(totalClasses, patchedClasses, counts);
+        return new PatchReport(totalClasses, patchedClasses, counts, skipCounts);
     }
 
     private static boolean isSignatureEntry(String name) {
@@ -253,12 +274,17 @@ public final class FarLandsPatcher {
         return upper.endsWith(".SF") || upper.endsWith(".RSA") || upper.endsWith(".DSA") || upper.endsWith(".EC");
     }
 
-    public record PatchReport(int totalClasses, int patchedClasses, Map<String, Integer> patchCounts) {
+    public record PatchReport(int totalClasses, int patchedClasses, Map<String, Integer> patchCounts,
+                              Map<String, Integer> skipCounts) {
         @Override
         public String toString() {
             StringBuilder sb = new StringBuilder();
             sb.append("Scanned ").append(totalClasses).append(" classes, patched ").append(patchedClasses).append(":\n");
             patchCounts.forEach((k, v) -> sb.append("  - ").append(k).append(": ").append(v).append('\n'));
+            if (!skipCounts.isEmpty()) {
+                sb.append("  SKIPPED (target missing / patch error):\n");
+                skipCounts.forEach((k, v) -> sb.append("  ! ").append(k).append(": ").append(v).append('\n'));
+            }
             return sb.toString();
         }
     }

@@ -54,7 +54,7 @@ public final class EndIslandMath {
                 long totalChunkX = chunkX + xo;
                 long totalChunkZ = chunkZ + zo;
                 if (totalChunkX * totalChunkX + totalChunkZ * totalChunkZ > 4096L
-                    && islandNoise.getValue(totalChunkX, totalChunkZ) < -0.9F) {
+                    && islandNoise.get((double) totalChunkX, (double) totalChunkZ) < -0.9F) {
                     float islandSize = (Mth.abs((float) totalChunkX) * 3439.0F
                         + Mth.abs((float) totalChunkZ) * 147.0F) % 13.0F + 9.0F;
                     float xd = subSectionX - xo * 2;
@@ -89,7 +89,7 @@ public final class EndIslandMath {
                 double totalChunkX = chunkX + (double) xo;
                 double totalChunkZ = chunkZ + (double) zo;
                 if (totalChunkX * totalChunkX + totalChunkZ * totalChunkZ > 4096.0
-                    && islandNoise.getValue(totalChunkX, totalChunkZ) < -0.9) {
+                    && islandNoise.get(totalChunkX, totalChunkZ) < -0.9) {
                     float islandSize = (Mth.abs((float) totalChunkX) * 3439.0F
                         + Mth.abs((float) totalChunkZ) * 147.0F) % 13.0F + 9.0F;
                     double xd = subSectionX - (double) (xo * 2);

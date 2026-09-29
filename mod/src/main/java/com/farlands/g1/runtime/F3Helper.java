@@ -8,9 +8,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.levelgen.DensityFunction;
-import net.minecraft.world.level.levelgen.NoiseRouter;
-import net.minecraft.world.level.levelgen.RandomState;
 import net.minecraft.world.phys.Vec3;
 
 /**
@@ -120,28 +117,9 @@ public final class F3Helper {
             out.add(String.format(Locale.ROOT, "Render origin: (%.0f, %.0f, %.0f)  cam-rel: (%.2f, %.2f, %.2f)",
                 origin.x, origin.y, origin.z, x - origin.x, y - origin.y, z - origin.z));
         }
-        if (level instanceof ServerLevel sl) {
-            try {
-                RandomState rs = sl.getChunkSource().randomState();
-                NoiseRouter router = rs.router();
-                int bx = (int) Math.floor(x);
-                int by = (int) Math.floor(y);
-                int bz = (int) Math.floor(z);
-                DensityFunction.FunctionContext ctx = new RealContext(bx, by, bz);
-                out.add(String.format(Locale.ROOT, "Continents %.4f  Erosion %.4f  Depth %.4f",
-                    router.continents().compute(ctx), router.erosion().compute(ctx), router.depth().compute(ctx)));
-                out.add(String.format(Locale.ROOT, "Temperature %.4f  Vegetation %.4f  Ridges %.4f",
-                    router.temperature().compute(ctx), router.vegetation().compute(ctx), router.ridges().compute(ctx)));
-                out.add(String.format(Locale.ROOT, "Final density %.4f  Prelim surface %.4f",
-                    router.finalDensity().compute(ctx), router.preliminarySurfaceLevel().compute(ctx)));
-                // probe: what the filler actually placed at the feet
-                net.minecraft.core.BlockPos feet = new net.minecraft.core.BlockPos(bx, by, bz);
-                out.add(String.format(Locale.ROOT, "Feet state: %s  above: %s",
-                    sl.getBlockState(feet).getBlock(), sl.getBlockState(feet.above()).getBlock()));
-            } catch (Throwable t) {
-                out.add("Noise sampling unavailable: " + t.getClass().getSimpleName());
-            }
-        }
+        // PORT 26.3: the raw noise/density probe used the removed
+        // DensityFunction/FunctionContext API. Re-implemented on the new
+        // densityfunction sampler architecture in the B-line rework.
         return out;
     }
 

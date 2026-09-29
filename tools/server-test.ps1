@@ -10,7 +10,7 @@ param(
     [int]$TimeoutMin = 12
 )
 
-$root = "C:\Project-G1"
+$root = "C:\Project-G1-26.3"
 $log = "C:\Users\EASON\AppData\Local\Temp\opencode\server-$Tag.log"
 Remove-Item $log -ErrorAction SilentlyContinue
 Remove-Item "$root\mod\run\world" -Recurse -Force -ErrorAction SilentlyContinue

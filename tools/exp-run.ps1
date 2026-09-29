@@ -19,7 +19,7 @@ param(
 # The world is deleted first so the run starts from a clean generation.
 # Rig=mod runs the patched dev server (subject); Rig=vanilla runs the
 # unpatched harness server (reference). Both use the same testgen protocol.
-$root = "C:\Project-G1"
+$root = "C:\Project-G1-26.3"
 if ($Rig -eq "vanilla") {
     $runDir = "$root\vanilla-rig\run"
     $task = ":vanilla-rig:runServer"
