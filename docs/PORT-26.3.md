@@ -206,3 +206,50 @@ G2 基线内容与 128 个残留文件已移除；26.3 接入物保留（恒等�
 
 **待办（P3）**：① 全链 double 恢复（§7.1）；② B 线在新架构重挂点（surface/material、densityfunction、
 feature/placement）；③ 2 个 SKIP 补丁重挂点；④ 远域探针 + 溢出表抽点（P4）。
+
+## 10. P3 设计：真实坐标重挂点 + 全链 double（实测证据，2026-09-29）
+
+### 10.1 采样坐标挂点（B 线；实测字节码）
+
+26.3 的噪声采样器为 `densityfunction.generator.NoiseFunction$Sampler` / `$ShiftedXzSampler` /
+`$ShiftedXyzSampler`（由 `NoiseFunction.compileSampler` 按 shift 是否为零构造）。
+`Sampler.sampleValue(SamplerContext, int, int, int): float` 的坐标段：
+
+```
+iload x → i2d → dmul(×xzScale)      // 绝对 int 块坐标 × double 缩放
+iload y/z 同理
+invokeinterface Noise.get:(DDD)F    // 返回 float
+```
+
+即：**坐标是 int（2^31 回绕）、缩放是 double、返回值 float，且没有任何真实(epoch)坐标注入点**。
+这是"26.3 上边境之地消失"的直接原因——噪声根本看不到 epoch。
+
+**B 线重挂点**：把 `i2d` 换成 `FarProjection.unwrapX/Z/Y(int)`（G1 既有助手，返回真实 double 块坐标），
+即 `FunctionContextRealPatch` 在新架构上的等价物。挂点：三个 `$Sampler.sampleValue` +
+各自 `sampleVolume` 的 `Noise.addToVolume(...,D,D,F)` 调用；`BlendedNoise.compileSampler` 的采样器同型（待查）。
+
+### 10.2 全链 float 面（实测签名扫描；"改回 double"清单）
+
+| 类 | float 点 |
+|---|---|
+| `synth.Noise`（接口） | `get(DD)F`、`get(DDD)F`、`addToVolume(...,F)` |
+| `synth.PerlinNoise` | `get(DD)F`、`get(DDD)F`、`noiseWithDerivative(DDD[F)F`、`sampleAndLerp(IIIFFFF)F`、`sampleWithDerivative(IIIFFF[F)F`；`get` 内分数 `d2f` 收窄 |
+| `synth.GradientNoise` | `gradDot(int,float,float,float):float` |
+| `synth.SimplexNoise` | `get(DD)F`、`get(DDD)F` |
+| `synth.NoiseStack` | `get(DDD)F`、`get(DD)F`、`addToVolume(...,F)` |
+| `synth.NormalNoise` | 签名无 float（内部已是 double） |
+| `densityfunction.DensityBuffer` | `float[] values`、`set/setRange/addTo(int,float)`、`get(int):float`、`fill(float)` |
+| `densityfunction.DensitySampler` | `sampleValue(…):float` |
+| `densityfunction.SamplerContext` | `sampleValueCached(…):float` |
+| `densityfunction.DensitySamplerSet` | `sampleValue(DensityFunction,int,int,int):float` |
+
+### 10.3 分阶段（每步可独立验证 + 开关）
+
+- **阶段 1（B 线重挂点，现象恢复）**：§10.1 的采样器 `i2d → unwrap` 补丁（新补丁类，登记于 wide/continuity 之下）。
+  验收：远域（大 epoch）出现距离现象、正常坐标 oracle 不变。
+- **阶段 2（全链 double）**：§10.2 逐个 float→double（描述符 + 调用点 `F2D/D2F` 调整），
+  开关 `farlands.noise_double`（默认待定）。验收：数值探针对齐 26.2 的 double 链 + 现象阈值对比。
+- 参照实现：26.2 dev jar 的 `ImprovedNoise`/`PerlinNoise`/`DensityFunction`。
+
+**风险**：阶段 2 是描述符级全表改动，为本项目最大单块工程量；建议**先做阶段 1 + 远域探针**，
+把"现象是否回来"钉死，再决定阶段 2 的精确范围。
