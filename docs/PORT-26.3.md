@@ -278,3 +278,25 @@ invokeinterface Noise.get:(DDD)F    // 返回 float
 
 **下一步（P4）**：在量级桶上抽样（每桶 1-2 点）看量化特征（对量化步长）并与 §8/G1 记录对照；
 随后按需展开 P3 阶段 2（全链 double）。
+
+## 12. P4 首批量级桶探针（2026-09-29）
+
+参数：seed `12345`；epoch 经 `-Dfarlands.epoch_x=<BigInteger> -Dfarlands.epoch_z=0` 精确设置；
+`-TestGen "0,0"`；`rowX(z8)` = 16 个 WORLD_SURFACE_WG 高度（G1 harness 既有仪器）。
+
+| epoch | 群系 | rowX(z8)（16 值） | topY |
+|---|---|---|---|
+| 0（原点） | ocean | `62×16` | 62 |
+| 2^53 | stony_shore | `62×16`（岸线平地，信号被掩） | 62 |
+| 2^54 | old_growth_birch_forest | `93,94,95,96,99,100,101,102,103,103,113,114,115,114,114,116` | 103 |
+| 2^55 | snowy_taiga | `79,78,78,77,73,78,80,80,81,87,93,98,101,101,104,101` | 81 |
+
+**对照（关键，R8）**：epoch=2^54 + `farlands.noise_double=false` → **与原点逐位相同**
+（`surf=b9216bad2029 floor=8936c275d063 biome=ocean`、row `62×16`）。⇒
+1) `NoiseSamplerRealPatch` 是 epoch 进入**地形与群系**的唯一通道（关掉 = 完全看不见 epoch）；
+2) 开关双向验证（ON=patched 20 / OFF=patched 15）。
+
+**未复现**：§8 描述的"2 格成对 / 4 格步长"量化特征未出现在该 16 格行中（2^54/2^55 行为 1 格步进；
+2^53 点位是岸线平地，无信号）。可能原因（待测）：cell 插值掩盖、现象需要阶段 2（float→double）
+或 B 线 surface/material 挂点、或需游戏内观感判据。**下一批探针**：2^53 的陆地行、2^56/2^63、
+`floorWG` 行，以及采样器**数值探针**（同坐标 ON/OFF 直接比数值）。
