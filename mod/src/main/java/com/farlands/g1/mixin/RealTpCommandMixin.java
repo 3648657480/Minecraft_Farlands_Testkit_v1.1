@@ -79,9 +79,11 @@ public class RealTpCommandMixin {
         BigInteger epochX = FarProjection.epochBigX();
         BigInteger epochZ = FarProjection.epochBigZ();
         if (!FarProjection.isEpochActive()) {
+            String why = com.farlands.g1.util.FarConfig.vanillaMode()
+                ? "当前 mode=vanilla（原版行为），epoch 已禁用。"
+                : "当前世界未启用 epoch（缺少 farlands.properties）。";
             source.sendFailure(Component.literal(
-                "当前世界未启用 epoch（缺少 farlands.properties）。真实坐标传送只在 epoch 世界可用；"
-                + "普通世界请用 /tp（local 坐标）。"));
+                why + "真实坐标传送只在 epoch 世界可用；普通世界请用 /tp（local 坐标）。"));
             return 0;
         }
         BigInteger localX = realX.subtract(epochX);
