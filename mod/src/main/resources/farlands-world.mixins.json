@@ -12,6 +12,7 @@
         "MineshaftSkipMixin",
         "FlowingFluidRateLimitMixin",
         "GradientNoiseNativeMixin",
+        "GradientNoiseLegacyFoldMixin",
         "FlowingFluidNativeMixin",
         "AquiferFluidNativeMixin",
         "NoiseBasedChunkGeneratorFluidNativeMixin"
