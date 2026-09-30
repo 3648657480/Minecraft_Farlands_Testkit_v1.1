@@ -41,7 +41,7 @@ public final class FarLandsPatcher {
      * to the patch set (not just the wide/continuity/epoch/unlock flags) must
      * bump it, otherwise dev runs silently reuse a stale patched jar.
      */
-    public static final int PATCH_REVISION = 8;
+    public static final int PATCH_REVISION = 9;
 
     private final List<ClassPatch> patches = new ArrayList<>();
     /** Skip tally (patch -> classes whose patch threw) for version-port mismatch reports. */
@@ -142,9 +142,12 @@ public final class FarLandsPatcher {
             p.register(new ClientChunkCachePatch());
             p.register(new ClientChunkCacheStoragePatch());
             p.register(new ViewAreaPatch());
-            p.register(new DebugEntryPositionPatch());
             p.register(new SectionOcclusionGraphPatch());
         }
+        // F3 real-coordinate display: standalone client patch (rewrites only
+        // DebugEntryPosition#display) that loads fine on 26.3 - kept outside
+        // the unported client-render group.
+        p.register(new DebugEntryPositionPatch());
         p.register(new WgrPatch());
         if (unlock) {
             // UNLOCK: opt-in lab tool, never registered by default (see docs/UNLOCK-DESIGN.md)
