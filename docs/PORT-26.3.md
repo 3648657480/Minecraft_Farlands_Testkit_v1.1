@@ -384,3 +384,16 @@ invokeinterface Noise.get:(DDD)F    // 返回 float
 ⇒ **"与 26.2 远域逐位一致"仅靠注入 epoch 不可达**；要达到需移植 26.2 的整条采样几何（大工程）。
 而需求原文是"边境之地能**延伸得像** 26.3 前那样远"（现象相似/阈值量级一致，非逐位相同）
 ——因此把"逐位一致"从验收标准降级为**调试参照**；验收按现象/阈值量级。
+
+## 16. M3 首看部署（2026-09-29）
+
+- **部署目标**：`D:\\Minecraft\\.minecraft\\versions\\26.3-Fabric 0.19.5`
+  - pristine 备份 `26.3-Fabric 0.19.5.jar.bak`（41,483,720 B）；版本 jar 已替换为补丁版
+    （patcher-cli 1.0.1：`Scanned 11383 classes, patched 20`，2 SKIP：`GsuPatch`/`NoiseChunkPatch`）；
+  - mod：`mods\\farlands-g1-mod-1.0.1.jar`；`fabric-api-0.161.0+26.3.jar` 移入 `mods\\_disabled\\`（防混入冲突，可逆）。
+- **客户端 mixin 段整体停用**（`farlands-client.mixins.json` 的 `client=[]`）：15 个渲染/客户端 mixin 尚未过 26.3
+  一遍，且首看不依赖它们（epoch 世界客户端跑**本地坐标域**）；后续逐项移植 + 验证后回归。
+- **观察流程（官方配置流程）**：新建世界 → 退出（生成 `<world>/farlands.properties`）→ 编辑 `epoch_x=<真实值>`
+  （`epoch_z=0`）→ 重新进入（`createLevels` 时生效；出生点被强制 local `(0,100,0)` = 真实 `(epoch_x,100,0)`）。
+- **判据（对照 §8）**：A = 出现阶梯/平板/瓷砖/同质（现象在）；B = "正常但不同"（现象未复现，与 P4 统计一致）；
+  崩溃/卡死 = 补丁或客户端段问题（收集 `logs/latest.log`）。测试用独立世界，勿用主档。
