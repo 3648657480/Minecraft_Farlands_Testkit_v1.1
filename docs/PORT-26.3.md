@@ -574,3 +574,16 @@ invokeinterface Noise.get:(DDD)F    // 返回 float
     biome=4bf4e2ea5526`）⇒ 远处=普通地形 ✓
   - `mode=native` @2^70 → 不变（`topY=-65 floor=24f0da917e3a biome=86c09cb8d688`）✓
   - `aligned` @epoch=0 → 不变（原点值）✓
+
+### 17.11 创建世界"三个页面"（FarLands 页签）重新挂载（2026-09-30）
+
+- 用户指出：G1 的 3 个创建世界页签没搬过来。核查：3 个页签类（`FarLandsWorldTab` 主 /
+  `FarLandsTerrainTab` 地形 / `FarLandsTestTab` 测试）与 `CreateWorldScreenMixin`（挂页签 + 创建时写
+  `farlands.properties`）都在仓库里、内容与 G1 一致；缺的只是**"客户端整体停用"（`8ab8a39`）之后
+  没有重新启用**（`9287940` 只恢复了两个 relocate mixin）。
+- 26.3 目标核验（字节码）：`CreateWorldScreen.init()` 内 `MenuTabBar$Builder.addTabs(Tab[])` **恰好 1 处**
+  ✓；`createNewWorldDirectory(Minecraft,String,Path)` 存在 ✓。
+  （`MinecraftUnlockWarnMixin` 仍暂不启用：解锁实验室启动警告、与页签无关、默认 no-op。）
+- 启用：`farlands-client.mixins.json` 的 client 数组加入 `CreateWorldScreenMixin`；构建 + 部署。
+- 实测（用户）：创建世界界面应见 3 个页签（主/地形/测试）；"地形"页含 `mode` 下拉框；建完世界后
+  `farlands.properties` 应含所选值。
