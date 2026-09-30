@@ -543,3 +543,18 @@ invokeinterface Noise.get:(DDD)F    // 返回 float
     - C1（旗标 + mode=aligned）→ `POLICY VIOLATION: official JVM flags are ON ... mode='aligned'...` ✓（无生成）
     - C2（旗标 + mode=native @2^70）→ 放行且与 `ref4f70` 逐位一致（`topY=-65 floor=24f0da917e3a
       biome=86c09cb8d688`），`mat` 字段在位（256 字符）✓
+
+### 17.9 A 态保真缺口：传送边界检查（2026-09-30，已修）
+
+- 发现（用户指出）：`/tp` 在本安装里能"去" 2^53 —— 直接原因 = 本项目自带的
+  `TeleportCommandMixin`（原 `alwaysTrue`）把 26.3 的 `Level.isInSpawnableBounds` 守卫**无条件**
+  改成 true。
+- 26.3 原版对照（可信源）：`TeleportCommand.performTeleport`：`BlockPos.containing(x,y,z)`（int 饱和）
+  → `!Level.isInSpawnableBounds` ⇒ `commands.teleport.invalidPosition`（>±3e7 直接拒绝）；方块域 int、
+  区块域 `ChunkPos(int,int)`、边界 ±2.9999984e7 ⇒ 原版 `/tp 9e15` **不可能到达**。
+- 该 mixin 的用途：epoch 世界局部窗口 ±2^26 sections（≈±1.07G 格）远超原版 30M 边界，必须放行局部
+  远传送。
+- 缺口：它未按 mode 门控 ⇒ `mode=vanilla` 下也放行 ⇒ **A 态不等于原版**（原版拒绝的坐标我们放行）。
+- 修复：`vanilla` → 恢复原版检查（`return Level.isInSpawnableBounds(pos)`）；`native/aligned` → 保持放行。
+- 遗留：**A 态保真审计（待办）**——把所有无条件 patch/mixin 逐个过一遍，确认 vanilla 模式下与原版
+  逐位/逐行为一致（对应要求"三种的区别仅在地形生成器等关键部分"）。
