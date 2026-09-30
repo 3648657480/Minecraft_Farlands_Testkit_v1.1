@@ -36,15 +36,17 @@ public class G1JarProcessor implements MinecraftJarProcessor<G1JarProcessor.Spec
         private final boolean epoch;
         private final boolean unlock;
         private final boolean noiseDouble;
+        private final boolean clientPatches;
         private final int patchRevision;
 
         public Spec(boolean wide, boolean continuity, boolean epoch, boolean unlock,
-                boolean noiseDouble, int patchRevision) {
+                boolean noiseDouble, boolean clientPatches, int patchRevision) {
             this.wide = wide;
             this.continuity = continuity;
             this.epoch = epoch;
             this.unlock = unlock;
             this.noiseDouble = noiseDouble;
+            this.clientPatches = clientPatches;
             this.patchRevision = patchRevision;
         }
 
@@ -58,13 +60,14 @@ public class G1JarProcessor implements MinecraftJarProcessor<G1JarProcessor.Spec
             }
             return wide == s.wide && continuity == s.continuity && epoch == s.epoch
                 && unlock == s.unlock && noiseDouble == s.noiseDouble
+                && clientPatches == s.clientPatches
                 && patchRevision == s.patchRevision;
         }
 
         @Override
         public int hashCode() {
             return ((wide ? 1 : 0) | (continuity ? 2 : 0) | (epoch ? 4 : 0) | (unlock ? 8 : 0)
-                | (noiseDouble ? 16 : 0))
+                | (noiseDouble ? 16 : 0) | (clientPatches ? 32 : 0))
                 * 31 + patchRevision;
         }
 
@@ -72,6 +75,7 @@ public class G1JarProcessor implements MinecraftJarProcessor<G1JarProcessor.Spec
         public String toString() {
             return "wide=" + wide + " continuity=" + continuity + " epoch=" + epoch
                 + " unlock=" + unlock + " noise_double=" + noiseDouble
+                + " client_patches=" + clientPatches
                 + " patchRevision=" + patchRevision;
         }
     }
@@ -89,6 +93,7 @@ public class G1JarProcessor implements MinecraftJarProcessor<G1JarProcessor.Spec
             Boolean.getBoolean("farlands.epoch"),
             FarLandsPatcher.unlockEnabled(),
             FarLandsPatcher.flag("farlands.noise_double", true),
+            FarLandsPatcher.flag("farlands.client_patches", false),
             FarLandsPatcher.PATCH_REVISION);
     }
 

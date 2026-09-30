@@ -41,7 +41,7 @@ public final class FarLandsPatcher {
      * to the patch set (not just the wide/continuity/epoch/unlock flags) must
      * bump it, otherwise dev runs silently reuse a stale patched jar.
      */
-    public static final int PATCH_REVISION = 7;
+    public static final int PATCH_REVISION = 8;
 
     private final List<ClassPatch> patches = new ArrayList<>();
     /** Skip tally (patch -> classes whose patch threw) for version-port mismatch reports. */
@@ -135,11 +135,16 @@ public final class FarLandsPatcher {
         p.register(new AabbClipPatch());
         p.register(new BlockCollisionsPatch());
         p.register(new BoundingBoxPatch());
-        p.register(new ClientChunkCachePatch());
-        p.register(new ClientChunkCacheStoragePatch());
-        p.register(new ViewAreaPatch());
-        p.register(new DebugEntryPositionPatch());
-        p.register(new SectionOcclusionGraphPatch());
+        // 26.3: the client renderer/cache was rewritten and the client-side
+        // patch group is not ported yet - default OFF (enable with
+        // -Dfarlands.client_patches=true once the client side is ported).
+        if (flag("farlands.client_patches", false)) {
+            p.register(new ClientChunkCachePatch());
+            p.register(new ClientChunkCacheStoragePatch());
+            p.register(new ViewAreaPatch());
+            p.register(new DebugEntryPositionPatch());
+            p.register(new SectionOcclusionGraphPatch());
+        }
         p.register(new WgrPatch());
         if (unlock) {
             // UNLOCK: opt-in lab tool, never registered by default (see docs/UNLOCK-DESIGN.md)

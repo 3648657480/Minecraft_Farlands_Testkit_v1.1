@@ -397,3 +397,11 @@ invokeinterface Noise.get:(DDD)F    // 返回 float
   （`epoch_z=0`）→ 重新进入（`createLevels` 时生效；出生点被强制 local `(0,100,0)` = 真实 `(epoch_x,100,0)`）。
 - **判据（对照 §8）**：A = 出现阶梯/平板/瓷砖/同质（现象在）；B = "正常但不同"（现象未复现，与 P4 统计一致）；
   崩溃/卡死 = 补丁或客户端段问题（收集 `logs/latest.log`）。测试用独立世界，勿用主档。
+
+**首看第一次实测（2026-09-29）**：启动 ✓、世界加载 ✓（625 chunk spawn、`EPOCH set to real (0.0,0.0)`）、
+玩家进入后**客户端卡死**（区段缓冲一路撑到 1024，日志停摆；看门狗无 STUCK ⇒ **服务端未卡、客户端卡**）。
+根因判断：**客户端段 jar 补丁（`ClientChunkCachePatch` 的线性回退扫描 / `ViewAreaPatch` 等）带着 26.2 假设
+跑在 26.3 的客户端上，且配套客户端 mixin 未移植**——两边不一致。
+**修复**：新增开关 **`farlands.client_patches`（26.3 默认 OFF）** 门住客户端 5 补丁
+（ClientChunkCache / ClientChunkCacheStorage / ViewArea / DebugEntryPosition / SectionOcclusionGraph）；
+`PATCH_REVISION 7 -> 8`；jar 重打（`patched 15`）。首看按"vanilla 客户端 + 服务端/epoch 补丁"运行。
