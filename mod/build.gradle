@@ -32,7 +32,7 @@ loom {
             // experiments can override config keys without editing files.
             System.getProperties().each { key, value ->
                 String k = key.toString()
-                if (k.startsWith('farlands.')) {
+                if (k.startsWith('farlands.') || k.startsWith('MC_DEBUG_')) {
                     property k, value.toString()
                 }
             }
@@ -40,7 +40,7 @@ loom {
         client {
             System.getProperties().each { key, value ->
                 String k = key.toString()
-                if (k.startsWith('farlands.')) {
+                if (k.startsWith('farlands.') || k.startsWith('MC_DEBUG_')) {
                     property k, value.toString()
                 }
             }
