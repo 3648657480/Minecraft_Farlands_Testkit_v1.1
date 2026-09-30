@@ -37,7 +37,7 @@ JVM 覆盖   -Dfarlands.<key>=<value>             进程启动时
 | 标签页 | 字段 |
 |---|---|
 | **FarLands** | `epoch_x`、`epoch_z`、`auto_relocate`、`relocate_margin`、`debug`；另有 **"Save as global default"** 按钮 |
-| **地形 / Terrain** | `worldgen_sample_mode`、`worldgen_sample_clamp`、`worldgen_far_threshold`、`pro_sample_offset_x`、`pro_sample_offset_z`、`pro_sample_scale` |
+| **地形 / Terrain** | `mode`、`worldgen_sample_mode`、`worldgen_sample_clamp`、`worldgen_far_threshold`、`pro_sample_offset_x`、`pro_sample_offset_z`、`pro_sample_scale` |
 | **测试 / Test** | `testgen`、`testgen_stop`、`testgen_settle`、`testspawn`、`spawnset` |
 
 **执行**：世界创建时，这些值在**地形生成之前**写入 `<世界>\farlands.properties`。
@@ -285,6 +285,30 @@ JVM 覆盖   -Dfarlands.<key>=<value>             进程启动时
 
 ---
 
+### 1.10 `mode`（三状态开关）
+
+| 项 | 值 |
+|---|---|
+| 含义 | 地形生成器行为档位（**三状态切换**，详见 `docs/THREE-STATES.md`） |
+| 类型 | `vanilla` / `native` / `aligned` |
+| 默认 | `aligned` |
+| 验证 | 非法值 → halt：**已实现**；A/B/C 等价性：**已无头复核 ✓**（见 `THREE-STATES.md`） |
+
+| 值 | 行为 | 用途 |
+|---|---|---|
+| `vanilla` | 全部钩子惰性化 → **原版 26.3 地形生成器**（无边境之地；epoch 恒休眠） | A 态：正常基线 / 对照 |
+| `native` | 原版管线 + **跳过坐标折返**（`GradientNoise.wrap`）+ **关流体**（3 方法 4 点） | B 态：官方调试"Like"模式 |
+| `aligned` | 本引擎（epoch/圈层；交付本体） | C 态：目标行为 |
+
+**怎么用**：改 `farlands.properties` 的 `mode=`（或创建世界"地形"页选择）后重进世界；
+或用 `-Dfarlands.mode=<值>` 全局覆盖。只影响**新生成**区块。
+
+**与真旗标的关系**：`native` 等价于 26.3 的 `-DMC_DEBUG_ENABLED -DMC_DEBUG_ENABLE_FARLANDS
+-DMC_DEBUG_DISABLE_LIQUID_SPREADING -DMC_DEBUG_DISABLE_FLUID_GENERATION`（无需 JVM 参数）；
+两种方式**不要混用**。
+
+---
+
 ## 2. 预设组合
 
 在创建世界标签页填入，或在世界文件中只写差异项。
@@ -490,7 +514,7 @@ java -Dfarlands.debug=1 -Dfarlands.relocate_margin=500000 -jar <游戏启动器>
 创建世界界面有三个 FarLands 标签页；选择在生成前写入世界文件。
 
 - **FarLands**：`epoch_x`、`epoch_z`、`auto_relocate`、`relocate_margin`、`debug`
-- **地形 / Terrain**：`worldgen_sample_mode`、`worldgen_sample_clamp`、`worldgen_far_threshold`、`pro_sample_offset_x`、`pro_sample_offset_z`、`pro_sample_scale`
+- **地形 / Terrain**：`mode`、`worldgen_sample_mode`、`worldgen_sample_clamp`、`worldgen_far_threshold`、`pro_sample_offset_x`、`pro_sample_offset_z`、`pro_sample_scale`
 - **测试 / Test**：`testgen`、`testgen_stop`、`testgen_settle`、`testspawn`、`spawnset`
 
 在创建世界前即可填好 epoch——这正是"配置进世界才创建、进了世界又改不了"矛盾的解法。

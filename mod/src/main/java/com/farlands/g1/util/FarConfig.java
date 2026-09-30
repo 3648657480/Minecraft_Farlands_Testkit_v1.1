@@ -12,6 +12,8 @@ import java.util.Properties;
  */
 public final class FarConfig {
 
+    // ---- mode: three-state switch (vanilla | native | aligned) ----
+    private static volatile String mode = "aligned";
     // ---- epoch ----
     private static volatile java.math.BigInteger epochBigX = null;
     private static volatile java.math.BigInteger epochBigZ = null;
@@ -49,6 +51,7 @@ public final class FarConfig {
      * per-world file) uses these names.
      */
     private static final String[] KEYS = {
+        "mode",
         "epoch_x", "epoch_z",
         "auto_relocate", "relocate_margin",
         "fluid_tick_limit", "archive_dir",
@@ -65,6 +68,7 @@ public final class FarConfig {
     public static void load(Path worldDir) {
         // reset cross-world static state first: a previous world's epoch must
         // never leak into a freshly created one
+        mode = "aligned";
         epochBigX = null;
         epochBigZ = null;
         autoRelocate = true;
@@ -150,6 +154,7 @@ public final class FarConfig {
                 p.setProperty("epoch_z", parts[2].trim());
             }
         }
+        override(p, "farlands.mode", "mode");
         override(p, "farlands.auto_relocate", "auto_relocate");
         override(p, "farlands.relocate_margin", "relocate_margin");
         override(p, "farlands.fluid_tick_limit", "fluid_tick_limit");
@@ -172,6 +177,7 @@ public final class FarConfig {
         override(p, "farlands.epoch_z", "epoch_z");
 
         try {
+            mode = p.getProperty("mode", "aligned").trim();
             if (p.containsKey("epoch_x")) {
                 epochBigX = new java.math.BigDecimal(p.getProperty("epoch_x").trim()).toBigInteger();
                 epochBigZ = new java.math.BigDecimal(p.getProperty("epoch_z", "0").trim()).toBigInteger();
@@ -197,6 +203,9 @@ public final class FarConfig {
                 && !"false".equalsIgnoreCase(p.getProperty("auto_relocate", "true"))) {
                 policyViolation("auto_relocate must be true/false, got '"
                     + p.getProperty("auto_relocate") + "'");
+            }
+            if (!"vanilla".equals(mode) && !"native".equals(mode) && !"aligned".equals(mode)) {
+                policyViolation("mode must be vanilla/native/aligned, got '" + mode + "'");
             }
             if (relocateMargin < 0) {
                 policyViolation("relocate_margin must be >= 0, got " + (long) relocateMargin);
@@ -268,6 +277,7 @@ public final class FarConfig {
     /** Default value for every key (the seed for the global template). */
     private static Properties defaultsProperties() {
         Properties p = new Properties();
+        p.setProperty("mode", "aligned");
         p.setProperty("epoch_x", "0");
         p.setProperty("epoch_z", "0");
         p.setProperty("auto_relocate", "true");
@@ -426,6 +436,13 @@ public final class FarConfig {
             sb.append("#  JVM flags override this file: -Dfarlands.<key>=<value>\n");
             sb.append("# ============================================================\n");
             sb.append('\n');
+            sb.append("# ---- mode: three-state switch (see docs/THREE-STATES.md) ----\n");
+            sb.append("#   vanilla = plain 26.3 generator behavior (no far lands)\n");
+            sb.append("#   native  = official debug 'far-lands-like': the coordinate\n");
+            sb.append("#             fold (wrap) is skipped and fluids are disabled\n");
+            sb.append("#   aligned = our engine (epoch/laps; the delivery target)\n");
+            sb.append("mode=").append(mode).append('\n');
+            sb.append('\n');
             sb.append("# ---- epoch: the world origin (real coordinate, exact) ----\n");
             sb.append("# (0,0) = world origin. Changing this shifts all generated\n");
             sb.append("# chunks - prefer /realtp or a fresh world.\n");
@@ -534,6 +551,21 @@ public final class FarConfig {
 
     public static double epochZ() {
         return epochBigZ != null ? epochBigZ.doubleValue() : Double.NaN;
+    }
+
+    /** Three-state switch: vanilla | native | aligned. */
+    public static String mode() {
+        return mode;
+    }
+
+    /** B state: official debug far-lands-like (fold skipped, fluids off). */
+    public static boolean nativeMode() {
+        return "native".equals(mode);
+    }
+
+    /** A state: plain 26.3 generator behavior (all hooks inert). */
+    public static boolean vanillaMode() {
+        return "vanilla".equals(mode);
     }
 
     public static boolean autoRelocate() {

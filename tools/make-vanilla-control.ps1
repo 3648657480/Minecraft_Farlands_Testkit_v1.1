@@ -1,20 +1,20 @@
-﻿<#
-make-abc.ps1 -- create/refresh the three isolated 26.3 states from the current
-C deployment dir (C itself is never touched):
+<#
+make-vanilla-control.ps1 -- create/refresh a pure-vanilla CONTROL copy of the
+26.3 deployment (the real C dir is never touched):
 
-  A = 26.3-A 原版      : clean jar (.jar.bak), no mods, no flags
-  B = 26.3-B 原生调试  : clean jar, no mods, 4 MC_DEBUG flags injected into
-                         the version json "jvm" array (launch-time read)
-  C = 26.3-Fabric 0.19.5 : fork jar + farlands-g1 mod (existing deployment)
+  target = "26.3-A 原版" : clean jar (.jar.bak), no mods, no flags.
 
-Usage:  powershell -ExecutionPolicy Bypass -File tools\make-abc.ps1 [-Force]
-Docs:   docs/THREE-STATES.md
+Purpose: verify that "state A == vanilla" and that plain vanilla shows no
+far-lands phenomena at extreme coordinates. Not part of the product - the
+three states themselves are selected by the `mode` config key
+(see docs/THREE-STATES.md).
+
+Usage:  powershell -ExecutionPolicy Bypass -File tools\make-vanilla-control.ps1 [-Force]
 #>
 param(
     [string]$VersionsDir = "D:\Minecraft\.minecraft\versions",
     [string]$CSource = "26.3-Fabric 0.19.5",
     [string]$AName = "26.3-A 原版",
-    [string]$BName = "26.3-B 原生调试",
     [switch]$Force
 )
 
@@ -24,14 +24,7 @@ if (-not (Test-Path -LiteralPath $src)) { throw "source version dir not found: $
 $cleanJar = Join-Path $src "$CSource.jar.bak"
 if (-not (Test-Path -LiteralPath $cleanJar)) { throw "clean jar not found: $cleanJar" }
 
-$flags = @(
-    "-DMC_DEBUG_ENABLED=true",
-    "-DMC_DEBUG_ENABLE_FARLANDS=true",
-    "-DMC_DEBUG_DISABLE_LIQUID_SPREADING=true",
-    "-DMC_DEBUG_DISABLE_FLUID_GENERATION=true"
-)
-
-function New-State([string]$name, [bool]$withFlags) {
+function New-Control([string]$name) {
     $dst = Join-Path $VersionsDir $name
     if (Test-Path -LiteralPath $dst) {
         if ($Force) { Remove-Item -LiteralPath $dst -Recurse -Force }
@@ -50,13 +43,6 @@ function New-State([string]$name, [bool]$withFlags) {
     $jsonNew = Join-Path $dst "$name.json"
     $txt = [System.IO.File]::ReadAllText($jsonPath, [System.Text.Encoding]::UTF8)
     $txt = $txt.Replace('"id": "' + $CSource + '"', '"id": "' + $name + '"')
-    if ($withFlags) {
-        $anchor = '"jvm": ['
-        $idx = $txt.IndexOf($anchor)
-        if ($idx -lt 0) { throw "json: 'jvm' anchor not found" }
-        $list = ($flags | ForEach-Object { '"' + $_ + '"' }) -join ", "
-        $txt = $txt.Substring(0, $idx + $anchor.Length) + ' { "value": [' + $list + '] },' + $txt.Substring($idx + $anchor.Length)
-    }
     [System.IO.File]::WriteAllText($jsonNew, $txt, (New-Object System.Text.UTF8Encoding($false)))
     Remove-Item -LiteralPath $jsonPath -Force
     $ini = Join-Path $dst "PCL\Setup.ini"
@@ -65,12 +51,10 @@ function New-State([string]$name, [bool]$withFlags) {
         $it = [regex]::Replace($it, "(?m)^Info:.*$", "Info:26.3, $name")
         [System.IO.File]::WriteAllText($ini, $it, (New-Object System.Text.UTF8Encoding($true)))
     }
-    $role = if ($withFlags) { "B (native debug far-lands-like mode; MC_DEBUG flags in json jvm args)" } else { "A (vanilla baseline; clean jar, no mods, no flags)" }
-    $note = "26.3 three-state delivery - state $role.`r`nSee repo docs/THREE-STATES.md.`r`n"
+    $note = "26.3 pure-vanilla CONTROL copy (clean jar, no mods, no flags).`r`nVerification only - see repo docs/THREE-STATES.md.`r`n"
     [System.IO.File]::WriteAllText((Join-Path $dst "状态说明.txt"), $note, (New-Object System.Text.UTF8Encoding($true)))
-    Write-Host "[make-abc] created: $dst"
+    Write-Host "[make-vanilla-control] created: $dst"
 }
 
-New-State $AName $false
-New-State $BName $true
-Write-Host "[make-abc] done. C stays untouched: $src"
+New-Control $AName
+Write-Host "[make-vanilla-control] done. C stays untouched: $src"

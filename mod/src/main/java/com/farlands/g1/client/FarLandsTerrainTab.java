@@ -54,13 +54,24 @@ public class FarLandsTerrainTab extends GridLayoutTab {
             .build();
         h.addChild(ack, 4);
 
+        CycleButton<String> farMode = CycleButton.builder(s -> Component.literal(s),
+                d.getProperty("mode", "aligned"))
+            .withValues("vanilla", "native", "aligned")
+            .create(Component.literal("mode"),
+                (btn, val) -> WorldDraft.put("mode", val));
+        inputs.add(farMode);
+        pair(h, font, "\u6a21\u5f0f", "Mode",
+            "mode\uff1avanilla / native / aligned\u3002",
+            "mode: vanilla / native / aligned.",
+            farMode);
+
         CycleButton<String> mode = CycleButton.builder(s -> Component.literal(s),
                 d.getProperty("worldgen_sample_mode", "raw"))
             .withValues("raw", "clamp", "quantize")
             .create(Component.literal("worldgen_sample_mode"),
                 (btn, val) -> WorldDraft.put("worldgen_sample_mode", val));
         inputs.add(mode);
-        pair(h, font, "\u6a21\u5f0f", "Mode",
+        pair(h, font, "\u91c7\u6837", "Sample",
             "worldgen_sample_mode\uff1araw / clamp / quantize\u3002",
             "worldgen_sample_mode: raw / clamp / quantize.",
             mode);

@@ -10,7 +10,11 @@
         "ServerTickMixin",
         "LayerLightSectionStorageMixin",
         "MineshaftSkipMixin",
-        "FlowingFluidRateLimitMixin"
+        "FlowingFluidRateLimitMixin",
+        "GradientNoiseNativeMixin",
+        "FlowingFluidNativeMixin",
+        "AquiferFluidNativeMixin",
+        "NoiseBasedChunkGeneratorFluidNativeMixin"
     ],
     "injectors": { "defaultRequire": 1 }
 }

@@ -1,54 +1,47 @@
-# 三状态（A/B/C）交付说明
+# 三状态（A/B/C）——配置切换版
 
 > 版本：见仓库根 `VERSION`（唯一权威）。
-> 三种状态的**区别仅在地形生成器等关键部分**；三者可切换、随交付。
-> 方向依据：用户 2026-09-30 决定（可切换并交付；C 采用**代码行为对齐/机制对齐**）。
+> 三种状态**不分版本**：同一安装（fork jar + mod），用配置选择。
+> 方向依据：用户 2026-09-30（可切换并交付；用 `farlands.properties` 或 JVM 参数控制；
+> C = **代码行为对齐 / 机制对齐**）。
 
-## 定义
+## 怎么选
 
-| 状态 | PCL 版本条目 | 内容 | 用途 |
-|---|---|---|---|
-| **A** | `26.3-A 原版` | 干净 jar（原版 26.3 client，即 C 的 `.jar.bak`）、无 mod、无参数 | 正常游玩基线；**若 A 在远域出现边境现象 = 需排查的我方信号** |
-| **B** | `26.3-B 原生调试` | 干净 jar、无 mod、版本 json `"jvm"` 注入 4 个旗标 | 官方"边境之地-Like"参照态（编年史素材） |
-| **C** | `26.3-Fabric 0.19.5`（现部署，未改名） | fork jar（patched）+ farlands-g1 mod（无参数） | **交付本体**；目标 = 机制对齐 26.2（折返误舍入 @k0） |
+- **每个世界**：改 `<world>/farlands.properties` 的 `mode=`（或在创建世界的"地形"页选择），
+  重进世界生效（只影响**新生成**区块）。
 
-## 生成 / 更新
+| `mode` | 状态 | 行为 |
+|---|---|---|
+| `vanilla` | **A** | 原版 26.3 地形生成器（无边境之地；epoch 机制恒休眠） |
+| `native` | **B** | 官方调试"边境之地-Like"（跳过坐标折返 + 关流体） |
+| `aligned` | **C** | 本引擎（交付本体；目标 = 机制对齐 26.2） |
 
-```
-powershell -ExecutionPolicy Bypass -File tools\make-abc.ps1 [-Force]
-```
+- **全局/临时**：JVM 参数 `-Dfarlands.mode=<值>`（覆盖世界文件）。
+- 默认：`aligned`。非法值 → `POLICY VIOLATION` → JVM 中断（fail-fast）。
 
-- 从 C 目录复制出 A/B（排除 `saves`/`logs`/`crash-reports`/`mods`；其余环境一致）；
-- A/B 自动换干净 jar、清 mods、改 json `id`/文件名、`PCL\Setup.ini` 标注；
-- B 自动注入 4 旗标（见下）；
-- **永不改动 C**；`-Force` 才允许重建 A/B。
+## 各状态要点与证据
 
-## 切换
+| 状态 | 实现要点 | 证据 |
+|---|---|---|
+| A | `FarProjection.setEpoch` 在 vanilla 模式恒 no-op ⇒ 全钩子恒等；现仅此一处门控（`F3` 显示/传送等仍可用但无 epoch 语义） | 代码：`FarProjection.vanillaMode()` 门控；oracle 回归为验收项 |
+| B | `GradientNoiseNativeMixin`（`wrap` HEAD：native → `return x`）+ `FlowingFluidNativeMixin` / `AquiferFluidNativeMixin` / `NoiseBasedChunkGeneratorFluidNativeMixin`（native → 关流体，否则原值） | 反编译+字节码定位见 `PORT-26.3.md` §17.4；无头 A/B 见 §17.5/§17.7 |
+| C | epoch 引擎 + 注入链（"全链 double / 机制对齐"工作进行中） | `PORT-26.3.md` §17.6 |
 
-- PCL 版本列表直接选 A / B / C 三个条目（各自独立目录、独立配置、独立存档）。
-- 若 PCL 未立即刷新，重启 PCL。
+## 隔离红线
 
-## 隔离规则（红线）
+1. **A ↔ C**：正常坐标必须逐位一致（oracle 回归；每次改 C 后重跑）。
+2. **B 不和真 `-DMC_DEBUG_*` 旗标混用**（同一效果，混用无法归因）；B 只是参照态，不是交付目标。
+3. 配置按世界生效；`mode` 只影响**新生成**区块。
 
-1. **A↔C 正常坐标必须逐位一致**（oracle 回归；每次改 C 后重跑）。
-2. **B 不与 C 混用**（除专门实验，且必须记录）。
-3. B 的旗标是**启动时读取**（`SharedConstants` 静态初始化），不可运行中切换。
+## 可选：纯原版对照目录
 
-## B 的旗标（原样 4 个）
-
-```
--DMC_DEBUG_ENABLED=true
--DMC_DEBUG_ENABLE_FARLANDS=true
--DMC_DEBUG_DISABLE_LIQUID_SPREADING=true
--DMC_DEBUG_DISABLE_FLUID_GENERATION=true
-```
-
-作用（本地反编译证据，见 `docs/PORT-26.3.md` §17.4）：
-`GradientNoise.wrap` 在旗标下**跳过折返**（`return x`）；流体两旗标仅用于远域稳定。
+`tools/make-vanilla-control.ps1` 可从现部署（C）复制出一个**纯原版对照**版本目录
+（干净 jar、无 mod、无参数），用于验证"A 态 == 原版"与"原版到远处无边境现象"。
+验证完可删。默认名：`26.3-A 原版`。
 
 ## 验收清单
 
-- [ ] **A**：远域（2^53 起各档 + 1.8e24 附近）**无**边境现象（若有 → 立即报告排查）
-- [ ] **A ↔ C**：正常坐标逐位一致（epoch 休眠回归）
-- [ ] **B**：远域出现官方 Like 塌缩（无头参照数据见 `docs/PORT-26.3.md` §17.5）
-- [ ] **C**：机制对齐 26.2 —— 折返"误舍入"onset `k0 = 1,808,764,368,955,220,493,860,864`（进行中）
+- [x] A：`mode=vanilla` + `epoch_x=2^70` ⇒ 与原点一致（`floor=8936c275d063 biome=4bf4e2ea5526`）✓
+- [ ] A·对照：纯原版目录去远域 ⇒ 无边境现象（若有 → 报告排查；用户实机项）
+- [x] B：`mode=native` ≡ 真·四旗标（2^70 逐位一致：`topY=-65 floor=24f0da917e3a biome=86c09cb8d688`）✓
+- [x] C：`aligned` 回归（epoch=0 原点 oracle 不变）✓

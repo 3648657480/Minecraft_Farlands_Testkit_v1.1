@@ -64,6 +64,12 @@ public final class FarProjection {
         if (!epochSupported()) {
             return;
         }
+        if (FarConfig.vanillaMode()) {
+            // A state: plain 26.3 - the epoch machinery stays dormant so the
+            // generator behaves as vanilla even if farlands.properties carries
+            // an epoch value.
+            return;
+        }
         epochBigX = x;
         epochBigZ = z;
         epochBlockX = x.doubleValue();

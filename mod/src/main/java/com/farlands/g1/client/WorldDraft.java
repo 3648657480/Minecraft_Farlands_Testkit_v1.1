@@ -18,6 +18,7 @@ import java.util.Properties;
 public final class WorldDraft {
 
     private static final String[] KEYS = {
+        "mode",
         "epoch_x", "epoch_z",
         "auto_relocate", "relocate_margin",
         "fluid_tick_limit", "archive_dir",

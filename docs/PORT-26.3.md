@@ -505,3 +505,24 @@ invokeinterface Noise.get:(DDD)F    // 返回 float
   切换、隔离规则、验收清单）。A↔C 正常坐标逐位一致（oracle 回归）；B 不与 C 混用。
 - C 对齐工作的下一步（机制级）：用样点日志/坐标对比定位"~1.18e21 提前塌缩"与 26.2 送坐标方式的
   分叉点（`FARLANDS-MECHANISM.md` §1/§4-A 为机制基准；§15 为已知几何差异），再按源码对比修正注入链。
+
+### 17.7 三状态改为"配置切换"并落地（2026-09-30）
+
+- 用户修正要求：三状态用 **`farlands.properties`（世界生成页）或 JVM 参数**控制，**不分版本**。
+- 实现（单版本，全部经 `FarConfig`）：
+  - 新键 **`mode = vanilla | native | aligned`**（默认 `aligned`；非法值 `POLICY VIOLATION` halt）；
+    `-Dfarlands.mode=` JVM 覆盖；创建世界"地形"页加下拉框；`WorldDraft` 键表已加。
+  - `vanilla`（A）：`FarProjection.setEpoch` 在 vanilla 模式恒 no-op ⇒ epoch 休眠、钩子恒等。
+  - `native`（B）：新 mixin `GradientNoiseNativeMixin`（`wrap` HEAD：native → `return x`）
+    + `FlowingFluidNativeMixin` / `AquiferFluidNativeMixin` / `NoiseBasedChunkGeneratorFluidNativeMixin`
+    （3 方法 4 点：native → 关流体，否则原值）。注册于 `farlands-world.mixins.json`（defaultRequire=1）。
+    = 官方四旗标的配置版；与真旗标不混用。
+  - `aligned`（C）：现引擎（对齐工作继续）。
+- 版本目录方案废弃：`26.3-B 原生调试` 目录删除；`26.3-A 原版` 暂留为"纯原版对照"（验证后删）；
+  脚本改名 `tools/make-vanilla-control.ps1`（只造对照目录）。
+- 验证（无头，2026-09-30，seed 12345、(0,0)、settle 30）：
+  - `mode=native` @2^70（epoch_x=1180591620717411303424）→ `topY=-65 floor=24f0da917e3a biome=86c09cb8d688`；
+  - **真·四旗标参照**（同 epoch）→ **逐位一致**（同上）⇒ B 仿真忠实（wrap 跳过 + 关流体 3 方法 4 点）✓；
+  - `mode=vanilla` + epoch_x=2^70 → 与**原点 oracle 一致**（`floor=8936c275d063 biome=4bf4e2ea5526`）
+    ⇒ epoch 门控生效 ✓；
+  - `aligned` + epoch=0 → 原点 oracle 不变 ⇒ 回归无损 ✓。

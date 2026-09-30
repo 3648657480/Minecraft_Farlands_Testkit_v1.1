@@ -42,7 +42,7 @@ CreateWorldScreen mixin):
 | Tab | Fields |
 |---|---|
 | **FarLands** | `epoch_x`, `epoch_z`, `auto_relocate`, `relocate_margin`, `debug`; plus the **"Save as global default"** button |
-| **Terrain** | `worldgen_sample_mode`, `worldgen_sample_clamp`, `worldgen_far_threshold`, `pro_sample_offset_x`, `pro_sample_offset_z`, `pro_sample_scale` |
+| **Terrain** | `mode`, `worldgen_sample_mode`, `worldgen_sample_clamp`, `worldgen_far_threshold`, `pro_sample_offset_x`, `pro_sample_offset_z`, `pro_sample_scale` |
 | **Test** | `testgen`, `testgen_stop`, `testgen_settle`, `testspawn`, `spawnset` |
 
 **Execute**: on world creation these values are written to
@@ -325,6 +325,31 @@ aborted**. Level 3 long-term -> enormous logs (disk/performance pressure, R3).
 
 ---
 
+### 1.10 `mode` (three-state switch)
+
+| Item | Value |
+|---|---|
+| Meaning | Terrain-generator behavior state (the three-state switch; see `docs/THREE-STATES.md`) |
+| Type | `vanilla` / `native` / `aligned` |
+| Default | `aligned` |
+| Verification | Invalid value -> halt: **implemented**; A/B/C equivalence: **headless-verified** (see `THREE-STATES.md`) |
+
+| Value | Behavior | For |
+|---|---|---|
+| `vanilla` | All hooks inert -> **plain 26.3 generator** (no far lands; epoch stays dormant) | State A: baseline / control |
+| `native` | Vanilla pipeline + **coordinate fold skipped** (`GradientNoise.wrap`) + **fluids off** (3 methods, 4 sites) | State B: official debug "Like" mode |
+| `aligned` | Our engine (epoch/laps; delivery target) | State C: target behavior |
+
+**How**: edit `mode=` in `farlands.properties` (or pick it on the create-world
+"Terrain" page) and re-enter the world - newly generated chunks only; or override
+globally with `-Dfarlands.mode=<value>`.
+
+**Relation to the real flags**: `native` is equivalent to 26.3's `-DMC_DEBUG_ENABLED
+-DMC_DEBUG_ENABLE_FARLANDS -DMC_DEBUG_DISABLE_LIQUID_SPREADING
+-DMC_DEBUG_DISABLE_FLUID_GENERATION` (no JVM args needed); do not mix the two.
+
+---
+
 ## 2. Presets
 
 Fill in the create-world tabs, or write only the differing keys into the world
@@ -551,7 +576,7 @@ The create-world screen has three FarLands tabs; the choices are written to the
 world file before generation.
 
 - **FarLands**: `epoch_x`, `epoch_z`, `auto_relocate`, `relocate_margin`, `debug`
-- **Terrain**: `worldgen_sample_mode`, `worldgen_sample_clamp`, `worldgen_far_threshold`, `pro_sample_offset_x`, `pro_sample_offset_z`, `pro_sample_scale`
+- **Terrain**: `mode`, `worldgen_sample_mode`, `worldgen_sample_clamp`, `worldgen_far_threshold`, `pro_sample_offset_x`, `pro_sample_offset_z`, `pro_sample_scale`
 - **Test**: `testgen`, `testgen_stop`, `testgen_settle`, `testspawn`, `spawnset`
 
 The epoch can be chosen before creation - this is the solution to the "config is
