@@ -1,4 +1,4 @@
-param(
+﻿param(
     [Parameter(Mandatory = $true)][string]$Tag,
     [string]$Wide = "true",
     [string]$Continuity = "true",
@@ -10,8 +10,8 @@ param(
     [int]$TimeoutMin = 12
 )
 
-$root = "C:\Project-G1-26.3"
-$log = "C:\Users\EASON\AppData\Local\Temp\opencode\server-$Tag.log"
+$root = Split-Path -Parent $PSScriptRoot
+$logDir = Join-Path $env:TEMP "opencode"; New-Item -ItemType Directory -Force $logDir | Out-Null; $log = Join-Path $logDir "server-$Tag.log"
 Remove-Item $log -ErrorAction SilentlyContinue
 Remove-Item "$root\mod\run\world" -Recurse -Force -ErrorAction SilentlyContinue
 

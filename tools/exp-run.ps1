@@ -1,4 +1,4 @@
-param(
+﻿param(
     [Parameter(Mandatory = $true)][string]$Tag,
     [Parameter(Mandatory = $true)][string]$OutDir,
     [Parameter(Mandatory = $true)][string]$TestGen,
@@ -19,7 +19,7 @@ param(
 # The world is deleted first so the run starts from a clean generation.
 # Rig=mod runs the patched dev server (subject); Rig=vanilla runs the
 # unpatched harness server (reference). Both use the same testgen protocol.
-$root = "C:\Project-G1-26.3"
+$root = Split-Path -Parent $PSScriptRoot
 if ($Rig -eq "vanilla") {
     $runDir = "$root\vanilla-rig\run"
     $task = ":vanilla-rig:runServer"
@@ -27,7 +27,7 @@ if ($Rig -eq "vanilla") {
     $runDir = "$root\mod\run"
     $task = ":mod:runServer"
 }
-$log = "C:\Users\EASON\AppData\Local\Temp\opencode\exp-$Tag.log"
+$logDir = Join-Path $env:TEMP "opencode"; New-Item -ItemType Directory -Force $logDir | Out-Null; $log = Join-Path $logDir "exp-$Tag.log"
 Remove-Item $log -ErrorAction SilentlyContinue
 Remove-Item "$runDir\world" -Recurse -Force -ErrorAction SilentlyContinue
 

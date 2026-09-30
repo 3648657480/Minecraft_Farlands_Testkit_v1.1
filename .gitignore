@@ -42,3 +42,6 @@ opencode.json
 # rig runtime artifacts
 vanilla-rig/run/
 mod/run/
+
+# migration package (carry the folder, do not commit)
+portable/
