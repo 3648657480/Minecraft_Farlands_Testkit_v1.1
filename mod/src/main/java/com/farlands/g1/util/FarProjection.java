@@ -64,12 +64,6 @@ public final class FarProjection {
         if (!epochSupported()) {
             return;
         }
-        if (FarConfig.vanillaMode()) {
-            // A state: plain 26.3 - the epoch machinery stays dormant so the
-            // generator behaves as vanilla even if farlands.properties carries
-            // an epoch value.
-            return;
-        }
         epochBigX = x;
         epochBigZ = z;
         epochBlockX = x.doubleValue();
@@ -106,6 +100,9 @@ public final class FarProjection {
      * features do not repeat with the local int window.
      */
     public static long epochSeedOffset() {
+        if (FarConfig.vanillaMode()) {
+            return 0L; // state A: vanilla feature/structure/carver seeds
+        }
         if (!isEpochActive()) {
             return 0L;
         }
@@ -208,6 +205,11 @@ public final class FarProjection {
     }
 
     private static double farlands$unwrapXImpl(int v) {
+        if (FarConfig.vanillaMode()) {
+            // State A: plain 26.3 terrain - the real coordinate is NOT injected
+            // into the noise (epoch/relocation stay available for reachability).
+            return (double) v;
+        }
         Boolean epochCells = GENERATION_EPOCH_CELLS.get();
         if (epochCells != null && epochCells && isEpochActive()) {
             return applySamplePolicy(epochBlockX + (double) v, 0);
@@ -229,6 +231,9 @@ public final class FarProjection {
     }
 
     private static double farlands$unwrapZImpl(int v) {
+        if (FarConfig.vanillaMode()) {
+            return (double) v; // state A: no real-coordinate injection
+        }
         Boolean epochCells = GENERATION_EPOCH_CELLS.get();
         if (epochCells != null && epochCells && isEpochActive()) {
             return applySamplePolicy((double) epochBlockZ + (double) v, 1);

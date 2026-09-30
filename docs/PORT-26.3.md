@@ -554,7 +554,23 @@ invokeinterface Noise.get:(DDD)F    // 返回 float
   区块域 `ChunkPos(int,int)`、边界 ±2.9999984e7 ⇒ 原版 `/tp 9e15` **不可能到达**。
 - 该 mixin 的用途：epoch 世界局部窗口 ±2^26 sections（≈±1.07G 格）远超原版 30M 边界，必须放行局部
   远传送。
-- 缺口：它未按 mode 门控 ⇒ `mode=vanilla` 下也放行 ⇒ **A 态不等于原版**（原版拒绝的坐标我们放行）。
-- 修复：`vanilla` → 恢复原版检查（`return Level.isInSpawnableBounds(pos)`）；`native/aligned` → 保持放行。
-- 遗留：**A 态保真审计（待办）**——把所有无条件 patch/mixin 逐个过一遍，确认 vanilla 模式下与原版
-  逐位/逐行为一致（对应要求"三种的区别仅在地形生成器等关键部分"）。
+- **处置修正（用户纠正，见 §17.10）**：epoch/relocation/传送放行 = **三态共用的"到达远域"基础设施**，
+  不能按 mode 关闭（否则 A 态也到不了远处）。传送放行恢复为无条件；A 态的真正区别 = **地形注入关闭**。
+- 保留的教训：**A 态保真审计**（把其余无条件 patch/mixin 逐个过一遍，确认与预期差异面一致）仍列入待办。
+
+### 17.10 三态语义修正（用户纠正）——epoch/realtp 三态共用；A = 关闭地形注入（2026-09-30）
+
+- 用户纠正：**A/B/C 三态都要 epoch 和 `/realtp`**（"能到达无限坐标"的共用基础设施）；三者的区别
+  **仅在地形生成器等关键部分**。初版的"vanilla 模式禁 epoch / 禁传送放行"是错的，已撤销
+  （`setEpoch` 门控、`TeleportCommandMixin` 门控、`/realtp` 提示均还原）。
+- 修正后的 A 实现 = 两处**地形**门控（`FarProjection`）：
+  - `unwrapX/Z`：vanilla → `(double) v`（真实坐标不注入噪声；同时覆盖 B 线 sampler 注入与
+    `FunctionContextRealPatch`/`NoiseChunkRealCoordsMixin` 两条路径）；
+  - `epochSeedOffset`：vanilla → `0`（车雕/地物/结构/装饰种子 = 原版）。
+  - 其余（epoch、重定位、`/realtp`、宽域补丁、传送放行、F3 显示）= 三态共用。
+- 语义：A 态 `/realtp` 去远处看到 = **普通地形**（无边境现象）；"A 出现边境现象 = 注入泄漏 bug"。
+- 验证（无头，seed 12345、(0,0)、settle 30）：
+  - `mode=vanilla` + epoch=2^70（epoch 激活、注入关）→ 原点值（`floor=8936c275d063
+    biome=4bf4e2ea5526`）⇒ 远处=普通地形 ✓
+  - `mode=native` @2^70 → 不变（`topY=-65 floor=24f0da917e3a biome=86c09cb8d688`）✓
+  - `aligned` @epoch=0 → 不变（原点值）✓

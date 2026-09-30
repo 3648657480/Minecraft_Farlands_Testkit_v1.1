@@ -450,7 +450,8 @@ public final class FarConfig {
             sb.append("# ============================================================\n");
             sb.append('\n');
             sb.append("# ---- mode: three-state switch (see docs/THREE-STATES.md) ----\n");
-            sb.append("#   vanilla = plain 26.3 generator behavior (no far lands)\n");
+            sb.append("#   vanilla = plain 26.3 terrain generator (no far lands;\n");
+            sb.append("#             epoch & realtp stay available in all modes)\n");
             sb.append("#   native  = official debug 'far-lands-like': the coordinate\n");
             sb.append("#             fold (wrap) is skipped and fluids are disabled\n");
             sb.append("#   aligned = our engine (epoch/laps; the delivery target)\n");

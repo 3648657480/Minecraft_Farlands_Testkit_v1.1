@@ -296,12 +296,13 @@ JVM 覆盖   -Dfarlands.<key>=<value>             进程启动时
 
 | 值 | 行为 | 用途 |
 |---|---|---|
-| `vanilla` | 全部钩子惰性化 → **原版 26.3 地形生成器**（无边境之地；epoch 恒休眠） | A 态：正常基线 / 对照 |
+| `vanilla` | **原版 26.3 地形生成器**（真实坐标不注入噪声、无远域种子偏移）；epoch/`/realtp` 三态共用、照常可用 | A 态：正常基线 / 对照 |
 | `native` | 原版管线 + **跳过坐标折返**（`GradientNoise.wrap`）+ **关流体**（3 方法 4 点） | B 态：官方调试"Like"模式 |
 | `aligned` | 本引擎（epoch/圈层；交付本体） | C 态：目标行为 |
 
 **怎么用**：改 `farlands.properties` 的 `mode=`（或创建世界"地形"页选择）后重进世界；
 或用 `-Dfarlands.mode=<值>` 全局覆盖。只影响**新生成**区块。
+三态都靠 epoch/`/realtp` 到达远处（共用基础设施）；区别只在**地形生成器**。
 
 **与真旗标的关系**：`native` 等价于 26.3 的 `-DMC_DEBUG_ENABLED -DMC_DEBUG_ENABLE_FARLANDS
 -DMC_DEBUG_DISABLE_LIQUID_SPREADING -DMC_DEBUG_DISABLE_FLUID_GENERATION`（无需 JVM 参数）。

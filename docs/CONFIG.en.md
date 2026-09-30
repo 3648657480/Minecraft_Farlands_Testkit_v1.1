@@ -336,13 +336,15 @@ aborted**. Level 3 long-term -> enormous logs (disk/performance pressure, R3).
 
 | Value | Behavior | For |
 |---|---|---|
-| `vanilla` | All hooks inert -> **plain 26.3 generator** (no far lands; epoch stays dormant) | State A: baseline / control |
+| `vanilla` | **Plain 26.3 terrain generator** (no real-coordinate injection, no far-domain seed offset); epoch/`/realtp` stay available (shared by all modes) | State A: baseline / control |
 | `native` | Vanilla pipeline + **coordinate fold skipped** (`GradientNoise.wrap`) + **fluids off** (3 methods, 4 sites) | State B: official debug "Like" mode |
 | `aligned` | Our engine (epoch/laps; delivery target) | State C: target behavior |
 
 **How**: edit `mode=` in `farlands.properties` (or pick it on the create-world
 "Terrain" page) and re-enter the world - newly generated chunks only; or override
-globally with `-Dfarlands.mode=<value>`.
+globally with `-Dfarlands.mode=<value>`. All three states use epoch/`/realtp` to
+reach far coordinates (shared infrastructure); they differ only in the terrain
+generator.
 
 **Relation to the real flags**: `native` is equivalent to 26.3's `-DMC_DEBUG_ENABLED
 -DMC_DEBUG_ENABLE_FARLANDS -DMC_DEBUG_DISABLE_LIQUID_SPREADING

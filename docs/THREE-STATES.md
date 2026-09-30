@@ -12,7 +12,7 @@
 
 | `mode` | 状态 | 行为 |
 |---|---|---|
-| `vanilla` | **A** | 原版 26.3 地形生成器（无边境之地；epoch 机制恒休眠） |
+| `vanilla` | **A** | 地形生成器 = 原版 26.3（无边境之地）；epoch/`/realtp` 照常可用 |
 | `native` | **B** | 官方调试"边境之地-Like"（跳过坐标折返 + 关流体） |
 | `aligned` | **C** | 本引擎（交付本体；目标 = 机制对齐 26.2） |
 
@@ -23,12 +23,14 @@
 
 | 状态 | 实现要点 | 证据 |
 |---|---|---|
-| A | `FarProjection.setEpoch` 在 vanilla 模式恒 no-op ⇒ 全钩子恒等；现仅此一处门控（`F3` 显示/传送等仍可用但无 epoch 语义） | 代码：`FarProjection.vanillaMode()` 门控；oracle 回归为验收项 |
+| A | 仅两处**地形**门控：`unwrapX/Z`→`(double) v`（不注入真实坐标）、`epochSeedOffset`→0（原版种子）；epoch/重定位/`/realtp`/宽域补丁 = 三态共用 | 代码：`FarProjection.vanillaMode()`；无头回归见 `PORT-26.3.md` §17.10 |
 | B | `GradientNoiseNativeMixin`（`wrap` HEAD：native → `return x`）+ `FlowingFluidNativeMixin` / `AquiferFluidNativeMixin` / `NoiseBasedChunkGeneratorFluidNativeMixin`（native → 关流体，否则原值） | 反编译+字节码定位见 `PORT-26.3.md` §17.4；无头 A/B 见 §17.5/§17.7 |
 | C | epoch 引擎 + 注入链（"全链 double / 机制对齐"工作进行中） | `PORT-26.3.md` §17.6 |
 
 ## 隔离红线
 
+0. **三态共用基础设施**（epoch / 重定位 / `/realtp` / 宽域补丁 / 传送放行 / F3 显示）——它们**不随
+   `mode` 变化**；`mode` 只切换**地形生成器**（"区别仅在地形生成器等关键部分"）。
 1. **A ↔ C**：正常坐标必须逐位一致（oracle 回归；每次改 C 后重跑）。
 2. **B 与真旗标混用 = 进入世界时直接 halt**：JVM 带 `MC_DEBUG_ENABLED`+`MC_DEBUG_ENABLE_FARLANDS`
    且世界 `mode≠native` → `POLICY VIOLATION`（不静默覆盖）；`mode=native` + 旗标 = 一致（放行）。
