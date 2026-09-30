@@ -196,6 +196,12 @@ public final class FarProjection {
      * collision). Unsigned handling belongs to the E line (beyond 2^31).</p>
      */
     public static double unwrapX(int v) {
+        double out = farlands$unwrapXImpl(v);
+        farlands$logSample(0, v, out);
+        return out;
+    }
+
+    private static double farlands$unwrapXImpl(int v) {
         Boolean epochCells = GENERATION_EPOCH_CELLS.get();
         if (epochCells != null && epochCells && isEpochActive()) {
             return applySamplePolicy(epochBlockX + (double) v, 0);
@@ -211,6 +217,12 @@ public final class FarProjection {
     }
 
     public static double unwrapZ(int v) {
+        double out = farlands$unwrapZImpl(v);
+        farlands$logSample(1, v, out);
+        return out;
+    }
+
+    private static double farlands$unwrapZImpl(int v) {
         Boolean epochCells = GENERATION_EPOCH_CELLS.get();
         if (epochCells != null && epochCells && isEpochActive()) {
             return applySamplePolicy((double) epochBlockZ + (double) v, 1);
@@ -223,6 +235,25 @@ public final class FarProjection {
             return applySamplePolicy((double) epochBlockZ + (double) v, 1);
         }
         return (double) v;
+    }
+
+    // --- 26.2-vs-26.3 sample-coordinate A/B log (capped; -Dfarlands.samplelog=true) ---
+    private static final java.util.concurrent.atomic.AtomicInteger FARLANDS_SAMPLE_X =
+        new java.util.concurrent.atomic.AtomicInteger();
+    private static final java.util.concurrent.atomic.AtomicInteger FARLANDS_SAMPLE_Z =
+        new java.util.concurrent.atomic.AtomicInteger();
+    private static final int FARLANDS_SAMPLE_CAP = 120;
+
+    private static void farlands$logSample(int axis, int v, double out) {
+        if (!Boolean.getBoolean("farlands.samplelog")) {
+            return;
+        }
+        java.util.concurrent.atomic.AtomicInteger counter =
+            axis == 0 ? FARLANDS_SAMPLE_X : FARLANDS_SAMPLE_Z;
+        int n = counter.incrementAndGet();
+        if (n <= FARLANDS_SAMPLE_CAP) {
+            System.out.println("[FarLands-sample] " + (axis == 0 ? "X" : "Z") + " v=" + v + " -> " + out);
+        }
     }
 
     /**
