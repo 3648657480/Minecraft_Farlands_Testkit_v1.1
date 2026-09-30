@@ -207,6 +207,19 @@ public final class FarConfig {
             if (!"vanilla".equals(mode) && !"native".equals(mode) && !"aligned".equals(mode)) {
                 policyViolation("mode must be vanilla/native/aligned, got '" + mode + "'");
             }
+            // official debug flags vs. mod mode: never mix silently (R8/R9).
+            // MC_DEBUG_ENABLE_FARLANDS (master-gated) makes vanilla skip the
+            // coordinate fold; combining it with a non-native world mode would
+            // contaminate attribution, so fail fast instead of overriding.
+            if (net.minecraft.SharedConstants.DEBUG_ENABLE_FARLANDS && !"native".equals(mode)) {
+                policyViolation("official JVM flags are ON (MC_DEBUG_ENABLED + "
+                    + "MC_DEBUG_ENABLE_FARLANDS) but this world's mode='" + mode + "'. The official "
+                    + "flags and the mod mode must not be mixed: either remove the -DMC_DEBUG_* "
+                    + "flags, or set mode=native in farlands.properties.");
+            }
+            if (net.minecraft.SharedConstants.DEBUG_ENABLE_FARLANDS && "native".equals(mode)) {
+                log(1, "official far-lands JVM flags are ON; mode=native agrees (no halt)");
+            }
             if (relocateMargin < 0) {
                 policyViolation("relocate_margin must be >= 0, got " + (long) relocateMargin);
             }

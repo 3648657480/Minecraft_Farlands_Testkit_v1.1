@@ -227,6 +227,7 @@ public abstract class MinecraftServerTestGenMixin {
                     .append(" floorWG=").append(chunk.getHeight(Heightmap.Types.OCEAN_FLOOR_WG, 8, 8))
                     .append(" rowX(z8)=").append(rowX)
                     .append(" rowZ(x8)=").append(rowZ)
+                    .append(" mat=").append(chunk != null ? farlands$relief(chunk) : "none")
                     .append(" b(8,64,8)=").append(chunk.getBlockState(
                         new net.minecraft.core.BlockPos(cx * 16 + 8, 64, cz * 16 + 8)))
                     .append(" b(8,100,8)=").append(chunk.getBlockState(
@@ -303,6 +304,36 @@ public abstract class MinecraftServerTestGenMixin {
             hex.append(Character.forDigit((b >> 4) & 0xF, 16)).append(Character.forDigit(b & 0xF, 16));
         }
         return hex.toString();
+    }
+
+    /**
+     * 16x16 base-36 relief of the WG surface (min..max normalized, row-major):
+     * a matrix view so striped terrain can be judged from the log without
+     * trusting a single point. Absolute values stay in wgHash.
+     */
+    @Unique
+    private static String farlands$relief(ChunkAccess chunk) {
+        int[] h = new int[256];
+        int min = Integer.MAX_VALUE;
+        int max = Integer.MIN_VALUE;
+        for (int lx = 0; lx < 16; lx++) {
+            for (int lz = 0; lz < 16; lz++) {
+                int v = chunk.getHeight(Heightmap.Types.WORLD_SURFACE_WG, lx, lz);
+                h[lx * 16 + lz] = v;
+                if (v < min) {
+                    min = v;
+                }
+                if (v > max) {
+                    max = v;
+                }
+            }
+        }
+        int span = Math.max(1, max - min);
+        StringBuilder sb = new StringBuilder(256);
+        for (int i = 0; i < 256; i++) {
+            sb.append(Character.forDigit((h[i] - min) * 35 / span, 36));
+        }
+        return sb.toString();
     }
 
     /** Sixteen WG surface heights along one axis (quantization dump: pairs/steps). */

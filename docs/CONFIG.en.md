@@ -346,7 +346,13 @@ globally with `-Dfarlands.mode=<value>`.
 
 **Relation to the real flags**: `native` is equivalent to 26.3's `-DMC_DEBUG_ENABLED
 -DMC_DEBUG_ENABLE_FARLANDS -DMC_DEBUG_DISABLE_LIQUID_SPREADING
--DMC_DEBUG_DISABLE_FLUID_GENERATION` (no JVM args needed); do not mix the two.
+-DMC_DEBUG_DISABLE_FLUID_GENERATION` (no JVM args needed).
+
+**Mixing (fail-fast)**: if the JVM carries the official flags (`MC_DEBUG_ENABLED` +
+`MC_DEBUG_ENABLE_FARLANDS`) and a world's `mode!=native`, entering that world triggers
+**`POLICY VIOLATION` -> JVM halt** (no silent override; keeps attribution clean).
+Fix: remove the JVM flags, or set the world to `mode=native`; `mode=native` + flags
+together is consistent and allowed.
 
 ---
 

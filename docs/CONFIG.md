@@ -304,8 +304,11 @@ JVM 覆盖   -Dfarlands.<key>=<value>             进程启动时
 或用 `-Dfarlands.mode=<值>` 全局覆盖。只影响**新生成**区块。
 
 **与真旗标的关系**：`native` 等价于 26.3 的 `-DMC_DEBUG_ENABLED -DMC_DEBUG_ENABLE_FARLANDS
--DMC_DEBUG_DISABLE_LIQUID_SPREADING -DMC_DEBUG_DISABLE_FLUID_GENERATION`（无需 JVM 参数）；
-两种方式**不要混用**。
+-DMC_DEBUG_DISABLE_LIQUID_SPREADING -DMC_DEBUG_DISABLE_FLUID_GENERATION`（无需 JVM 参数）。
+
+**混用（fail-fast）**：若 JVM 带了官方旗标（`MC_DEBUG_ENABLED` + `MC_DEBUG_ENABLE_FARLANDS`）而世界
+`mode≠native` → **进入该世界时 `POLICY VIOLATION` 直接中断**（不静默覆盖，保证实验可归因）。
+出路：去掉 JVM 旗标，或把世界改 `mode=native`；`mode=native` + 旗标同开 = 一致，放行。
 
 ---
 

@@ -526,3 +526,20 @@ invokeinterface Noise.get:(DDD)F    // 返回 float
   - `mode=vanilla` + epoch_x=2^70 → 与**原点 oracle 一致**（`floor=8936c275d063 biome=4bf4e2ea5526`）
     ⇒ epoch 门控生效 ✓；
   - `aligned` + epoch=0 → 原点 oracle 不变 ⇒ 回归无损 ✓。
+
+### 17.8 判据矩阵化 + 旗标/模式冲突 halt（2026-09-30）
+
+- 用户指出：26.3 开调试旗标后地形可能**呈条纹状**，单点取点判断会失效 ⇒ **上矩阵**。
+  - 落地：无头指纹新增 `mat=`（该区块 16×16 `WORLD_SURFACE_WG` 高度的 base-36 浮雕；min..max 归一、
+    行主序、256 字符单行；绝对数值仍在 `wgHash`）。判据口径改为 **`wgHash` + `mat` + `rowX/rowZ` +
+    `statsX`**；**不以单点 topY/floor 下结论**。
+  - 首见：C2（native@2^70）的 `mat` = 全 `0`（均匀浮雕）——与"冻成一片"的既有结论一致。
+- 用户第二点（模式 vs 官方 JVM 旗标）：**决定 = 冲突 halt（fail-fast）**。
+  - 实现：`FarConfig.load()` 中，`SharedConstants.DEBUG_ENABLE_FARLANDS`（含主开关）为真且世界
+    `mode≠native` → `POLICY VIOLATION` + 修复指引（去旗标 或 改 mode=native）；`mode=native` + 旗标 =
+    放行（debug≥1 记一行）。
+  - 理由：静默覆盖会产生无法归因的数据（R8/R9）。
+  - 验证：
+    - C1（旗标 + mode=aligned）→ `POLICY VIOLATION: official JVM flags are ON ... mode='aligned'...` ✓（无生成）
+    - C2（旗标 + mode=native @2^70）→ 放行且与 `ref4f70` 逐位一致（`topY=-65 floor=24f0da917e3a
+      biome=86c09cb8d688`），`mat` 字段在位（256 字符）✓

@@ -30,7 +30,9 @@
 ## 隔离红线
 
 1. **A ↔ C**：正常坐标必须逐位一致（oracle 回归；每次改 C 后重跑）。
-2. **B 不和真 `-DMC_DEBUG_*` 旗标混用**（同一效果，混用无法归因）；B 只是参照态，不是交付目标。
+2. **B 与真旗标混用 = 进入世界时直接 halt**：JVM 带 `MC_DEBUG_ENABLED`+`MC_DEBUG_ENABLE_FARLANDS`
+   且世界 `mode≠native` → `POLICY VIOLATION`（不静默覆盖）；`mode=native` + 旗标 = 一致（放行）。
+   B 只是参照态，不是交付目标。
 3. 配置按世界生效；`mode` 只影响**新生成**区块。
 
 ## 可选：纯原版对照目录
