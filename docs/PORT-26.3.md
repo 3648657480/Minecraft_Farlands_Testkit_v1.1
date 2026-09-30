@@ -339,3 +339,21 @@ invokeinterface Noise.get:(DDD)F    // 返回 float
 
 **决策（R8：先测后改）**：先做**成本低、覆盖明确**的 P3-B（surface/material/feature 等 epoch 未覆盖钩子），
 再重测；**阶段 2（描述符级大改）在收益获得证据前暂缓**。
+
+## 14. 决定性参照测量：26.2-G1 vs 26.3 端口（2026-09-29）
+
+方法：`git -C C:\\Project-G1 archive main`（**只读**）导出到临时目录，独立构建 26.2 G1（wide+continuity+epoch 补丁集），
+与 26.3 端口在**同种子（12345）/ 同坐标 / 同 epoch** 下对比 WG 指纹。
+
+**epoch=2^56（`farlands.spawnset=72057594037927936,100,0`）**：
+
+| | (0,0) | (62,62) |
+|---|---|---|
+| **26.2-G1** | `surf=b9216bad2029 floor=58ca92e6ab2f biome=ocean` | `surf=b9216bad2029 floor=b0db188d96ba biome=cold_ocean` |
+| **26.3 端口** | `surf=f17b3d07cb94 floor=db8dcd9a520e biome=grove` | `surf=f17b3d07cb94 … biome=fe71c74fed15` |
+
+**结论**：远域行为**尚未忠实一致**（群系与地板均不同）。26.2 侧呈现"海洋/平板"退化（§8 意义上的远域形态），
+26.3 端口则偏"正常地形"——差异点收敛到**远域采样链**（群系 climate 采样与/或密度值链精度）。
+26.2 参照 = 26.3 端口的**保真基准**：差值就是剩余缺口清单的来源。
+**下一步**：以该参照做 A/B，逐项定位分歧路径（优先群系 climate 采样：26.2 `FunctionContextRealPatch` 的
+覆盖点 vs 26.3 `NoiseFunction$Sampler` 挂点）。
