@@ -405,3 +405,14 @@ invokeinterface Noise.get:(DDD)F    // 返回 float
 **修复**：新增开关 **`farlands.client_patches`（26.3 默认 OFF）** 门住客户端 5 补丁
 （ClientChunkCache / ClientChunkCacheStorage / ViewArea / DebugEntryPosition / SectionOcclusionGraph）；
 `PATCH_REVISION 7 -> 8`；jar 重打（`patched 15`）。首看按"vanilla 客户端 + 服务端/epoch 补丁"运行。
+
+## 17. M3 首看实测：§8 现象复现，仅"起点"移位（用户口述，2026-09-30）
+
+- 用户报告：**此前记载的各量级现象在 26.3 上复现**（其余记载值貌似未变）；
+  **唯一变化 = "边境之地起点"（条板墙/主地形改变 onset）位置移动**。
+- 解读（R10：本条件结论）：起点属 §8.1 的"浮动层"（种子/epoch/管线均相关），26.3 的采样几何与 26.2
+  不同（§15）⇒ 起点移位属预期；各量级量化档位（种子无关的"固定层"）保持一致。
+- 与 P4 headless 统计（pair 率未见趋势）不矛盾：该统计量（高度相邻相等率）受群系构成混淆，
+  与**可视结构**不等价 —— 目视判据优先。
+- **M3 目视判据（除起点位）＝ A（现象在）通过。**
+- 待补：26.3 条件下的**新起点实测值**（量级/坐标/判定标准；可用 §8.2 二分 + F3 `ULP` 行，或用户已观测值无头复验）。
