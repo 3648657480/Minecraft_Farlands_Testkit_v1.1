@@ -357,3 +357,18 @@ invokeinterface Noise.get:(DDD)F    // 返回 float
 26.2 参照 = 26.3 端口的**保真基准**：差值就是剩余缺口清单的来源。
 **下一步**：以该参照做 A/B，逐项定位分歧路径（优先群系 climate 采样：26.2 `FunctionContextRealPatch` 的
 覆盖点 vs 26.3 `NoiseFunction$Sampler` 挂点）。
+
+## 15. 参照 A/B @ epoch=1000：分歧是**结构性**的（2026-09-29）
+
+同方法（26.2-G1 临时导出 vs 26.3 端口；seed 12345；`spawnset=1000,100,0`）：
+
+| | (0,0) | (62,62) |
+|---|---|---|
+| 26.2-G1 | `floor=759b10a97e25 biome=bb77ccfc9cac` | `floor=5a7b9326771a biome=bb77ccfc9cac` |
+| 26.3 端口 | `floor=0ca986a3ebbf biome=13652d50c995` | `floor=3e0b4a30c88d biome=fc3b659b6db2` |
+
+**结论**：epoch=1000 处于 double 精确区（无任何指针精度效应）却已分歧 ⇒ 分歧是**采样路径/坐标语义**差异，
+**不是精度**。候选假设：26.2 补丁点（`DensityFunctions$Noise/$ShiftedNoise`）吃的是**块坐标**，
+而 26.3 的 `NoiseFunction$Sampler` 输入可能是 **quart/cell 坐标**——同样加 epoch、乘 scale 后位置不同。
+**下一步（精确）**：给两侧 `FarProjection.unwrapX` 加"首批样本坐标日志"（debug 级），
+跑同一 epoch 小值，逐条对比 `(输入 v → 输出)` 与调用点，定位语义差；再决定修挂点还是修公式。
