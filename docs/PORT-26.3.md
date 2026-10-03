@@ -663,3 +663,16 @@ invokeinterface Noise.get:(DDD)F    // 返回 float
 - **尚差第二层（待办，单变量推进）**：k0 形态尚未到 26.2 的 252——两引擎在结构化档数值本就不同（biome/floor 皆异），
   疑因坐标乘算**顺序/舍入**差异（如主流：26.2 `(blockX*684.412)/80` vs 26.3 `blockX*(684.412/80)`）叠加可能的
   采样点阵差异（§15）。对齐后 k0 形态应完全一致。
+
+### 17.15 注入覆盖审计（起步，2026-09-30 深夜）
+
+- 方法：对比两仓库 mixin/patch 清单 + 26.3 jar 类名核对。
+- **G1 有、26.3 缺的注入点（9 个）**：`SurfaceSystemRealCoordsMixin`、`SurfaceRulesContext1NoiseMixin`、
+  `SurfaceRulesContext2NoiseMixin`、`SurfaceRulesVerticalGradientMixin`、`DensityFunctionsEndIslandMixin`、
+  `GeodeFeatureRealCoordsMixin`、`OreVeinifierRealRandomMixin`、`NoiseChunkMixin`、`FunctionContextMixin`。
+- 26.3 目标类现状（jar 核对）：
+  - `SurfaceSystem`/`SurfaceRules` **已不存在**——26.3 重写为 `world/level/levelgen/material/`
+    （`MaterialRuleContext`、`MaterialRules`、`material/rule/*`：`RuleEvaluator`/`BandlandsRule`/`OreVeinRule`…）
+    ⇒ 旧 mixin 不能直搬，需重新定位注入点（即 P3-B 遗留的"surface/material hooks TBD"）。
+  - `EndIsland` → `densityfunction/generator/EndIslandFunction$Sampler`；`GeodeFeature`/`IcebergFeature` 类名在。
+- 下一步：逐项映射 26.3 对应调用点并补注入（单变量；每项对照 26.2-G1 指纹），先做 material 家族。
