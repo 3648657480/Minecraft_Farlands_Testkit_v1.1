@@ -44,4 +44,4 @@ vanilla-rig/run/
 mod/run/
 
 # migration package (carry the folder, do not commit)
-portable/
+G1-26.3-port/
