@@ -13,6 +13,10 @@
         "FlowingFluidRateLimitMixin",
         "GradientNoiseNativeMixin",
         "GradientNoiseLegacyFoldMixin",
+        "MaterialRuleContextNoise2dMixin",
+        "MaterialRuleContextNoise3dMixin",
+        "VerticalGradientConditionMixin",
+        "MaterialSystemRealCoordsMixin",
         "FlowingFluidNativeMixin",
         "AquiferFluidNativeMixin",
         "NoiseBasedChunkGeneratorFluidNativeMixin"

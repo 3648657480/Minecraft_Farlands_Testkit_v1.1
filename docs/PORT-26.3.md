@@ -676,3 +676,24 @@ invokeinterface Noise.get:(DDD)F    // 返回 float
     ⇒ 旧 mixin 不能直搬，需重新定位注入点（即 P3-B 遗留的"surface/material hooks TBD"）。
   - `EndIsland` → `densityfunction/generator/EndIslandFunction$Sampler`；`GeodeFeature`/`IcebergFeature` 类名在。
 - 下一步：逐项映射 26.3 对应调用点并补注入（单变量；每项对照 26.2-G1 指纹），先做 material 家族。
+
+### 17.16 注入覆盖审计·第一步：material 家族移植（2026-09-30/10-01）
+
+- 26.3 重写后的注入点定位（对照 26.2 旧点）：
+  - `SurfaceRules$Context$1/$2` → **`MaterialRuleContext$1/$2.getAsDouble`**（`Noise.get(DDD)F`；用 `unwrapX/Z`）
+    → 新 mixin `MaterialRuleContextNoise2dMixin` / `MaterialRuleContextNoise3dMixin`；
+  - `SurfaceRules$VerticalGradientConditionSource` → **`VerticalGradientCondition$1.compute`** 的
+    `PositionalRandomFactory.at(III)` → `FarRandom.at` → `VerticalGradientConditionMixin`；
+  - `SurfaceSystem` → **`MaterialSystem`**（9 个 `Noise` 字段；scale 0.2/0.75/1.28/1.17/1.0）
+    → `MaterialSystemRealCoordsMixin`（5 方法、9 处 redirect）。
+- 验证：
+  - epoch=0 回归：原点指纹不变（`floor=8936c275d063 biome=4bf4e2ea5526`）✓；
+  - **生效性**：诊断标记（`-Dfarlands.diag.material=true`）实测
+    `material real-coords active: epochX=9.007199254740992E15 first x=-32.0 -> 9.00719925474096E15` ✓；
+  - 指纹口径提示：现有指纹（高度图）是**材料阶段之前**的指标——m53/mk0/m70c 与移植前一致属预期；
+    材料效果以标记 + 实机视觉为准（后续可加"表层方块"摘要字段）。
+- 相关发现：G1 侧也未注入"群系/气候"生成（唯一 Climate 混入是出生点搜索 `SpawnFinderEpochMixin`）
+  ⇒ 2^53 的群系差异（我们 `13652d50c995` vs G1 `4bf4e2ea5526`）另有来源，列入后续审计。
+- 下一步候选（可观察差异优先）：(a) 群系/气候子系统；(b) `BlendedNoise` **主流缩放顺序**
+  （26.2 `(blockX*684.412)/80` vs 26.3 `blockX*(684.412/80)`；需 patcher + wrapper 同时覆盖
+  `sampleValue` 与 `addToVolume` 两条路径）。
