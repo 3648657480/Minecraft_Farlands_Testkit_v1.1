@@ -13,6 +13,7 @@
         "FlowingFluidRateLimitMixin",
         "GradientNoiseNativeMixin",
         "GradientNoiseLegacyFoldMixin",
+        "BlendedNoise262Mixin",
         "MaterialRuleContextNoise2dMixin",
         "MaterialRuleContextNoise3dMixin",
         "VerticalGradientConditionMixin",

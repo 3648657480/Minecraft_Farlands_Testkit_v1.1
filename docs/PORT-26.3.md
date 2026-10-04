@@ -711,3 +711,18 @@ invokeinterface Noise.get:(DDD)F    // 返回 float
   （`NoiseChunkMixin` ≈ 26.3 已有 `NoiseChunkRealCoordsMixin`；`FunctionContextMixin` ≈ 26.3 机制不同）——待确认等价覆盖。
 - 下一步（可观察差异主线）：**`BlendedNoise` 主流缩放顺序对齐**——预期同时解决 2^53 的 floor/biome 差异
   与 k0 形态（方案：patcher 改 `compileSampler` + 26.2 式采样器/包装，覆盖 sampleValue 与 addToVolume 两径）。
+
+### 17.18 26.2 式采样器（`FarBlendedSampler`）第一版（2026-10-01）
+
+- 实现：`BlendedNoise262Mixin` 包装 `BlendedNoise.compileSampler`（`FbmSet` 记忆化，避免二次消费随机源），
+  epoch 路径委托到 `FarBlendedSampler`——逐格复刻 26.2 `compute`：主流 `(blockX*684.412)/80`、限噪
+  `blockX*684.412`、`1/pow` 权重、层内折叠（`GradientNoiseLegacyFoldMixin` 已对齐）、`clampedLerp/512/128`。
+  正常世界 / vanilla / native / epoch=0 → 原 26.3 采样器（快路径，逐位不变）。
+- 结果（seed 12345、(0,0)、settle 30）：
+  - epoch0 原点：**不变** ✓；2^70+2^60：`2849a05adc61` **不变** ✓（与 G1 一致保持）；
+  - **2^53：`fdf674449188` → `bbedb73195a8`**（模拟器生效、数值变化——但 G1 = `ff85a1dbe565`，尚未对齐）；
+  - k0：仍 `80168488800e`（≠ G1 `topY=252 floor=eacd91eacca7 sections=20`）。
+- 残余差异候选（下一步）：
+  1) 26.3 管线为 **float** 存储 vs 26.2 的 double——可能限制"逐位复刻"的上限（需评估可达目标）；
+  2) **群系/气候路径疑似被过度注入**（G1@2^53 群系=其原点群系〔local〕；我们=另一值）——查明并决定是否收窄注入以对齐 G1；
+  3) k0=252 的缺口另有成分（密度图其余节点/耦合），需逐节点对照。
