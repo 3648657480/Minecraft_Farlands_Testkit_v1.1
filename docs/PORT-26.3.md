@@ -697,3 +697,17 @@ invokeinterface Noise.get:(DDD)F    // 返回 float
 - 下一步候选（可观察差异优先）：(a) 群系/气候子系统；(b) `BlendedNoise` **主流缩放顺序**
   （26.2 `(blockX*684.412)/80` vs 26.3 `blockX*(684.412/80)`；需 patcher + wrapper 同时覆盖
   `sampleValue` 与 `addToVolume` 两条路径）。
+
+### 17.17 注入覆盖审计·收尾三小项：End 岛屿 / 晶洞 / 矿脉（2026-10-01）
+
+- 26.3 对应点与移植：
+  - End 岛屿：`DensityFunctions$EndIslandDensityFunction.compute` → **`EndIslandFunction$Sampler.sampleValue`**
+    （`blockX/8` int 除法 → 真实坐标经 `EndIslandMath.heightValue`，与 26.2 同法）→ `EndIslandFunctionSamplerMixin`；
+  - 晶洞：`GeodeFeature.place` 的噪声调用（26.3 为 `Noise.get(DDD)F`）→ `GeodeFeatureRealCoordsMixin`；
+  - 矿脉：`OreVeinifier.lambda$create$0` → **`OreVeinRule.lambda$compile$1`** 的 `PositionalRandomFactory.at(III)`
+    → `OreVeinRuleRealRandomMixin`（FarRandom）。
+- 验证：构建通过（mixin 全部应用）；epoch=0 原点指纹不变 ✓；2^53 无崩、指纹不变（三项均不在该口径内，属预期）。
+- 9 项缺失清单状态：material 家族 4 ✓、End/晶洞/矿脉 3 ✓；剩 2 项为 26.2 结构件
+  （`NoiseChunkMixin` ≈ 26.3 已有 `NoiseChunkRealCoordsMixin`；`FunctionContextMixin` ≈ 26.3 机制不同）——待确认等价覆盖。
+- 下一步（可观察差异主线）：**`BlendedNoise` 主流缩放顺序对齐**——预期同时解决 2^53 的 floor/biome 差异
+  与 k0 形态（方案：patcher 改 `compileSampler` + 26.2 式采样器/包装，覆盖 sampleValue 与 addToVolume 两径）。

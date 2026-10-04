@@ -17,6 +17,9 @@
         "MaterialRuleContextNoise3dMixin",
         "VerticalGradientConditionMixin",
         "MaterialSystemRealCoordsMixin",
+        "EndIslandFunctionSamplerMixin",
+        "GeodeFeatureRealCoordsMixin",
+        "OreVeinRuleRealRandomMixin",
         "FlowingFluidNativeMixin",
         "AquiferFluidNativeMixin",
         "NoiseBasedChunkGeneratorFluidNativeMixin"
