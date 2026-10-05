@@ -56,6 +56,7 @@ public final class FarBlendedSampler implements DensitySampler {
         return FarProjection.isEpochActive()
             && !FarConfig.vanillaMode()
             && !FarConfig.nativeMode()
+            && !Boolean.getBoolean("farlands.diag.no262")
             && !(FarProjection.epochBlockX() == 0.0 && FarProjection.epochBlockZ() == 0.0);
     }
 

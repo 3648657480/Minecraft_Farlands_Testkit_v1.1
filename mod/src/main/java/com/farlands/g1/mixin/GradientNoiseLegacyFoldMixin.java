@@ -3,6 +3,7 @@ package com.farlands.g1.mixin;
 import com.farlands.g1.util.FarConfig;
 import net.minecraft.world.level.levelgen.synth.GradientNoise;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
@@ -31,6 +32,16 @@ public class GradientNoiseLegacyFoldMixin {
         }
         // 26.2's PerlinNoise.wrap: x - Mth.lfloor(x / 2^25 + 0.5) * 2^25.
         // (long) Math.floor == Mth.lfloor for every value incl. saturation.
-        cir.setReturnValue(x - ((long) Math.floor(x / 3.3554432E7 + 0.5)) * 3.3554432E7);
+        double out = x - ((long) Math.floor(x / 3.3554432E7 + 0.5)) * 3.3554432E7;
+        if (Boolean.getBoolean("farlands.diag.fold") && Math.abs(x) >= 1.6777216E7
+            && farlands$foldCalls.incrementAndGet() <= 3000) {
+            System.out.println("[FarFold] " + x + " -> " + out);
+            System.out.flush();
+        }
+        cir.setReturnValue(out);
     }
+
+    @Unique
+    private static final java.util.concurrent.atomic.AtomicInteger farlands$foldCalls =
+        new java.util.concurrent.atomic.AtomicInteger();
 }
