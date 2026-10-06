@@ -132,6 +132,15 @@ public final class FarBlendedSampler implements DensitySampler {
             pow /= 2.0;
         }
 
-        return Mth.clampedLerp(factor, blendMin / 512.0, blendMax / 512.0) / 128.0;
+        double result = Mth.clampedLerp(factor, blendMin / 512.0, blendMax / 512.0) / 128.0;
+        if (Boolean.getBoolean("farlands.diag.blend") && Math.abs(blockX - 100000.0) <= 16.0
+            && blockY == 64.0 && Math.abs(blockZ) <= 16.0 && farlands$blendLogs.incrementAndGet() <= 300) {
+            System.out.println("[OurBlend] " + blockX + "," + blockY + "," + blockZ + " -> " + result);
+            System.out.flush();
+        }
+        return result;
     }
+
+    private static final java.util.concurrent.atomic.AtomicInteger farlands$blendLogs =
+        new java.util.concurrent.atomic.AtomicInteger();
 }

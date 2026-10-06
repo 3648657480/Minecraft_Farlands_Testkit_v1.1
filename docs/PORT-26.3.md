@@ -742,3 +742,22 @@ invokeinterface Noise.get:(DDD)F    // 返回 float
 - **修复方向（下一步）**：对齐注入范围——jar 注入点改用独立辅助 `FarProjection.samplerX/Z`
   （aligned → 返回局部；其他模式 → 真实），BlendedNoise 的真实坐标由模拟器负责、材料/结构等保持真实；
   patcher 改 `NoiseSamplerRealPatch` 调用 `samplerX/Z` 并重打补丁 jar。预期：1e5 对齐后，再验 2^53/k0。
+
+### 17.20 决胜定位：残余差异 = 26.3 管线的 float 精度（≈1e-7/值）——逐位复刻不可达
+
+- 执行：samplerX/Z 范围修复（PATCH_REVISION 9→10，已重打 jar + 部署）。
+  结果：**1e5 / 2^53 的群系回到 G1 值**（`4bf4e2ea5526`）✓（过度注入=群系差异根因确认）；
+  但 floor 哈希仍不同（1e5：`41e2f35d3186` vs G1 `d992d66b397a`；2^53：`d29bd539212e` vs `ff85a1dbe565`）。
+  `no262`@1e5 = 原点指纹（further 确认：范围修复后，aligned 的**唯一真实坐标通道 = 模拟器** ✓）。
+- 格点级仪器（两边在 (100000±16, 64, ±16) 记录 BlendedNoise 输出；G1 经其 `RealCoords` 取真实坐标）：
+  **81 个唯一格点全部"接近但不等"**——例：(100016,64,0)：G1 `0.15458849283386022` vs 我们
+  `0.15458859614500398`（相对差 ~7e-7 = **单精度 epsilon 量级**）⇒ **残余 = 26.3 噪声管线以 float
+  计算/存储**（`SmearedPerlinNoise.get():float` / `NoiseStack.get():float` / DensityBuffer float）
+  **vs 26.2 全 double**。
+- 推论：
+  1. **在 26.3 管线上逐位复刻 26.2 地形不可达**（每值差 ~1e-7；被极远处的折返 ±2^25 敏感性放大
+     → 高度/哈希/群系细节必然分叉）；
+  2. 对齐目标应为**宏观/机制级**：机制（折返、long 饱和、k0 触发结构）✓、注入范围（samplerX/Z）✓、
+     现象与顺序一致；精确指纹/起点桶位/群系细节属**固有版本精度差**；
+  3. k0 表型差异（我们=流体海 vs G1=252）亦源于 post-jump 下游的 float/double 差。
+- **待外部确认（INF32768）**：验收口径是否接受"机制对齐 + 现象级相似"？（逐位一致不可达，附本组实测。）

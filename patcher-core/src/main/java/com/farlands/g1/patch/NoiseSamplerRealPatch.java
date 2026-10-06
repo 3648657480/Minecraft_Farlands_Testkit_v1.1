@@ -87,7 +87,7 @@ public final class NoiseSamplerRealPatch implements ClassPatch {
             }
             if (insn.getOpcode() == Opcodes.I2D && (lastLoad == 2 || lastLoad == 4)) {
                 m.instructions.set(insn, new MethodInsnNode(Opcodes.INVOKESTATIC, HELPER,
-                    lastLoad == 2 ? "unwrapX" : "unwrapZ", "(I)D", false));
+                    lastLoad == 2 ? "samplerX" : "samplerZ", "(I)D", false));
                 changed = true;
             }
             lastLoad = -1;
@@ -104,8 +104,8 @@ public final class NoiseSamplerRealPatch implements ClassPatch {
                 continue;
             }
             String unwrap = switch (mi.name) {
-                case "blockX" -> "unwrapX";
-                case "blockZ" -> "unwrapZ";
+                case "blockX" -> "samplerX";
+                case "blockZ" -> "samplerZ";
                 default -> null;
             };
             if (unwrap == null) {

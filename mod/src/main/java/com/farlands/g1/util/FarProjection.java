@@ -204,6 +204,31 @@ public final class FarProjection {
         return out;
     }
 
+    /**
+     * Sampler-site coordinate for jar-injected density-graph noise nodes
+     * (NoiseFunction samplers + the bulk volume path). The 26.2-G1 reference
+     * did NOT inject these nodes (only the blended base noise and the
+     * material/structure subsystems), so in aligned mode they must see the
+     * LOCAL coordinate - the BlendedNoise real coordinates are supplied by
+     * {@code FarBlendedSampler} itself. native mode keeps the previous
+     * behavior (real), because the native-vs-official-flags equivalence was
+     * verified with it; vanilla naturally stays local via unwrapX.
+     */
+    public static double samplerX(int v) {
+        if (!FarConfig.vanillaMode() && !FarConfig.nativeMode()) {
+            return (double) v;
+        }
+        return unwrapX(v);
+    }
+
+    /** Z counterpart of {@link #samplerX(int)}. */
+    public static double samplerZ(int v) {
+        if (!FarConfig.vanillaMode() && !FarConfig.nativeMode()) {
+            return (double) v;
+        }
+        return unwrapZ(v);
+    }
+
     private static double farlands$unwrapXImpl(int v) {
         if (FarConfig.vanillaMode()) {
             // State A: plain 26.3 terrain - the real coordinate is NOT injected
