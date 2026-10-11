@@ -36,12 +36,13 @@
 - 预期：**完全一致**（一个方块都不差）。
 - ⚠️ 只有世界也是 `mode=native` 时才允许开这些参数；否则见测试 3。
 
-## 测试 3：冲突 halt（fail-fast）
+## 测试 3：冲突中止（fail-fast）
 
 1. PCL 加最小参数：`-DMC_DEBUG_ENABLED -DMC_DEBUG_ENABLE_FARLANDS`；
 2. 进一个 `mode=aligned`（或 `vanilla`）的世界。
 
-- 预期：**游戏直接退出**（故意中断，不是崩溃 bug）；`logs\latest.log` 搜 `POLICY VIOLATION`，
+- 预期：**世界加载被拒绝**（故意中止，不是崩溃 bug）：先见正常崩溃报告（含
+  `FarConfig$ConfigException`）与关停日志，之后游戏退出；`logs\latest.log` 搜 `POLICY VIOLATION`，
   应见 `official JVM flags are ON ... mode='aligned'...`。
 - 出路：去掉 JVM 参数，或把该世界改成 `mode=native` → 正常进入。
 

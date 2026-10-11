@@ -17,7 +17,7 @@
 | `aligned` | **C** | 本引擎（交付本体；目标 = 机制对齐 26.2） |
 
 - **全局/临时**：JVM 参数 `-Dfarlands.mode=<值>`（覆盖世界文件）。
-- 默认：`aligned`。非法值 → `POLICY VIOLATION` → JVM 中断（fail-fast）。
+- 默认：`aligned`。非法值 → `POLICY VIOLATION` → 世界加载中止（抛 `ConfigException`，fail-fast）。
 
 ## 各状态要点与证据
 
@@ -32,7 +32,7 @@
 0. **三态共用基础设施**（epoch / 重定位 / `/realtp` / 宽域补丁 / 传送放行 / F3 显示）——它们**不随
    `mode` 变化**；`mode` 只切换**地形生成器**（"区别仅在地形生成器等关键部分"）。
 1. **A ↔ C**：正常坐标必须逐位一致（oracle 回归；每次改 C 后重跑）。
-2. **B 与真旗标混用 = 进入世界时直接 halt**：JVM 带 `MC_DEBUG_ENABLED`+`MC_DEBUG_ENABLE_FARLANDS`
+2. **B 与真旗标混用 = 进入世界时直接中止**：JVM 带 `MC_DEBUG_ENABLED`+`MC_DEBUG_ENABLE_FARLANDS`
    且世界 `mode≠native` → `POLICY VIOLATION`（不静默覆盖）；`mode=native` + 旗标 = 一致（放行）。
    B 只是参照态，不是交付目标。
 3. 配置按世界生效；`mode` 只影响**新生成**区块。

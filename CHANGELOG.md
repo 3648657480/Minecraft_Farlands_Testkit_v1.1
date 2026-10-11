@@ -2,6 +2,47 @@
 
 > Current version: see repo-root `VERSION` (the single authority).
 
+## 1.0.3
+
+### Fixed
+
+- **Invalid configuration no longer hard-kills the JVM.** `FarConfig` policy
+  violations (`POLICY VIOLATION`) used to call `Runtime.halt(1)`, which skips
+  the JVM shutdown sequence (shutdown hooks never run). They now throw
+  `FarConfig.ConfigException`, which propagates through the world-load path
+  into a normal crash report and the orderly shutdown sequence: the world load
+  still aborts, but there is no JVM-level kill.
+- **A world `farlands.properties` that exists but cannot be read now aborts
+  the load** instead of falling back to defaults - a silent fallback could
+  place the epoch at (0,0) and corrupt an existing world.
+- **A legacy `farlands_epoch.txt` that exists but cannot be parsed now aborts
+  the load** instead of being silently ignored.
+
+### Docs
+
+- `AGENTS.md`, `docs/USAGE.md/.en.md`, `docs/CONFIG.md/.en.md`,
+  `docs/THREE-STATES.md`, `docs/IN-GAME-TESTS.md`, `docs/MIGRATION.md`: policy
+  violation semantics updated (`Runtime.halt(1)` -> `ConfigException` +
+  world-load abort); error tables now cover "file present but unreadable".
+
+## 1.0.2
+
+### Fixed
+
+- **First `/realtp` after a relocation could land off-target**: the reload placed
+  the player at the epoch's local spawn (the target floored to the epoch grid and
+  Y forced to the spawn height), so the first out-of-window `/realtp` was off by
+  up to 16 blocks; only a second (now in-window) call snapped to the exact spot.
+  The relocation request now carries the exact residual position and the join
+  lands on the requested point.
+
+### Docs / licensing
+
+- `LICENSE.txt`: the copyright holder is now filled in (was blank).
+- `docs/archive/WIDE-DESIGN.md`: the "128-bit storage key" section is explicitly
+  marked as an unimplemented draft; external performance feedback (no `Long128`
+  in fastutil) recorded.
+
 ## 1.0.1
 
 > **FATAL - upgrade required.** `1.0.0` contains a far-domain crash
