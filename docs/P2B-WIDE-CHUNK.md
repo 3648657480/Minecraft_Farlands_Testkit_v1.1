@@ -96,6 +96,24 @@
 
 ## 7. B1c 影响面评估（只读，2026-11-18）
 
+### 7.0 手工 harness 实验记录（2026-11-18，放弃）
+
+目标：不接真实调度器，用 `StaticCache2D` + `WorldGenRegion` + 自带 holder 驱动 `buildTerrain`，拿远区块地形证据。共 11 轮，每修一处就暴露下一处管线要求：
+
+| 轮 | 现象 | 结论 |
+|---|---|---|
+| 1 | 空 holder → `Requested chunk unavailable` | region 构造时就用 `getChunkIfPresentUnchecked` 建 cache，不能返回空 |
+| 2 | 宽 `ChunkPos` 的 long 字段让 `getChessboardDistance` 算成 2^40 → 全部判 null | region 数学要求 int 位置；宽坐标不能直接进 region |
+| 3 | 改用 int pos (0,0) + 显式发布远原点 | 密度采样能进远坐标（P2a 生效路径） |
+| 4 | FULL step 的 `directDependencies` 只有 1 项（`0=spawn`） | FULL step 的 region 本来就不服务邻居 |
+| 5 | 表面构建按 block 外扩采样 → 邻居请求；回退到中心 chunk 后继续 | region 的邻居语义不可绕 |
+| 6 | `Asking for biomes before we have biomes` | 手工 chunk 没走 BIOMES step |
+| 7 | 补 `createBiomes().join()` 后仍报同一错 | 表面/生物群系 step 的绑定关系不是"先 createBiomes 再 buildTerrain"就能复刻 |
+
+**结论**：手工 harness 等于重写 chunk-status 管线（holder futures、step 依赖、biomes 顺序、region 语义），不是捷径。**T-only 也必须接真实调度器**，而真实调度器要宽化 `ChunkMap` 的 packed 键与 ticket（P2b-1b 已证）。因此 P2b 是**多里程碑工程**，不是一两轮能验收的切片。
+
+**建议**：把 P2b 标为 blocked（需要一次专门的"宽化 ChunkMap/ticket/cache"项目），先做不依赖它的 Y-C2 或 P2c；或者明确立项做全量宽化。实验代码已回滚。
+
 对 26.3 jar 做了常量池反查（按类名字符串统计 referrers）：
 
 | 类型 | referrers | 性质 |
