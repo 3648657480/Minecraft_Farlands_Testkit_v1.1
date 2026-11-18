@@ -211,6 +211,34 @@ public abstract class MinecraftServerTestGenMixin {
             }
             System.out.flush();
         }
+        if (System.getProperty("farlands.testgen.posmath") != null && !farlands$payloadProbeRan) {
+            farlands$payloadProbeRan = true;
+            try {
+                long near = 12345L;
+                long far = (1L << 40) + 2345;
+                long negFar = -((1L << 40) + 6789);
+                double[] blocks = {
+                    0.0, -0.5, -16.0, near * 16.0 + 8, far * 16.0 + 8, negFar * 16.0 + 8
+                };
+                boolean ok = true;
+                StringBuilder sb = new StringBuilder();
+                for (double b : blocks) {
+                    long chunk = com.farlands.g1.util.WidePosMath.chunkCoord(b);
+                    long expected = (long) Math.floor(b / 16.0);
+                    boolean match = chunk == expected;
+                    ok &= match;
+                    sb.append('[').append(b).append("->chunk=").append(chunk)
+                      .append(" intView=").append(com.farlands.g1.util.WidePosMath.intView(chunk))
+                      .append(" wrap=").append(com.farlands.g1.util.WidePosMath.exceedsInt(chunk))
+                      .append(" ok=").append(match).append(']');
+                }
+                System.out.println("[POSMATH] all=" + ok + " " + sb);
+            } catch (Throwable t) {
+                System.out.println("[POSMATH] FAILED " + t);
+                t.printStackTrace(System.out);
+            }
+            System.out.flush();
+        }
         if (System.getProperty("farlands.testgen.gizmo") != null && !farlands$payloadProbeRan) {
             farlands$payloadProbeRan = true;
             try {
