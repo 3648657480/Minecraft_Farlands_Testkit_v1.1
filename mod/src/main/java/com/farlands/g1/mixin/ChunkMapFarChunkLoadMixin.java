@@ -5,11 +5,15 @@ import com.farlands.g1.util.WideIdentity;
 import com.farlands.g1.y.FarChunkStore;
 import com.scalarwide.mc.integer.WideChunkPos;
 import net.minecraft.server.level.ChunkMap;
+import net.minecraft.server.level.GenerationChunkHolder;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.StaticCache2D;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.ProtoChunk;
 import net.minecraft.world.level.chunk.UpgradeData;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
+import net.minecraft.world.level.chunk.status.ChunkStep;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -29,9 +33,14 @@ import java.util.concurrent.CompletableFuture;
  * which would construct an int ChunkPos and trip the "invalid location" check.</p>
  */
 @Mixin(ChunkMap.class)
-public abstract class ChunkMapFarChunkLoadMixin {
+public abstract class ChunkMapFarChunkLoadMixin implements com.farlands.g1.y.WideLoadSupport {
 
     @Shadow @Final private ServerLevel level;
+
+    @Override
+    public boolean farlands$hasSidecar(ChunkPos pos) {
+        return Boolean.getBoolean("farlands.wide_chunk_save") && FarChunkStore.exists(this.level, pos);
+    }
 
     @Inject(method = "scheduleChunkLoad", at = @At("HEAD"), cancellable = true)
     private void farlands$loadWideSidecar(ChunkPos pos,
