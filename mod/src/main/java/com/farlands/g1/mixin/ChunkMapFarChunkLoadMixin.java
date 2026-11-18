@@ -1,0 +1,60 @@
+package com.farlands.g1.mixin;
+
+import com.farlands.g1.util.WideChunkKeys;
+import com.farlands.g1.util.WideIdentity;
+import com.farlands.g1.y.FarChunkStore;
+import com.scalarwide.mc.integer.WideChunkPos;
+import net.minecraft.server.level.ChunkMap;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.chunk.ChunkAccess;
+import net.minecraft.world.level.chunk.ProtoChunk;
+import net.minecraft.world.level.chunk.UpgradeData;
+import org.spongepowered.asm.mixin.Final;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+import java.util.concurrent.CompletableFuture;
+
+/**
+ * Gate B: serves wide chunks from the sidecar (and keeps wide neighbours
+ * consistent) before the vanilla region load.
+ *
+ * <p>Opt-in with {@code -Dfarlands.wide_chunk_save=true}. For any wide chunk
+ * while the alias is active: sidecar if present, otherwise a fresh empty proto
+ * chunk at the requested wide pos. Never falls through to the int region path,
+ * which would construct an int ChunkPos and trip the "invalid location" check.</p>
+ */
+@Mixin(ChunkMap.class)
+public abstract class ChunkMapFarChunkLoadMixin {
+
+    @Shadow @Final private ServerLevel level;
+
+    @Inject(method = "scheduleChunkLoad", at = @At("HEAD"), cancellable = true)
+    private void farlands$loadWideSidecar(ChunkPos pos,
+            CallbackInfoReturnable<CompletableFuture<ChunkAccess>> cir) {
+        if (!Boolean.getBoolean("farlands.wide_chunk_save")) {
+            return;
+        }
+        if (!WideChunkKeys.aliasActive() || !WideIdentity.available()) {
+            return;
+        }
+        WideChunkPos wide = WideIdentity.widePos(pos);
+        boolean widePos = WideChunkPos.x(wide) != (int) WideChunkPos.x(wide)
+            || WideChunkPos.z(wide) != (int) WideChunkPos.z(wide);
+        if (!widePos) {
+            return;
+        }
+        if (FarChunkStore.exists(this.level, pos)) {
+            cir.setReturnValue(CompletableFuture.completedFuture(
+                FarChunkStore.load(this.level, pos)));
+        } else {
+            cir.setReturnValue(CompletableFuture.completedFuture(
+                new ProtoChunk(pos, UpgradeData.EMPTY, this.level,
+                    this.level.palettedContainerFactory(), null)));
+        }
+    }
+}

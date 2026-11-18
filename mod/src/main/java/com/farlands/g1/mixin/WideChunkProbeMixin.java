@@ -31,6 +31,7 @@ public abstract class WideChunkProbeMixin {
     @Unique private boolean farlands$wideDone;
     @Unique private int farlands$wideTicks;
     @Unique private ChunkPos farlands$widePos;
+    @Unique private String farlands$wideMode = "generate";
 
     @Inject(method = "tickServer", at = @At("HEAD"))
     private void farlands$wideProbe(BooleanSupplier hasTimeLeft, CallbackInfo ci) {
@@ -49,6 +50,10 @@ public abstract class WideChunkProbeMixin {
             long cx = Long.parseLong(parts[0].trim());
             long cz = Long.parseLong(parts[1].trim());
             farlands$widePos = WideIdentity.chunkPos(cx, cz);
+            String mode = System.getProperty("farlands.testgen.widechunk.mode");
+            if (mode != null && !mode.isEmpty()) {
+                farlands$wideMode = mode;
+            }
             WideChunkKeys.beginAlias(cx, cz);
             level.getChunkSource().addTicketWithRadius(TicketType.FORCED, farlands$widePos, 2);
             System.out.println("[WIDECHUNK] ticket chunk=" + cx + "," + cz
@@ -62,7 +67,23 @@ public abstract class WideChunkProbeMixin {
         ChunkHolder holder = level.getChunkSource().chunkMap.getUpdatingChunkIfPresent(key);
         ChunkAccess chunk = holder == null ? null : holder.getChunkIfPresent(ChunkStatus.FULL);
         if (chunk != null) {
+            if ("write".equals(farlands$wideMode)) {
+                int mx = chunk.getPos().getMinBlockX();
+                int mz = chunk.getPos().getMinBlockZ();
+                boolean set = chunk.setBlockState(new net.minecraft.core.BlockPos(mx, 100, mz),
+                    net.minecraft.world.level.block.Blocks.GOLD_BLOCK.defaultBlockState(), 0) != null;
+                System.out.println("[WIDECHUNK] markerSet=" + set + " at " + mx + ",100," + mz);
+                System.out.flush();
+            }
             farlands$report(chunk, farlands$wideTicks);
+            if ("write".equals(farlands$wideMode)) {
+                System.out.println("[WIDECHUNK] roundTripBad="
+                    + com.farlands.g1.y.FarChunkStore.roundTripMismatches(level, chunk));
+                System.out.flush();
+                com.farlands.g1.y.FarChunkStore.save(level, chunk);
+            }
+            System.out.println("[WIDECHUNK] MODE=" + farlands$wideMode);
+            System.out.flush();
             farlands$finish();
         } else if (farlands$wideTicks > 600) {
             System.out.println("[WIDECHUNK] TIMEOUT ticks=" + farlands$wideTicks
@@ -89,6 +110,8 @@ public abstract class WideChunkProbeMixin {
             if (section == null || section.hasOnlyAir()) {
                 continue;
             }
+            int secNonAir = 0;
+            long secHash = 0xcbf29ce484222325L;
             for (int ly = 0; ly < 16; ly++) {
                 for (int lz = 0; lz < 16; lz++) {
                     for (int lx = 0; lx < 16; lx++) {
@@ -96,14 +119,22 @@ public abstract class WideChunkProbeMixin {
                         if (state.isAir()) {
                             continue;
                         }
+                        secNonAir++;
+                        long h = state.toString().hashCode();
+                        secHash = (secHash ^ h) * 0x100000001b3L;
                         nonAir++;
-                        hash = (hash ^ state.hashCode()) * 0x100000001b3L;
+                        hash = (hash ^ h) * 0x100000001b3L;
                     }
                 }
             }
+            System.out.println("[WIDECHUNK] sec=" + i + " nonAir=" + secNonAir
+                + " h=" + Long.toHexString(secHash));
         }
+        int mx = chunk.getPos().getMinBlockX();
+        int mz = chunk.getPos().getMinBlockZ();
         System.out.println("[WIDECHUNK] DONE ticks=" + ticks
-            + " nonAir=" + nonAir + " hash=" + Long.toHexString(hash));
+            + " nonAir=" + nonAir + " hash=" + Long.toHexString(hash)
+            + " marker=" + chunk.getBlockState(new net.minecraft.core.BlockPos(mx, 100, mz)));
         System.out.flush();
     }
 }
