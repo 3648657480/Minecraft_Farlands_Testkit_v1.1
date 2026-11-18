@@ -23,7 +23,8 @@ public class ClientPacketListenerWidePayloadMixin {
         at = @At("HEAD"), cancellable = true)
     private void farlands$widePayload(CustomPacketPayload payload, CallbackInfo ci) {
         if (payload instanceof WideChunkPayload wide) {
-            WideClientChunks.accept(wide);
+            var factory = net.minecraft.client.Minecraft.getInstance().level.palettedContainerFactory();
+            WideClientChunks.accept(wide, factory);
             ci.cancel();
         }
     }

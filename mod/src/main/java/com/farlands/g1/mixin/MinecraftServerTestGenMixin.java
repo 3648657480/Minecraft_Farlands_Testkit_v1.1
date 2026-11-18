@@ -211,6 +211,47 @@ public abstract class MinecraftServerTestGenMixin {
             }
             System.out.flush();
         }
+        if (System.getProperty("farlands.testgen.clientquery") != null && !farlands$payloadProbeRan) {
+            farlands$payloadProbeRan = true;
+            try {
+                long x = 1099511630121L;
+                long z = -1099511634565L;
+                var pos = com.farlands.g1.util.WideIdentity.chunkPos(x, z);
+                byte[] raw = com.farlands.g1.y.FarChunkStore.rawBytes(level, pos);
+                var payload = new com.farlands.g1.net.WideChunkPayload(x, z, raw);
+                com.farlands.g1.client.WideClientChunks.clear();
+                com.farlands.g1.client.WideClientChunks.accept(payload, level.palettedContainerFactory());
+                var chunk = com.farlands.g1.y.FarChunkStore.load(level, pos);
+                int checked = 0;
+                int mismatches = 0;
+                for (int i = 0; i < chunk.getSections().length; i++) {
+                    var section = chunk.getSection(i);
+                    if (section == null || section.hasOnlyAir()) {
+                        continue;
+                    }
+                    int sectionY = level.getMinSectionY() + i;
+                    for (int ly = 0; ly < 16; ly++) {
+                        for (int lz = 0; lz < 16; lz++) {
+                            for (int lx = 0; lx < 16; lx++) {
+                                var expected = section.getBlockState(lx, ly, lz);
+                                var actual = com.farlands.g1.client.WideClientChunks.getBlockState(
+                                    x, z, lx, (sectionY << 4) + ly, lz);
+                                checked++;
+                                if (!expected.equals(actual)) {
+                                    mismatches++;
+                                }
+                            }
+                        }
+                    }
+                }
+                System.out.println("[CLIENTQUERY] match=" + (mismatches == 0)
+                    + " checked=" + checked + " mismatches=" + mismatches);
+            } catch (Throwable t) {
+                System.out.println("[CLIENTQUERY] FAILED " + t);
+                t.printStackTrace(System.out);
+            }
+            System.out.flush();
+        }
         if (System.getProperty("farlands.testgen.widedecode") != null && !farlands$payloadProbeRan) {
             farlands$payloadProbeRan = true;
             try {
