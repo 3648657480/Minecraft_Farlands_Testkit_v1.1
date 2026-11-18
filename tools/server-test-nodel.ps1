@@ -7,7 +7,7 @@ param(
     [int]$TimeoutMin = 10
 )
 
-$root = "C:\Project-G1-26.3"
+$root = Split-Path -Parent $PSScriptRoot
 $log = "C:\Users\EASON\AppData\Local\Temp\opencode\server-$Tag.log"
 Remove-Item $log -ErrorAction SilentlyContinue
 

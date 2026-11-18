@@ -1,7 +1,7 @@
-# 迁移 / 换机开发指南（Project-G1-26.3）
+# 迁移 / 换机开发指南（Project-G1.1）
 
 > 目的：换电脑后能继续开发（含三状态部署、测试台、26.2-G1 参照对照）。
-> 把整个 `C:\Project-G1-26.3` 文件夹带走即可（`G1-26.3-port\` 是备用便携payload）。
+> 把整个 `C:\Project-G1.1` 文件夹带走即可（`G1-26.3-port\` 是备用便携payload）。
 
 ## 一、目录里有什么
 
@@ -25,6 +25,8 @@
 
 - `tools/exp-run.ps1`、`tools/server-test.ps1`：`$root` 已改为**脚本所在目录的父目录**（自动定位仓库）；
   日志写到 `%TEMP%\opencode\`（自动创建）。**因此换机无需修改**（若放过深路径，注意 Windows 路径长度）。
+- `tools/server-test-nodel.ps1`、`tools/vanilla-run.ps1`：`$root` 同样为**脚本所在目录的父目录**
+  （自动定位仓库）；日志路径仍是 `C:\Users\EASON\AppData\Local\Temp\opencode\`（换机需改，在文件开头）。
 - 其它脚本（`gen-mc-sources.ps1`、`patch.ps1` 等）如含绝对路径，按需修改（在文件开头集中）。
 
 ## 四、从零复现（新机）

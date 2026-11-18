@@ -45,3 +45,6 @@ mod/run/
 
 # migration package (carry the folder, do not commit)
 G1-26.3-port/
+
+# external reference clones (read-only sources we port from; never committed)
+external/
