@@ -1,5 +1,6 @@
 package com.farlands.g1.client;
 
+import com.farlands.g1.net.WideChunkData;
 import com.farlands.g1.net.WideChunkPayload;
 import com.scalarwide.mc.integer.WideChunkPos;
 
@@ -15,20 +16,26 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class WideClientChunks {
 
-    private static final Map<WideChunkPos, WideChunkPayload> CHUNKS = new ConcurrentHashMap<>();
+    private static final Map<WideChunkPos, WideChunkData> CHUNKS = new ConcurrentHashMap<>();
 
     private WideClientChunks() {
     }
 
     public static void accept(WideChunkPayload payload) {
         WideChunkPos key = WideChunkPos.of(payload.chunkX(), payload.chunkZ());
-        CHUNKS.put(key, payload);
-        System.out.println("[WIDECLIENT] stored chunk=" + payload.chunkX() + "," + payload.chunkZ()
-            + " bytes=" + payload.data().length + " count=" + CHUNKS.size());
+        try {
+            WideChunkData data = WideChunkData.fromBytes(payload.data());
+            CHUNKS.put(key, data);
+            System.out.println("[WIDECLIENT] stored chunk=" + payload.chunkX() + "," + payload.chunkZ()
+                + " bytes=" + payload.data().length + " count=" + CHUNKS.size());
+        } catch (java.io.IOException e) {
+            System.out.println("[WIDECLIENT] decode failed " + payload.chunkX() + ","
+                + payload.chunkZ() + ": " + e);
+        }
         System.out.flush();
     }
 
-    public static WideChunkPayload get(long chunkX, long chunkZ) {
+    public static WideChunkData get(long chunkX, long chunkZ) {
         return CHUNKS.get(WideChunkPos.of(chunkX, chunkZ));
     }
 

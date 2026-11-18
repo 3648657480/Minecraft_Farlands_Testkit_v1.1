@@ -211,6 +211,66 @@ public abstract class MinecraftServerTestGenMixin {
             }
             System.out.flush();
         }
+        if (System.getProperty("farlands.testgen.widedecode") != null && !farlands$payloadProbeRan) {
+            farlands$payloadProbeRan = true;
+            try {
+                long x = 1099511630121L;
+                long z = -1099511634565L;
+                var pos = com.farlands.g1.util.WideIdentity.chunkPos(x, z);
+                byte[] raw = com.farlands.g1.y.FarChunkStore.rawBytes(level, pos);
+                var data = com.farlands.g1.net.WideChunkData.fromBytes(raw);
+                var sections = data.decodeSections(level.palettedContainerFactory());
+                long decodedHash = 0xcbf29ce484222325L;
+                int decodedNonAir = 0;
+                for (var e : sections.entrySet()) {
+                    var section = e.getValue();
+                    if (section == null || section.hasOnlyAir()) {
+                        continue;
+                    }
+                    for (int ly = 0; ly < 16; ly++) {
+                        for (int lz = 0; lz < 16; lz++) {
+                            for (int lx = 0; lx < 16; lx++) {
+                                var state = section.getBlockState(lx, ly, lz);
+                                if (state.isAir()) {
+                                    continue;
+                                }
+                                decodedNonAir++;
+                                decodedHash = (decodedHash ^ state.toString().hashCode()) * 0x100000001b3L;
+                            }
+                        }
+                    }
+                }
+                var chunk = com.farlands.g1.y.FarChunkStore.load(level, pos);
+                long loadHash = 0xcbf29ce484222325L;
+                int loadNonAir = 0;
+                for (int i = 0; i < chunk.getSections().length; i++) {
+                    var section = chunk.getSection(i);
+                    if (section == null || section.hasOnlyAir()) {
+                        continue;
+                    }
+                    for (int ly = 0; ly < 16; ly++) {
+                        for (int lz = 0; lz < 16; lz++) {
+                            for (int lx = 0; lx < 16; lx++) {
+                                var state = section.getBlockState(lx, ly, lz);
+                                if (state.isAir()) {
+                                    continue;
+                                }
+                                loadNonAir++;
+                                loadHash = (loadHash ^ state.toString().hashCode()) * 0x100000001b3L;
+                            }
+                        }
+                    }
+                }
+                System.out.println("[WIDEDECODE] match=" + (decodedHash == loadHash)
+                    + " decodedNonAir=" + decodedNonAir + " loadNonAir=" + loadNonAir
+                    + " decodedHash=" + Long.toHexString(decodedHash)
+                    + " loadHash=" + Long.toHexString(loadHash));
+            } catch (Throwable t) {
+                System.out.println("[WIDEDECODE] FAILED " + t);
+                t.printStackTrace(System.out);
+            }
+            System.out.flush();
+        }
         if (System.getProperty("farlands.testgen.payloadprobe") != null && !farlands$payloadProbeRan) {
             farlands$payloadProbeRan = true;
             try {
