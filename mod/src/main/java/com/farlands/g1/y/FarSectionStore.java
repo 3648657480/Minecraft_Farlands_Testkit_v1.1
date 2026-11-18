@@ -221,5 +221,3 @@ public final class FarSectionStore {
         }
     }
 }
-
-
