@@ -1,15 +1,15 @@
 package com.farlands.g1.mixin;
 
+import com.farlands.g1.util.WideChunkKeys;
 import com.farlands.g1.util.WideIdentity;
-import com.farlands.g1.y.WideDispatch;
-import com.scalarwide.mc.integer.WideChunkPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ChunkHolder;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.TicketType;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -18,22 +18,19 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import java.util.function.BooleanSupplier;
 
 /**
- * Gate-A probe: schedules one real chunk generation at wide X/Z through the
- * vanilla task pipeline and reports when the chunk reaches FULL.
+ * Gate-A probe: loads one far chunk through the vanilla ticket + scheduler path.
  *
- * <p>Enabled only by {@code -Dfarlands.testgen.widechunk=<chunkX>,<chunkZ>}.
- * Server-only, in-memory, no save, no client changes.</p>
+ * <p>The wide chunk gets a synthetic packed key ({@link WideChunkKeys}); a
+ * FORCED ticket with radius 2 is added for it and the vanilla pipeline is left
+ * to do the rest. Server-only, in-memory, no save, no client.</p>
  */
 @Mixin(MinecraftServer.class)
 public abstract class WideChunkProbeMixin {
 
-    @Shadow protected abstract boolean pollTask();
-
     @Unique private boolean farlands$wideStarted;
     @Unique private boolean farlands$wideDone;
     @Unique private int farlands$wideTicks;
-    @Unique private WideChunkPos farlands$wideCenter;
-    @Unique private WideDispatch farlands$wideMap;
+    @Unique private ChunkPos farlands$widePos;
 
     @Inject(method = "tickServer", at = @At("HEAD"))
     private void farlands$wideProbe(BooleanSupplier hasTimeLeft, CallbackInfo ci) {
@@ -51,88 +48,44 @@ public abstract class WideChunkProbeMixin {
             String[] parts = spec.split(",");
             long cx = Long.parseLong(parts[0].trim());
             long cz = Long.parseLong(parts[1].trim());
-            farlands$wideCenter = WideChunkPos.of(cx, cz);
-            farlands$wideMap = (WideDispatch) level.getChunkSource().chunkMap;
-            farlands$wideMap.farlands$beginWide(farlands$wideCenter);
-            var pos = WideIdentity.chunkPos(cx, cz);
-            level.getChunkSource().chunkMap.scheduleGenerationTask(ChunkStatus.FULL, pos);
-            level.getChunkSource().chunkMap.runGenerationTasks();
-            System.out.println("[WIDECHUNK] scheduled chunk=" + cx + "," + cz
-                + " intView=" + pos.x() + "," + pos.z());
+            farlands$widePos = WideIdentity.chunkPos(cx, cz);
+            WideChunkKeys.beginAlias(cx, cz);
+            level.getChunkSource().addTicketWithRadius(TicketType.FORCED, farlands$widePos, 2);
+            System.out.println("[WIDECHUNK] ticket chunk=" + cx + "," + cz
+                + " intView=" + farlands$widePos.x() + "," + farlands$widePos.z()
+                + " pack=" + Long.toHexString(farlands$widePos.pack()));
             System.out.flush();
-            // The worldgen dispatcher queues main-thread runnables; drain them
-            // here (bounded) so the probe finishes before testgen halts.
-            long deadline = System.nanoTime() + 30_000_000_000L;
-            while (!farlands$wideDone && System.nanoTime() < deadline) {
-                ChunkHolder h = farlands$wideMap.farlands$wideHolder(farlands$wideCenter);
-                ChunkAccess c = h == null ? null : h.getChunkIfPresent(ChunkStatus.FULL);
-                if (c != null) {
-                    farlands$report(c, 0);
-                    farlands$wideDone = true;
-                    farlands$wideMap.farlands$endWide();
-                    break;
-                }
-                pollTask();
-                try {
-                    Thread.sleep(1L);
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    break;
-                }
-            }
-            if (!farlands$wideDone) {
-                System.out.println("[WIDECHUNK] TIMEOUT after schedule (holder="
-                    + (farlands$wideMap.farlands$wideHolder(farlands$wideCenter) != null) + ")");
-                System.out.flush();
-                farlands$wideDone = true;
-                farlands$wideMap.farlands$endWide();
-            }
             return;
         }
         farlands$wideTicks++;
-        ChunkHolder holder = farlands$wideMap.farlands$wideHolder(farlands$wideCenter);
+        long key = farlands$widePos.pack();
+        ChunkHolder holder = level.getChunkSource().chunkMap.getUpdatingChunkIfPresent(key);
         ChunkAccess chunk = holder == null ? null : holder.getChunkIfPresent(ChunkStatus.FULL);
         if (chunk != null) {
-            int nonAir = 0;
-            long hash = 0xcbf29ce484222325L;
-            for (int sy = chunk.getMinSectionY(); sy <= chunk.getMaxSectionY(); sy++) {
-                var section = chunk.getSection(sy);
-                if (section == null || section.hasOnlyAir()) {
-                    continue;
-                }
-                for (int ly = 0; ly < 16; ly++) {
-                    for (int lz = 0; lz < 16; lz++) {
-                        for (int lx = 0; lx < 16; lx++) {
-                            var state = section.getBlockState(lx, ly, lz);
-                            if (state.isAir()) {
-                                continue;
-                            }
-                            nonAir++;
-                            hash = (hash ^ state.hashCode()) * 0x100000001b3L;
-                        }
-                    }
-                }
-            }
-            System.out.println("[WIDECHUNK] DONE ticks=" + farlands$wideTicks
-                + " nonAir=" + nonAir + " hash=" + Long.toHexString(hash));
-            System.out.flush();
-            farlands$wideDone = true;
-            farlands$wideMap.farlands$endWide();
+            farlands$report(chunk, farlands$wideTicks);
+            farlands$finish();
         } else if (farlands$wideTicks > 600) {
             System.out.println("[WIDECHUNK] TIMEOUT ticks=" + farlands$wideTicks
-                + " holder=" + (holder != null));
+                + " holder=" + (holder != null)
+                + " latest=" + (holder == null ? "-" : holder.getLatestStatus()));
             System.out.flush();
-            farlands$wideDone = true;
-            farlands$wideMap.farlands$endWide();
+            farlands$finish();
         }
+    }
+
+    @Unique
+    private void farlands$finish() {
+        farlands$wideDone = true;
+        WideChunkKeys.endAlias();
+        ((MinecraftServer) (Object) this).halt(false);
     }
 
     @Unique
     private void farlands$report(ChunkAccess chunk, int ticks) {
         int nonAir = 0;
         long hash = 0xcbf29ce484222325L;
-        for (int sy = chunk.getMinSectionY(); sy <= chunk.getMaxSectionY(); sy++) {
-            var section = chunk.getSection(sy);
+        for (int i = 0; i < chunk.getSectionsCount(); i++) {
+            var section = chunk.getSection(i);
             if (section == null || section.hasOnlyAir()) {
                 continue;
             }

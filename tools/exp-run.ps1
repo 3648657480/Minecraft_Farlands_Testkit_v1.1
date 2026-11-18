@@ -47,6 +47,7 @@ while ((Get-Date) -lt $deadline) {
     Start-Sleep -Seconds 5
     if (Test-Path $log) {
         if (Select-String -Path $log -Pattern "FarLands-Test\] DONE saved" -Quiet) { $done = $true; break }
+        if (Select-String -Path $log -Pattern "WIDECHUNK\] (DONE|TIMEOUT)" -Quiet) { $done = $true; break }
         $m = Select-String -Path $log -Pattern "gen FAILED|Requested chunk unavailable|Exception generating" | Select-Object -First 1
         if ($m) { $crash = $m.Line; break }
     }

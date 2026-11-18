@@ -41,6 +41,8 @@ public abstract class ChunkMapWideDispatchMixin implements WideDispatch {
 
     @Shadow @Final private ServerLevel level;
     @Shadow @Final private ThreadedLevelLightEngine lightEngine;
+    @Shadow @Final private it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap<ChunkHolder> updatingChunkMap;
+    @Shadow private it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap<ChunkHolder> visibleChunkMap;
 
     @Unique
     private final Map<WideChunkPos, ChunkHolder> farlands$wideHolders = new ConcurrentHashMap<>();
@@ -51,11 +53,14 @@ public abstract class ChunkMapWideDispatchMixin implements WideDispatch {
     @Override
     public void farlands$beginWide(WideChunkPos center) {
         this.farlands$wideCentre = center;
+        com.farlands.g1.util.WideChunkKeys.beginAlias(
+            WideChunkPos.x(center), WideChunkPos.z(center));
     }
 
     @Override
     public void farlands$endWide() {
         this.farlands$wideCentre = null;
+        com.farlands.g1.util.WideChunkKeys.endAlias();
     }
 
     @Override
@@ -83,9 +88,18 @@ public abstract class ChunkMapWideDispatchMixin implements WideDispatch {
         if (key != null) {
             ChunkHolder holder = farlands$holder(key);
             holder.increaseGenerationRefCount();
+            if (farlands$acquireLogs++ < 3) {
+                System.out.println("[WIDECHUNK] acquire key=" + key
+                    + " ticket=" + holder.getTicketLevel()
+                    + " latest=" + holder.getLatestStatus());
+                System.out.flush();
+            }
             cir.setReturnValue(holder);
         }
     }
+
+    @Unique
+    private int farlands$acquireLogs;
 
     @Unique
     private WideChunkPos farlands$wideKey(long packed) {
@@ -107,10 +121,19 @@ public abstract class ChunkMapWideDispatchMixin implements WideDispatch {
     private ChunkHolder farlands$holder(WideChunkPos key) {
         return this.farlands$wideHolders.computeIfAbsent(key, k -> {
             ChunkPos pos = WideIdentity.chunkPos(WideChunkPos.x(k), WideChunkPos.z(k));
-            return new ChunkHolder(pos, ChunkLevel.byStatus(ChunkStatus.FULL), this.level,
-                this.lightEngine,
+            ChunkHolder holder = new ChunkHolder(pos, ChunkLevel.byStatus(ChunkStatus.FULL),
+                this.level, this.lightEngine,
                 (p, supplier, a, b) -> { /* no ticket bookkeeping on the test path */ },
                 (ChunkMap) (Object) this);
+            // Register under the synthetic key so vanilla's state machine (ticket
+            // and status progression read these maps) sees the wide holder.
+            long packed = com.farlands.g1.util.WideChunkKeys.keyForWide(
+                WideChunkPos.x(k), WideChunkPos.z(k));
+            this.updatingChunkMap.put(packed, holder);
+            if (this.visibleChunkMap != null) {
+                this.visibleChunkMap.putIfAbsent(packed, holder);
+            }
+            return holder;
         });
     }
 }

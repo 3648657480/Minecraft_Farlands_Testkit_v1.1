@@ -8,6 +8,7 @@
         "NoiseBasedChunkGeneratorWideOriginMixin",
         "ChunkMapWideHoldersMixin",
         "ChunkMapWideDispatchMixin",
+        "ChunkPosWideKeyMixin",
         "WideChunkProbeMixin",
         "LevelMixin",
         "LevelSetBlockMixin",
