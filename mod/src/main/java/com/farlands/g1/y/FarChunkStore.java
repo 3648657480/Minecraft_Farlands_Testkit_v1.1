@@ -179,6 +179,33 @@ public final class FarChunkStore {
         }
         return bad;
     }
+    /**
+     * Gate B2: overwrite a generated chunk's sections with the persisted
+     * sidecar. Called at the FULL step so surface/features may have run on the
+     * chunk, but the persisted blocks win.
+     */
+    public static void applyTo(ServerLevel level, ChunkAccess target) {
+        if (!exists(level, target.getPos())) {
+            return;
+        }
+        ChunkAccess source = load(level, target.getPos());
+        if (source == null) {
+            return;
+        }
+        int minSection = level.getMinSectionY();
+        int applied = 0;
+        for (int i = 0; i < source.getSections().length && i < target.getSections().length; i++) {
+            LevelChunkSection section = source.getSection(i);
+            if (section != null && !section.hasOnlyAir()) {
+                target.getSections()[i] = section;
+                applied++;
+            }
+        }
+        System.out.println("[FARC] applied to " + target.getPos() + " sections=" + applied
+            + " minSection=" + minSection);
+        System.out.flush();
+    }
+
     private static void writeBigInteger(DataOutputStream data, BigInteger value) throws IOException {
         byte[] bytes = value.toByteArray();
         data.writeInt(bytes.length);

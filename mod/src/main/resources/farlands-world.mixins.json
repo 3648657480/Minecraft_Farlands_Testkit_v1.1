@@ -7,7 +7,6 @@
         "MinecraftServerConfigMixin",
         "NoiseBasedChunkGeneratorWideOriginMixin",
         "ChunkMapFarChunkLoadMixin",
-        "ChunkGenerationTaskSidecarMixin",
         "ChunkMapWideHoldersMixin",
         "ChunkMapWideDispatchMixin",
         "ChunkPosWideKeyMixin",
