@@ -13,5 +13,6 @@ public class G1Mod implements ModInitializer {
         System.out.println("[FarLands-G1] " + FarConfig.buildVersion()
             + " no-epoch build (wide identity)");
         Watchdog.start();
+        // wide commands are registered by CommandsWideMixin
     }
 }

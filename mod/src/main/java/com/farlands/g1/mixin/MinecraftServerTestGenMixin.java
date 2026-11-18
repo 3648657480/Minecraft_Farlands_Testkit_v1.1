@@ -61,6 +61,9 @@ public abstract class MinecraftServerTestGenMixin {
     @Unique
     private static boolean farlands$spawnSearchDone = false;
 
+    @Unique
+    private static boolean farlands$wideCmdRan;
+
     /**
      * Headless replication of the client's prepare_spawn path: calls
      * PlayerSpawnFinder.findSpawn with the world respawn, which schedules
@@ -192,6 +195,19 @@ public abstract class MinecraftServerTestGenMixin {
             System.out.flush();
         }
         ServerLevel level = farlands$testLevel(self);
+        String wideCmd = System.getProperty("farlands.testgen.widecmd");
+        if (wideCmd != null && !wideCmd.isEmpty() && !farlands$wideCmdRan) {
+            farlands$wideCmdRan = true;
+            try {
+                int result = self.getCommands().getDispatcher().execute(wideCmd,
+                    self.createCommandSourceStack());
+                System.out.println("[WIDECMD] result=" + result + " cmd=" + wideCmd);
+            } catch (Throwable t) {
+                System.out.println("[WIDECMD] FAILED " + t);
+                t.printStackTrace(System.out);
+            }
+            System.out.flush();
+        }
         // P2b-1a: wide-keyed holder table proof. Two chunks with the same packed
         // int view must remain distinct under the wide identity.
         if (System.getProperty("farlands.testgen.wideholder") != null) {
