@@ -155,3 +155,24 @@
 1. 先做 **T-only**，明确"远区块只有地形，没有树/矿/结构"，作为 P2b 的可验收里程碑；
 2. F 单独立项，不阻塞 T-only；
 3. 若 T-only 也要求真实 holder futures，则必须先把 `ChunkGenerationTask` 的 cache 初始化改成宽（这一步正好落在 `StaticCache2D` 的"cell 内容宽、索引 int"判断上）。
+
+## 8. C（客户端）可行性探针（只读，2026-11-18）
+
+目标：判断"玩家可看见/可走远 XZ"能否作为补丁级工作。
+
+| 事实 | 位置 | 影响 |
+|---|---|---|
+| chunk 包坐标是 `int x, int z` | `ClientboundLevelChunkWithLightPacket` 字段 | 协议无法寻址宽 chunk，必须自定义载荷（客户端 mod 已有，可承载 long/宽坐标） |
+| 客户端 chunk 存储按 **view center 相对 int** 索引 | `ClientChunkCache$Storage`（`viewCenterX/Z` int，数组索引） | 存储层要宽键或"区域窗口" |
+| section 键是 22+20+22 位打包 long（x/z 各 22 bit，约 ±33.5M 方块） | `SectionPos.asLong`：`(x & 0x3FFFFF) << 42 | (z & 0x3FFFFF) << 20 | (y & 0xFFFFF)` | 超出即别名；渲染/遮挡/光源全用它 |
+| `SectionPos` referrers **173** 个（含 client 渲染、光照、调试） | 常量池扫描 | 宽化面远大于服务端 |
+| `SectionRenderDispatcher` 23、`ViewArea` 6、`LevelRenderer`/`SectionOcclusionGraph`/`Octree` | 扫描 | 渲染管线键也是 section 打包键 |
+| 玩家 chunk 坐标、实体跟踪、传送包 | `ChunkPos` int 视图、`ServerPlayer` 跟踪 | 玩家在 2^31 chunk（2^35 方块）外需要 long 域 |
+
+结论：C 不是"补一个 mixin"，而是**协议 + 客户端存储 + 渲染键 + 玩家/实体坐标**的联合工程，规模与 B 相当或更大。服务端 A+B 可以独立成立（预生成/命令/无头），但"玩家可玩"必须等 C。
+
+因此路线应拆成：
+
+- **S 线（服务端）**：A（已过）+ B2（调度器按需加载）+ 预生成/命令入口；玩家不可见。
+- **C 线（客户端）**：协议自定义载荷、宽 section/chunk 键、渲染与遮挡、玩家坐标 long 化；独立立项。
+- **可玩** = S 线 + C 线都完成；不存在单点捷径。
