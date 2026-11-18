@@ -55,6 +55,19 @@ public abstract class WideChunkProbeMixin {
                 farlands$wideMode = mode;
             }
             WideChunkKeys.beginAlias(cx, cz);
+            if ("read".equals(farlands$wideMode)) {
+                // Storage-only read: deserialize the sidecar without the
+                // scheduler. The on-demand (scheduler) load is still open.
+                if (com.farlands.g1.y.FarChunkStore.exists(level, farlands$widePos)) {
+                    var loaded = com.farlands.g1.y.FarChunkStore.load(level, farlands$widePos);
+                    farlands$report(loaded, 0);
+                } else {
+                    System.out.println("[WIDECHUNK] no sidecar for read");
+                    System.out.flush();
+                }
+                farlands$finish();
+                return;
+            }
             level.getChunkSource().addTicketWithRadius(TicketType.FORCED, farlands$widePos, 2);
             System.out.println("[WIDECHUNK] ticket chunk=" + cx + "," + cz
                 + " intView=" + farlands$widePos.x() + "," + farlands$widePos.z()
