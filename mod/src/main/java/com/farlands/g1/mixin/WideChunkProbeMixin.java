@@ -79,6 +79,12 @@ public abstract class WideChunkProbeMixin {
         long key = farlands$widePos.pack();
         ChunkHolder holder = level.getChunkSource().chunkMap.getUpdatingChunkIfPresent(key);
         ChunkAccess chunk = holder == null ? null : holder.getChunkIfPresent(ChunkStatus.FULL);
+        if ("readticket".equals(farlands$wideMode) && farlands$wideTicks % 20 == 0) {
+            System.out.println("[WIDECHUNK] status tick=" + farlands$wideTicks
+                + " persisted=" + (holder == null ? "-" : holder.getPersistedStatus())
+                + " latest=" + (holder == null ? "-" : holder.getLatestStatus()));
+            System.out.flush();
+        }
         if (chunk != null) {
             if ("write".equals(farlands$wideMode)) {
                 int mx = chunk.getPos().getMinBlockX();
