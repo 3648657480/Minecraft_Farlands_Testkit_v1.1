@@ -57,7 +57,8 @@
 |---|---|---|
 | `NoiseSettings` 是 record `(minY, height)`，带 `clampToHeightAccessor` | `javap NoiseSettings` | 生成侧扩界只需按窗口构造/钳制 settings，不必改维度定义 |
 | `LevelHeightAccessor` 的 `getHeight/getMinY` 是抽象方法，`getMinSectionY` 等是默认方法 | `javap LevelHeightAccessor` | 覆盖 `getMinY` 即可让整条默认方法族跟随窗口 |
-| `SerializableChunkData.copyOf` 调 `ChunkAccess.getMinSectionY()` 写入 `minSectionY` | `javap -c SerializableChunkData`（`copyOf` 内 `invokevirtual ChunkAccess.getMinSectionY`） | **保存侧不需要额外 hook**：窗口 start 自动进入 NBT |
+| `SerializableChunkData.copyOf` 调 `ChunkAccess.getMinSectionY()` 写入 `minSectionY` | `javap -c SerializableChunkData`（`copyOf` 内 `invokevirtual ChunkAccess.getMinSectionY`） | 保存时窗口 start 会被写进记录 |
+| **但 `parse` 用传入的 `LevelHeightAccessor.getMinSectionY()` 重建记录里的 `minSectionY`** | `javap -c SerializableChunkData`（`parse` 内 `invokeinterface LevelHeightAccessor.getMinSectionY`） | **NBT 的 `yPos` 在读取时被归一成维度带**（实测：窗口 2000000 存进去，读回 -4）→ band 不能依赖原版 NBT，必须由我们自己的 sidecar 持久化 |
 | `SerializableChunkData` 有 `minSectionY` 字段，`parse/read` 用它构造 `ProtoChunk` 的 `LevelHeightAccessor` | 同上 | 读取时需要把"存档里的 band"发布给 chunk 构造，先恢复窗口再装段 |
 | 原版 `sections[]` 长度 = 维度带段数 | `ChunkAccess` 构造参数 | 窗口长度固定为 N，不重分配；移动窗口只换映射 |
 | `ChunkAccess.<init>(ChunkPos, UpgradeData, LevelHeightAccessor, PalettedContainerFactory, long, LevelChunkSection[], BlendingData)` | `javap ChunkAccess` | mixin 锚点；M2 已用同一签名，26.3 上验证过 |
@@ -69,7 +70,7 @@
   1. 存档里保存的 band（读取路径）；
   2. 显式覆盖 `-Dfarlands.y.center=<sectionY>`（仅测试）；
   3. 维度带的 `getMinSectionY()`。
-- 持久化：主 NBT 负责带内段（原版 `SerializableChunkData`），**sidecar 只负责带外段**（窗口不与维度带相交时，或段绝对 Y 落在 `[dimMin, dimMax]` 之外）。sidecar 记录：chunk 宽坐标（X/Z BigInteger）、`start`、段数、每段的 2560 键 + 段字节。
+- 持久化：主 NBT 负责带内段（原版 `SerializableChunkData`），**band 与带外段都由我们自己的 sidecar 负责**（26.3 读取时会把 NBT `yPos` 归一成维度带，实测）。sidecar 记录：chunk 宽坐标（X/Z BigInteger）、`start`、段数、每段的 2560 键 + 段字节；加载时先按 sidecar 恢复段、再把窗口移动到记录的 `start`。没有 sidecar 的 chunk 就是普通维度带 chunk。
 - 格式命名：sidecar magic 改为 `G1S1`（G1.1 自有），version 1；文件名仍用宽坐标的 sha256，避免路径长度/超长坐标。
 
 ## 4. 生成侧扩界（最小方案）
@@ -88,6 +89,7 @@
 ## 6. 光照 / 实体 / POI（本阶段降级）
 
 - 远 Y 段超出原版光照引擎的垂直范围：本阶段**不为远 Y 段模拟光照**，读侧给固定亮度/透传（具体注入点在 `LayerLightSectionStorage` 与 `LightEngine`，实现前先探针确认 26.3 的边界行为）。
+  已落第一步：`ChunkSkyLightSources.fillFrom` 对远窗口 chunk 直接跳过（否则加载即抛 `value ... not in range 0..511`）；天空光在远窗口为暗，属已知降级。
 - 实体/POI 的 section 查找仍在 int 视图内；远 Y 段不保证实体 tick/POI 查询正确，文档标注"实验性"。
 - 客户端渲染不在本阶段（服务端/无头验收）。
 

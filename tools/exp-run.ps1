@@ -10,6 +10,7 @@ param(
     [int]$BgThreads = 1,
     [string]$Extra = "",
     [string]$Dim = "",
+    [switch]$KeepWorld,
     [int]$TimeoutMin = 15
 )
 
@@ -28,7 +29,9 @@ if ($Rig -eq "vanilla") {
 }
 $logDir = Join-Path $env:TEMP "opencode"; New-Item -ItemType Directory -Force $logDir | Out-Null; $log = Join-Path $logDir "exp-$Tag.log"
 Remove-Item $log -ErrorAction SilentlyContinue
-Remove-Item "$runDir\world" -Recurse -Force -ErrorAction SilentlyContinue
+# -KeepWorld: reload an existing world (band/sidecar round-trip tests) instead of
+# deleting it, and leave it in place afterwards.
+if (-not $KeepWorld) { Remove-Item "$runDir\world" -Recurse -Force -ErrorAction SilentlyContinue }
 
 $bgArg = ""
 if ($BgThreads -gt 0) { $bgArg = " -Dmax.bg.threads=$BgThreads" }
@@ -60,10 +63,14 @@ Get-Process -Name java -ErrorAction SilentlyContinue | Where-Object { $_.StartTi
 "DONE: $done"
 if ($crash) { "CRASH: $crash" }
 if (Test-Path "$runDir\world") {
-    New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
-    if (Test-Path "$OutDir\world") { Remove-Item "$OutDir\world" -Recurse -Force }
-    Move-Item "$runDir\world" "$OutDir\world"
-    "WORLD: $OutDir\world"
+    if ($KeepWorld) {
+        "WORLD(kept): $runDir\world"
+    } else {
+        New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
+        if (Test-Path "$OutDir\world") { Remove-Item "$OutDir\world" -Recurse -Force }
+        Move-Item "$runDir\world" "$OutDir\world"
+        "WORLD: $OutDir\world"
+    }
 } else {
     "NO WORLD PRODUCED"
 }

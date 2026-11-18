@@ -25,6 +25,7 @@
         "AquiferFluidNativeMixin",
         "NoiseBasedChunkGeneratorFluidNativeMixin",
         "ChunkAccessWindowMixin",
+        "ChunkSkyLightSourcesWindowMixin",
         "SerializableChunkDataFarStoreMixin",
         "LevelChunkPostLoadFarStoreMixin"
     ],

@@ -191,6 +191,9 @@ public abstract class MinecraftServerTestGenMixin {
                 System.out.println("[FARSEC-TEST] wrote sy=" + farSy
                     + " min=" + windowed.farlands$windowMinSectionY()
                     + " max=" + windowed.farlands$windowMaxSectionY()
+                    + " getMinY=" + probeChunk.getMinY()
+                    + " getMinSectionY=" + probeChunk.getMinSectionY()
+                    + " getHeight=" + probeChunk.getHeight()
                     + " key=" + windowed.farlands$key(farSy));
             } else {
                 var section = windowed.farlands$sectionAt(farSy);

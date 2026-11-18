@@ -164,17 +164,7 @@ public abstract class ChunkAccessWindowMixin implements WindowedChunk {
         int len = this.sections.length;
         int center = (dimensionMin + dimensionMax) / 2;
         String override = System.getProperty("farlands.y.center");
-        Integer savedMinSection = com.farlands.g1.y.SavedBandContext.get();
-        if (savedMinSection != null) {
-            // Loaded from disk: keep the band the chunk was saved with, otherwise
-            // every saved section falls outside the window and the chunk is empty.
-            center = savedMinSection + (len - 1) / 2;
-            if (DIAG) {
-                System.out.println("[SBCTX] ctor pos=" + pos + " use savedMin="
-                    + savedMinSection + " center=" + center);
-                System.out.flush();
-            }
-        } else if (override != null && !override.isEmpty()) {
+        if (override != null && !override.isEmpty()) {
             center = Integer.parseInt(override);
         }
         // Seed the wide map with the incoming sections under the DIMENSION band.

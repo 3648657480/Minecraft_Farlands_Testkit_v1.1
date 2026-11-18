@@ -27,21 +27,21 @@ import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.storage.LevelResource;
 
 /**
- * Section sidecar storage.
+ * Section sidecar storage (G1.1 format, magic {@code G1S1}).
  *
- * <p>v2 is the 2560-bit identity format: each section is keyed by its absolute
- * {@link WideSectionKey2560} (X/Y/Z BigInteger), and the chunk file is named by
- * a hash of the wide ChunkPos so block 2^1016 does not exceed path limits. The
- * section window is still an int view; that view remains the phenomenon layer
- * (it is not widened here).</p>
+ * <p>Each section is keyed by its absolute {@link WideSectionKey2560}
+ * (X/Y/Z BigInteger), and the chunk file is named by a hash of the wide
+ * ChunkPos so far coordinates do not exceed path limits. The section window is
+ * still an int view; the sidecar only carries sections outside the dimension
+ * band (the vanilla NBT carries the in-band ones and the saved band).</p>
  *
- * <p>v1 (int section Y + long chunk file name) is still readable so existing
- * fixtures keep working. New writes are always v2.</p>
+ * <p>No migration: worlds saved by the transitional G2-derived format
+ * ({@code G2S2}) are not read; old worlds are discarded by policy.</p>
  */
 public final class FarSectionStore {
 
-    private static final int MAGIC2 = 0x47325332; // "G2S2" (2560 section keys)
-    private static final int VERSION2 = 2;
+    private static final int MAGIC = 0x47315331; // "G1S1" (2560 section keys)
+    private static final int VERSION = 1;
     /** Only chunks whose window is outside the dimension band need a sidecar. */
     private static final long FAR_SECTION = 1_000_000L;
     private static final int MAX_BIGINT_BYTES = 512;
@@ -56,7 +56,7 @@ public final class FarSectionStore {
     /** v2: content-addressed by wide coordinates; safe at any section magnitude. */
     private static Path file(ServerLevel level, WideChunkPos pos) {
         return dir(level).resolve(sha256(pos.x().toString() + ":" + pos.z().toString())
-            + ".g2s");
+            + ".g1s");
     }
 
     public static void save(ServerLevel level, ChunkAccess chunk) {
@@ -91,8 +91,8 @@ public final class FarSectionStore {
             Files.createDirectories(out.getParent());
             try (DataOutputStream data = new DataOutputStream(
                 new GZIPOutputStream(Files.newOutputStream(out)))) {
-                data.writeInt(MAGIC2);
-                data.writeInt(VERSION2);
+                data.writeInt(MAGIC);
+                data.writeInt(VERSION);
                 writeBigInteger(data, wide.x().toBigInteger());
                 writeBigInteger(data, wide.z().toBigInteger());
                 data.writeInt(min);
@@ -110,7 +110,7 @@ public final class FarSectionStore {
                 }
             }
             if (Boolean.getBoolean("farlands.y.diag")) {
-                System.out.println("[FARSEC] v2 saved pos=" + wide + " min=" + min
+                System.out.println("[FARSEC] saved pos=" + wide + " min=" + min
                     + " sections=" + entries.size() + " bytes=" + Files.size(out));
                 System.out.flush();
             }
@@ -128,12 +128,11 @@ public final class FarSectionStore {
             || !Boolean.getBoolean("farlands.y.window")) {
             return;
         }
-        int windowMin = windowed.farlands$windowMinSectionY();
-        int windowMax = windowed.farlands$windowMaxSectionY();
-        if (Math.abs((long) windowMin) < FAR_SECTION
-            && Math.abs((long) windowMax) < FAR_SECTION) {
-            return; // dimension-band chunk: no sidecar
-        }
+        // The sidecar is the band authority: 26.3 writes the chunk NBT yPos from
+        // the dimension accessor (verified with javap -c), so the window start is
+        // not recoverable from vanilla NBT. If there is a sidecar for this chunk,
+        // restore its sections and move the window to the saved start; if not,
+        // the chunk is an ordinary dimension-band chunk.
         WideChunkPos wide = WideIdentity.widePos(pos);
         Path in = file(level, wide);
         if (!Files.isRegularFile(in)) {
@@ -143,8 +142,8 @@ public final class FarSectionStore {
             new GZIPInputStream(Files.newInputStream(in)))) {
             int magic = data.readInt();
             int version = data.readInt();
-            if (magic == MAGIC2 && version == VERSION2) {
-                loadV2(level, windowed, wide, data);
+            if (magic == MAGIC && version == VERSION) {
+                loadSections(level, windowed, wide, data);
             } else {
                 System.out.println("[FARSEC] ignoring sidecar pos=" + wide
                     + " magic=" + Integer.toHexString(magic) + " version=" + version);
@@ -156,7 +155,7 @@ public final class FarSectionStore {
         }
     }
 
-    private static void loadV2(ServerLevel level, WindowedChunk windowed, WideChunkPos expected,
+    private static void loadSections(ServerLevel level, WindowedChunk windowed, WideChunkPos expected,
         DataInputStream data) throws IOException {
         BigInteger chunkX = readBigInteger(data);
         BigInteger chunkZ = readBigInteger(data);
@@ -177,12 +176,12 @@ public final class FarSectionStore {
             windowed.farlands$putSection(y.longValueExact(), section);
             restored++;
         }
-        int currentMin = windowed.farlands$windowMinSectionY();
-        if (currentMin == min || Math.abs((long) currentMin) < FAR_SECTION) {
-            windowed.farlands$moveWindowToStart(min);
-        }
+        // The sidecar carries the band the chunk was saved with; restoring it is
+        // the only way to recover a far window (vanilla NBT normalizes yPos to
+        // the dimension band on read).
+        windowed.farlands$moveWindowToStart(min);
         if (Boolean.getBoolean("farlands.y.diag")) {
-            System.out.println("[FARSEC] v2 loaded pos=" + expected + " coordsMatch="
+            System.out.println("[FARSEC] loaded pos=" + expected + " coordsMatch="
                 + coordsMatch + " min=" + min + " sections=" + restored + " band="
                 + windowed.farlands$windowMinSectionY() + ".."
                 + windowed.farlands$windowMaxSectionY());
@@ -222,4 +221,5 @@ public final class FarSectionStore {
         }
     }
 }
+
 
