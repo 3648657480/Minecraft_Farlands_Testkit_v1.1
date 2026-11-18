@@ -206,6 +206,17 @@ public final class FarChunkStore {
         System.out.flush();
     }
 
+    /** Raw sidecar bytes (for the custom payload transport). */
+    public static byte[] rawBytes(ServerLevel level, ChunkPos pos) {
+        Path in = file(level, WideIdentity.widePos(pos));
+        try {
+            return Files.isRegularFile(in) ? Files.readAllBytes(in) : null;
+        } catch (IOException e) {
+            System.out.println("[FARC] raw read failed " + in + ": " + e);
+            System.out.flush();
+            return null;
+        }
+    }
     private static void writeBigInteger(DataOutputStream data, BigInteger value) throws IOException {
         byte[] bytes = value.toByteArray();
         data.writeInt(bytes.length);

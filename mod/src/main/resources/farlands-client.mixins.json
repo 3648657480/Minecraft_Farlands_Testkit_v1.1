@@ -6,7 +6,8 @@
     "client": [
         "CreateWorldScreenMixin",
         "TitleScreenMixin",
-        "ScreenAccessor"
+        "ScreenAccessor",
+        "ClientPacketListenerWidePayloadMixin"
     ],
     "injectors": { "defaultRequire": 1 }
 }

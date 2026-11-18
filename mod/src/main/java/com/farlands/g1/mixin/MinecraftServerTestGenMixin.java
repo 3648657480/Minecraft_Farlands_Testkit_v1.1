@@ -227,6 +227,17 @@ public abstract class MinecraftServerTestGenMixin {
                     && java.util.Arrays.equals(decoded.data(), data);
                 System.out.println("[PAYLOAD] ok=" + ok + " bytes=" + buf.readableBytes()
                     + " type=" + com.farlands.g1.net.WideChunkPayload.TYPE.id());
+                var rb = new net.minecraft.network.RegistryFriendlyByteBuf(
+                    io.netty.buffer.Unpooled.buffer(), self.registryAccess());
+                var pkt = new net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket(payload);
+                net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket.GAMEPLAY_STREAM_CODEC
+                    .encode(rb, pkt);
+                var decodedPkt = net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket
+                    .GAMEPLAY_STREAM_CODEC.decode(rb);
+                boolean pktOk = decodedPkt.payload() instanceof com.farlands.g1.net.WideChunkPayload w
+                    && w.chunkX() == payload.chunkX() && w.chunkZ() == payload.chunkZ()
+                    && java.util.Arrays.equals(w.data(), data);
+                System.out.println("[PAYLOAD] packetOk=" + pktOk);
             } catch (Throwable t) {
                 System.out.println("[PAYLOAD] FAILED " + t);
                 t.printStackTrace(System.out);

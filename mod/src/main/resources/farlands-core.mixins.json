@@ -6,6 +6,7 @@
     "mixins": [
         "BlockPosMixin",
         "MthFloorMixin",
+        "ClientboundCustomPayloadPacketWideMixin",
         "ChunkPosMixin",
         "Vec3RealCoordsMixin",
         "DimensionTypeMixin",

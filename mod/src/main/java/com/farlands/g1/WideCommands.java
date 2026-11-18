@@ -107,6 +107,35 @@ public final class WideCommands {
         return 1;
     }
 
+    private static int send(CommandSourceStack source, long x, long z) {
+        ServerLevel level = source.getServer().overworld();
+        if (level == null) {
+            source.sendFailure(Component.literal("no overworld"));
+            return 0;
+        }
+        if (!Boolean.getBoolean("farlands.wide_chunk_save")) {
+            source.sendFailure(Component.literal("farlands.wide_chunk_save=false"));
+            return 0;
+        }
+        net.minecraft.world.level.ChunkPos pos = WideIdentity.chunkPos(x, z);
+        byte[] data = FarChunkStore.rawBytes(level, pos);
+        if (data == null) {
+            source.sendFailure(Component.literal("no sidecar for " + x + "," + z));
+            return 0;
+        }
+        try {
+            var player = source.getPlayerOrException();
+            player.connection.send(new net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket(
+                new com.farlands.g1.net.WideChunkPayload(x, z, data)));
+            source.sendSuccess(() -> Component.literal("wide send chunk=" + x + "," + z
+                + " bytes=" + data.length), false);
+            return 1;
+        } catch (com.mojang.brigadier.exceptions.CommandSyntaxException e) {
+            source.sendFailure(Component.literal("send needs a player target"));
+            return 0;
+        }
+    }
+
     private static int unload(CommandSourceStack source) {
         ServerLevel level = source.getServer().overworld();
         if (level != null && lastLoaded != null) {
