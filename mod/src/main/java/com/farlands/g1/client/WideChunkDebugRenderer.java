@@ -22,6 +22,45 @@ public final class WideChunkDebugRenderer {
      * Terrain sketch: one gizmo point per exposed block column top. Opt-in with
      * {@code -Dfarlands.testgen.wideblocks=true}.
      */
+    /**
+     * Terrain faces: filled top-face rects for every exposed block column.
+     * Opt-in with {@code -Dfarlands.testgen.widefaces=true}.
+     */
+    public static void emitFaces() {
+        if (!Boolean.getBoolean("farlands.testgen.widefaces")) {
+            return;
+        }
+        for (WideClientChunks.View view : WideClientChunks.views()) {
+            double minX = WideChunkPos.x(view.key()) * 16.0;
+            double minZ = WideChunkPos.z(view.key()) * 16.0;
+            for (var entry : view.sections().entrySet()) {
+                var section = entry.getValue();
+                if (section == null || section.hasOnlyAir()) {
+                    continue;
+                }
+                int sectionY = entry.getKey();
+                for (int x = 0; x < 16; x++) {
+                    for (int z = 0; z < 16; z++) {
+                        for (int y = 15; y >= 0; y--) {
+                            if (!section.getBlockState(x, y, z).isAir()) {
+                                double bx = minX + x;
+                                double bz = minZ + z;
+                                double by = sectionY * 16.0 + y + 1.0;
+                                var style = net.minecraft.gizmos.GizmoStyle.fill(0xFFFF6060);
+                                Gizmos.rect(
+                                    new net.minecraft.world.phys.Vec3(bx, by, bz),
+                                    new net.minecraft.world.phys.Vec3(bx + 1.0, by, bz),
+                                    new net.minecraft.world.phys.Vec3(bx + 1.0, by, bz + 1.0),
+                                    new net.minecraft.world.phys.Vec3(bx, by, bz + 1.0),
+                                    style);
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
     public static void emitBlocks() {
         if (!Boolean.getBoolean("farlands.testgen.wideblocks")) {
             return;

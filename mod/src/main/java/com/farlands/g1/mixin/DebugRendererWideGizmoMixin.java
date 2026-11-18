@@ -17,5 +17,6 @@ public class DebugRendererWideGizmoMixin {
             float partialTick, CallbackInfo ci) {
         WideChunkDebugRenderer.emit();
         WideChunkDebugRenderer.emitBlocks();
+        WideChunkDebugRenderer.emitFaces();
     }
 }

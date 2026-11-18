@@ -53,6 +53,7 @@ public class ClientDemoMixin {
                 mc.level.palettedContainerFactory());
             System.setProperty("farlands.testgen.widegizmo", "true");
             System.setProperty("farlands.testgen.wideblocks", "true");
+            System.setProperty("farlands.testgen.widefaces", "true");
             var payload = WideClientChunks.firstPayload();
             if (payload != null) {
                 farlands$demoX = payload.chunkX() * 16.0 + 8.0;
