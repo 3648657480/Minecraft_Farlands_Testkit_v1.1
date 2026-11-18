@@ -59,7 +59,8 @@
 - **假设**：手工构造 `StaticCache2D`（中心取宽 chunk 的 int 视图，cell 映射回宽坐标）+ `WorldGenRegion`，直接调 `NoiseBasedChunkGenerator.buildTerrain`，可绕过 `ChunkGenerationTask` 生成远区块。
 - **预期**：`[WIDEGEN] chunk=… nonAir>0 hash=…`。
 - **实际**：`CompletableFuture.join()` 永不返回，server watchdog 2 分钟后判死；堆栈 `MinecraftServer.runTestGen → CompletableFuture.join`，worldgen 线程无输出。
-- **结论**：`buildTerrain` 的 future 依赖真实调度器/holder futures，手工 holder 不会推进；**int 键的 `StaticCache2D`/`WorldGenRegion` 是硬约束**，复制调度无法绕过。要走 B，必须宽化这两个类型（P2b-1c），或接受"环绕 int 视图"的局部域（不采用：与 epoch 同类）。
+- **更正**：`buildTerrain` 的 executor 是 `Util.backgroundExecutor()`（ForkJoin），不是主线程；死锁原因未查明（线程 dump 里 ForkJoin worker 处于 idle，任务似乎未执行）。不能据此断定"直驱路径一定死"，但也不能算通。
+- **结论**：`buildTerrain` 的 future 依赖真实调度器/holder futures，手工 holder 不会推进；`StaticCache2D`/`WorldGenRegion` 的 int 键是硬约束，复制调度无法绕过。要走 B，必须宽化这两个类型（P2b-1c），或接受"环绕 int 视图"的局部域（不采用：与 epoch 同类）。
 - 探针代码已回滚，不留在仓库。
 
 ### P2b-2（存储）
@@ -92,3 +93,47 @@
 1. 宽 holder 表的 key：`WideChunkPos` 对象（正确、慢）还是 64 位 hash + 碰撞校验（快、复杂）？建议对象。
 2. P2b-1 是否允许"邻居不完整"的地形（结构/特征跳过）？建议允许，并在日志逐 chunk 记录。
 3. 存档放 P2b-2 还是直接做"宽 region 文件"（文件名用宽坐标哈希）？
+
+## 7. B1c 影响面评估（只读，2026-11-18）
+
+对 26.3 jar 做了常量池反查（按类名字符串统计 referrers）：
+
+| 类型 | referrers | 性质 |
+|---|---|---|
+| `StaticCache2D` | 13 | 管线内部（task/holder/step/region），public API 但 private 构造 |
+| `WorldGenRegion` | 11 | generator/status task/blending/structure 少量入口 |
+| `GenerationChunkHolder` | 10 | 管线核心 |
+| `ChunkStep` | 12 | 管线核心 |
+| `ChunkGenerationTask` | 5 | 调度器 |
+
+结论：**管线本身很小**（约 13 个类），宽化不是"改整个游戏"，但 `WorldGenRegion` 是 int 视图的闸门。
+
+### 7.1 int 假设清单
+
+`StaticCache2D`：
+- `minX/minZ/sizeX/sizeZ` int；`get(int,int)`/`contains(int,int)` 用 int 索引。
+- 但 cell 内容可以是任意 T；**索引只需要与调用方的 int 视图一致**。若所有调用方都用"中心 int 视图 + 偏移"，cache 本身可零改动（这是 P2b-1c 的关键判断）。
+
+`WorldGenRegion`：
+- `getChunk(int,int)`、`getChunk(int,int,ChunkStatus,boolean)`：int chunk 坐标 → 必须改成"中心宽坐标 + 偏移"解析；
+- `getBlockState(BlockPos)`/`getFluidState`/`getBlockEntity`/`destroyBlock`/`findBlocksIn`/`ensureCanWrite`/`isWithinWriteZone`：BlockPos 是 int 绝对坐标 → 必须把 BlockPos 解释为"区域局部（以中心 int 视图为原点）"，再映射回宽 chunk；
+- `getUncachedNoiseBiome(int,int,int)`：quart 坐标 int → 生物群系采样会别名（P2c 之前接受）。
+
+### 7.2 两类工作量
+
+**T-only（地形：noise+surface+carver，无 features/structures）**
+- `WorldGenRegion` 的 10 个方法改为 offset-aware（中心宽坐标 + int 偏移），内部持有 `Map<WideChunkPos, ChunkAccess>` 替代 `cache.map(...)`；
+- `GenerationChunkHolder` 的 futures 由真实调度器提供（不能再用空 holder），否则 `buildTerrain` 仍不推进；
+- 预计：**中等**（1 个 mixin 类 + 调度器接入），可在数轮内验证"远 chunk 的地形段"。
+
+**F（features/structures）**
+- feature/carver 生成的 `BlockPos` 在放置阶段会跨出区域，落到 `ServerLevel` 的 int 世界坐标；
+- `StructurePiece`/`BoundingBox`/`StructureManager` 大量以 int 绝对坐标保存；
+- 要正确，等于把"世界坐标"整体宽化到 BlockPos 层——**大工程**（G2 当年也止步于部分）。
+- 预计：**数周–数月**，且会与 26.3 的 feature 系统持续冲突。
+
+### 7.3 建议
+
+1. 先做 **T-only**，明确"远区块只有地形，没有树/矿/结构"，作为 P2b 的可验收里程碑；
+2. F 单独立项，不阻塞 T-only；
+3. 若 T-only 也要求真实 holder futures，则必须先把 `ChunkGenerationTask` 的 cache 初始化改成宽（这一步正好落在 `StaticCache2D` 的"cell 内容宽、索引 int"判断上）。
