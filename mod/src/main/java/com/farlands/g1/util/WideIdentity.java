@@ -18,6 +18,7 @@ import net.minecraft.world.level.ChunkPos;
 public final class WideIdentity {
 
     private static final MethodHandle WIDE_POS = lookup();
+    private static final MethodHandle CHUNK_POS_LONGS = lookupCtor();
 
     private WideIdentity() {
     }
@@ -31,9 +32,35 @@ public final class WideIdentity {
         }
     }
 
+    private static MethodHandle lookupCtor() {
+        try {
+            return MethodHandles.lookup().findConstructor(ChunkPos.class,
+                MethodType.methodType(void.class, long.class, long.class));
+        } catch (ReflectiveOperationException e) {
+            return null;
+        }
+    }
+
     /** True when the running jar carries the wide2560 identity patch. */
     public static boolean available() {
         return WIDE_POS != null;
+    }
+
+    /**
+     * Builds a {@code ChunkPos} from wide chunk coordinates. Requires the wide
+     * patch ({@code ChunkPos(long,long)} constructor).
+     */
+    public static ChunkPos chunkPos(long x, long z) {
+        MethodHandle ctor = CHUNK_POS_LONGS;
+        if (ctor == null) {
+            throw new IllegalStateException(
+                "ChunkPos(long,long) missing: the jar was patched without -Dfarlands.wide");
+        }
+        try {
+            return (ChunkPos) ctor.invoke(x, z);
+        } catch (Throwable t) {
+            throw new IllegalStateException("ChunkPos(long,long) failed", t);
+        }
     }
 
     /** The 1024-bit chunk identity; throws if the patch set is absent. */

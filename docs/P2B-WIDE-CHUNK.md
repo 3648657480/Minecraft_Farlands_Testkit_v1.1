@@ -40,13 +40,19 @@
   - 同输入两次一致（确定性）。
 - 只验证采样链，不声称"远区块地形"。
 
-### P2b-1（服务端最小宽键）
-- `WideChunkPos`（已有，2048 位）作为 key；
-- `ChunkMap` 加 `@Unique Map<WideChunkPos, ChunkHolder> farlands$wideHolders` + 宽调度入口（`farlands$scheduleWide(ChunkStatus, WideChunkPos)`）；
-- 宽调度内部复用现有的 `scheduleGenerationTask` 逻辑，但把 key 换成宽键（必要时复制方法体，不改原方法）；
-- 生成依赖（邻居）先用"宽键 + 偏移"构造；若邻居调度落到 packed long 路径，记录并跳过（本阶段只保证单 chunk 地形，不保证结构/特征完整）；
-- 测试入口：`-Dfarlands.testgen.widechunk=<chunkX>,<chunkZ>`，等待 FULL，打印段数/高度/wgHash；
-- 不动存档、不动 ticket、不动客户端。
+### P2b-1a（已完成，2026-11-18）
+- `ChunkMap` mixin 加 `@Unique Map<WideChunkPos, GenerationChunkHolder> farlands$wideHolders` + `WideHolderMap` duck 接口（put/get/count）；
+- 证据（`-Dfarlands.testgen.wideholder=1`）：两个 chunk 的 **packed int 视图相同**（`aliasIntView=true`）但在宽键上不同（`distinctKeys=true`），各自 put/get 返回自己的 holder（`got1=true got2=true`），count=2；
+- 默认 `(0,0)` 指纹不变。
+
+### P2b-1b（未做）——真正宽调度
+`ChunkGenerationTask.create` 的 bytecode 证明：
+- 用 `pos.x()/z()`（**int 视图**）建 `StaticCache2D.create(x,z,radius,initializer)`；
+- initializer 是 `getUpdatingChunkIfPresent(ChunkPos.pack(x,z))`（packed long）；
+- `ChunkMap.getUpdatingChunkIfPresent(long)` / `getVisibleChunkIfPresent(long)` 都是 packed 键；
+- `runGenerationTask` 用 `holder.getPos().pack()` 作为 dispatcher 的 key。
+
+因此宽调度要么在 `ChunkMap` 上加"宽中心"层（ThreadLocal 宽中心 + 把 packed 查询重解释为宽坐标），要么复制 `ChunkGenerationTask` 的调度逻辑。前者更像 epoch 的局部技巧，后者工作量大；两条都需要先处理邻居/ticket/存档别名。**未验证任何远区块生成。**
 
 ### P2b-2（存储）
 - 宽 chunk 的落盘：自有的 sidecar（参考 Y-C1 的 `FarSectionStore` 思路，但按 chunk 而非 section 组织），主 NBT 不参与；

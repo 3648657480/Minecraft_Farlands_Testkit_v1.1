@@ -110,6 +110,27 @@ public abstract class MinecraftServerTestGenMixin {
     }
 
     @Unique
+    private static net.minecraft.server.level.GenerationChunkHolder farlands$wideHolder(
+            net.minecraft.world.level.ChunkPos pos) {
+        return new net.minecraft.server.level.GenerationChunkHolder(pos) {
+            @Override
+            protected void addSaveDependency(java.util.concurrent.CompletableFuture<?> future) {
+                // test holder: no save path
+            }
+
+            @Override
+            public int getTicketLevel() {
+                return 33;
+            }
+
+            @Override
+            public int getQueueLevel() {
+                return 33;
+            }
+        };
+    }
+
+    @Unique
     private static ServerLevel farlands$testLevel(MinecraftServer self) {
         String dim = System.getProperty("farlands.testgen.dim", "overworld");
         return switch (dim) {
@@ -171,6 +192,29 @@ public abstract class MinecraftServerTestGenMixin {
             System.out.flush();
         }
         ServerLevel level = farlands$testLevel(self);
+        // P2b-1a: wide-keyed holder table proof. Two chunks with the same packed
+        // int view must remain distinct under the wide identity.
+        if (System.getProperty("farlands.testgen.wideholder") != null) {
+            var wideMap = (com.farlands.g1.y.WideHolderMap) level.getChunkSource().chunkMap;
+            long cx = 1L << 40;
+            long cz = -(1L << 40);
+            net.minecraft.world.level.ChunkPos p1 = com.farlands.g1.util.WideIdentity.chunkPos(cx, cz);
+            net.minecraft.world.level.ChunkPos p2 = com.farlands.g1.util.WideIdentity.chunkPos(cx + (1L << 32), cz);
+            var k1 = com.farlands.g1.util.WideIdentity.widePos(p1);
+            var k2 = com.farlands.g1.util.WideIdentity.widePos(p2);
+            var h1 = farlands$wideHolder(p1);
+            var h2 = farlands$wideHolder(p2);
+            wideMap.farlands$putWide(k1, h1);
+            wideMap.farlands$putWide(k2, h2);
+            boolean alias = p1.x() == p2.x() && p1.z() == p2.z();
+            System.out.println("[WIDEHOLDER] aliasIntView=" + alias
+                + " distinctKeys=" + !k1.equals(k2)
+                + " got1=" + (wideMap.farlands$getWide(k1) == h1)
+                + " got2=" + (wideMap.farlands$getWide(k2) == h2)
+                + " count=" + wideMap.farlands$wideCount()
+                + " k1=" + k1 + " k2=" + k2);
+            System.out.flush();
+        }
         // P2b-0: density-chain probe. Samples the compiled final density at one
         // point with no origin, with a synthetic wide origin, and again with no
         // origin; this proves the P2a origin injection without needing a chunk.
