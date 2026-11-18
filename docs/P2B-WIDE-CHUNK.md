@@ -54,6 +54,14 @@
 
 因此宽调度要么在 `ChunkMap` 上加"宽中心"层（ThreadLocal 宽中心 + 把 packed 查询重解释为宽坐标），要么复制 `ChunkGenerationTask` 的调度逻辑。前者更像 epoch 的局部技巧，后者工作量大；两条都需要先处理邻居/ticket/存档别名。**未验证任何远区块生成。**
 
+### P2b-1b 实验记录（2026-11-18，失败）
+
+- **假设**：手工构造 `StaticCache2D`（中心取宽 chunk 的 int 视图，cell 映射回宽坐标）+ `WorldGenRegion`，直接调 `NoiseBasedChunkGenerator.buildTerrain`，可绕过 `ChunkGenerationTask` 生成远区块。
+- **预期**：`[WIDEGEN] chunk=… nonAir>0 hash=…`。
+- **实际**：`CompletableFuture.join()` 永不返回，server watchdog 2 分钟后判死；堆栈 `MinecraftServer.runTestGen → CompletableFuture.join`，worldgen 线程无输出。
+- **结论**：`buildTerrain` 的 future 依赖真实调度器/holder futures，手工 holder 不会推进；**int 键的 `StaticCache2D`/`WorldGenRegion` 是硬约束**，复制调度无法绕过。要走 B，必须宽化这两个类型（P2b-1c），或接受"环绕 int 视图"的局部域（不采用：与 epoch 同类）。
+- 探针代码已回滚，不留在仓库。
+
 ### P2b-2（存储）
 - 宽 chunk 的落盘：自有的 sidecar（参考 Y-C1 的 `FarSectionStore` 思路，但按 chunk 而非 section 组织），主 NBT 不参与；
 - 验收：write→reload→指纹一致。
