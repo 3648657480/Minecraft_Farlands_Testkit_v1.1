@@ -211,6 +211,45 @@ public abstract class MinecraftServerTestGenMixin {
             }
             System.out.flush();
         }
+        if (System.getProperty("farlands.testgen.gizmo") != null && !farlands$payloadProbeRan) {
+            farlands$payloadProbeRan = true;
+            try {
+                long x = 1099511630121L;
+                long z = -1099511634565L;
+                var pos = com.farlands.g1.util.WideIdentity.chunkPos(x, z);
+                byte[] raw = com.farlands.g1.y.FarChunkStore.rawBytes(level, pos);
+                com.farlands.g1.client.WideClientChunks.clear();
+                com.farlands.g1.client.WideClientChunks.accept(
+                    new com.farlands.g1.net.WideChunkPayload(x, z, raw),
+                    level.palettedContainerFactory());
+                java.util.List<net.minecraft.gizmos.Gizmo> captured = new java.util.ArrayList<>();
+                net.minecraft.gizmos.GizmoCollector collector = g -> {
+                    captured.add(g);
+                    return net.minecraft.gizmos.GizmoCollector.IGNORED;
+                };
+                try (var tmp = net.minecraft.gizmos.Gizmos.withCollector(collector)) {
+                    com.farlands.g1.client.WideChunkDebugRenderer.emit();
+                }
+                boolean match = false;
+                double ax = 0;
+                double bx = 0;
+                for (var g : captured) {
+                    if (g instanceof net.minecraft.gizmos.CuboidGizmo cuboid) {
+                        var aabb = cuboid.aabb();
+                        ax = aabb.minX;
+                        bx = aabb.maxX;
+                        match = aabb.minX == x * 16.0 && aabb.minZ == z * 16.0
+                            && aabb.maxX == x * 16.0 + 16.0 && aabb.maxZ == z * 16.0 + 16.0;
+                    }
+                }
+                System.out.println("[GIZMO] captured=" + captured.size() + " match=" + match
+                    + " minX=" + ax + " maxX=" + bx);
+            } catch (Throwable t) {
+                System.out.println("[GIZMO] FAILED " + t);
+                t.printStackTrace(System.out);
+            }
+            System.out.flush();
+        }
         if (System.getProperty("farlands.testgen.clientquery") != null && !farlands$payloadProbeRan) {
             farlands$payloadProbeRan = true;
             try {
