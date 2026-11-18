@@ -64,6 +64,9 @@ public abstract class MinecraftServerTestGenMixin {
     @Unique
     private static boolean farlands$wideCmdRan;
 
+    @Unique
+    private static boolean farlands$payloadProbeRan;
+
     /**
      * Headless replication of the client's prepare_spawn path: calls
      * PlayerSpawnFinder.findSpawn with the world respawn, which schedules
@@ -204,6 +207,28 @@ public abstract class MinecraftServerTestGenMixin {
                 System.out.println("[WIDECMD] result=" + result + " cmd=" + wideCmd);
             } catch (Throwable t) {
                 System.out.println("[WIDECMD] FAILED " + t);
+                t.printStackTrace(System.out);
+            }
+            System.out.flush();
+        }
+        if (System.getProperty("farlands.testgen.payloadprobe") != null && !farlands$payloadProbeRan) {
+            farlands$payloadProbeRan = true;
+            try {
+                byte[] data = new byte[4096];
+                new java.util.Random(42).nextBytes(data);
+                Class.forName("net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket");
+                var payload = new com.farlands.g1.net.WideChunkPayload(
+                    1099511630121L, -1099511634565L, data);
+                var buf = new net.minecraft.network.FriendlyByteBuf(io.netty.buffer.Unpooled.buffer());
+                com.farlands.g1.net.WideChunkPayload.STREAM_CODEC.encode(buf, payload);
+                var decoded = com.farlands.g1.net.WideChunkPayload.STREAM_CODEC.decode(buf);
+                boolean ok = decoded.chunkX() == payload.chunkX()
+                    && decoded.chunkZ() == payload.chunkZ()
+                    && java.util.Arrays.equals(decoded.data(), data);
+                System.out.println("[PAYLOAD] ok=" + ok + " bytes=" + buf.readableBytes()
+                    + " type=" + com.farlands.g1.net.WideChunkPayload.TYPE.id());
+            } catch (Throwable t) {
+                System.out.println("[PAYLOAD] FAILED " + t);
                 t.printStackTrace(System.out);
             }
             System.out.flush();

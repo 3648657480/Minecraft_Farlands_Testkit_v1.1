@@ -6,6 +6,7 @@
     "mixins": [
         "MinecraftServerConfigMixin",
         "CommandsWideMixin",
+        "ClientboundCustomPayloadPacketWideMixin",
         "NoiseBasedChunkGeneratorWideOriginMixin",
         "ChunkMapFarChunkLoadMixin",
         "ChunkMapWideHoldersMixin",
