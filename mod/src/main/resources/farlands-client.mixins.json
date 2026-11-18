@@ -10,6 +10,8 @@
         "ClientPacketListenerWidePayloadMixin",
         "ClientScreenshotProbeMixin",
         "ClientDemoMixin",
+        "CameraDemoMixin",
+        "ClientTeleportProbeMixin",
         "DebugRendererWideGizmoMixin"
     ],
     "injectors": { "defaultRequire": 1 }

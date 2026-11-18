@@ -58,6 +58,7 @@ public class ClientDemoMixin {
             if (payload != null) {
                 farlands$demoX = payload.chunkX() * 16.0 + 8.0;
                 farlands$demoZ = payload.chunkZ() * 16.0 + 8.0;
+                com.farlands.g1.client.ClientDemoState.set(farlands$demoX, 100.0, farlands$demoZ);
             }
             System.out.println("[CLIENTDEMO] loaded=" + loaded + " target=" + farlands$demoX
                 + "," + farlands$demoZ);
@@ -65,9 +66,6 @@ public class ClientDemoMixin {
             farlands$demoArmed = true;
             return;
         }
-        if (farlands$demoX != 0.0 || farlands$demoZ != 0.0) {
-            // Hold the client player at the wide chunk; the camera follows.
-            mc.player.setPos(farlands$demoX, 100.0, farlands$demoZ);
-        }
+        // Camera-only: the player stays at spawn (no chunk tracking storms).
     }
 }

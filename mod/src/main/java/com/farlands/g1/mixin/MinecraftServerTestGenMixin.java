@@ -338,7 +338,32 @@ public abstract class MinecraftServerTestGenMixin {
             }
             System.out.flush();
         }
-        if (System.getProperty("farlands.testgen.sectionpack") != null && !farlands$payloadProbeRan) {
+        String pregen = System.getProperty("farlands.testgen.pregen");
+        if (pregen != null && !pregen.isEmpty() && !farlands$payloadProbeRan) {
+            farlands$payloadProbeRan = true;
+            try {
+                String[] p = pregen.split(",");
+                int cx = Integer.parseInt(p[0].trim());
+                int cz = Integer.parseInt(p[1].trim());
+                int r = Integer.parseInt(p[2].trim());
+                long start = System.nanoTime();
+                int n = 0;
+                for (int dx = -r; dx <= r; dx++) {
+                    for (int dz = -r; dz <= r; dz++) {
+                        level.getChunk(cx + dx, cz + dz,
+                            net.minecraft.world.level.chunk.status.ChunkStatus.FULL, true);
+                        n++;
+                    }
+                }
+                long ms = (System.nanoTime() - start) / 1_000_000L;
+                System.out.println("[PREGEN] chunks=" + n + " ms=" + ms
+                    + " perChunk=" + (ms / Math.max(1, n)) + " center=" + cx + "," + cz);
+            } catch (Throwable t) {
+                System.out.println("[PREGEN] FAILED " + t);
+                t.printStackTrace(System.out);
+            }
+            System.out.flush();
+        }        if (System.getProperty("farlands.testgen.sectionpack") != null && !farlands$payloadProbeRan) {
             farlands$payloadProbeRan = true;
             try {
                 long[] values = {
