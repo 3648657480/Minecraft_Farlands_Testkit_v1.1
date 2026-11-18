@@ -9,6 +9,7 @@
         "ScreenAccessor",
         "ClientPacketListenerWidePayloadMixin",
         "ClientScreenshotProbeMixin",
+        "ClientDemoMixin",
         "DebugRendererWideGizmoMixin"
     ],
     "injectors": { "defaultRequire": 1 }

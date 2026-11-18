@@ -20,7 +20,8 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class WideClientChunks {
 
-    private record Entry(WideChunkData data, Map<Integer, LevelChunkSection> sections) {
+    private record Entry(WideChunkData data, Map<Integer, LevelChunkSection> sections,
+                         WideChunkPayload payload) {
     }
 
     private static final Map<WideChunkPos, Entry> CHUNKS = new ConcurrentHashMap<>();
@@ -33,7 +34,7 @@ public final class WideClientChunks {
         try {
             WideChunkData data = WideChunkData.fromBytes(payload.data());
             Map<Integer, LevelChunkSection> sections = data.decodeSections(factory);
-            CHUNKS.put(key, new Entry(data, sections));
+            CHUNKS.put(key, new Entry(data, sections, payload));
             System.out.println("[WIDECLIENT] stored chunk=" + payload.chunkX() + "," + payload.chunkZ()
                 + " bytes=" + payload.data().length + " sections=" + sections.size()
                 + " count=" + CHUNKS.size());
@@ -55,6 +56,45 @@ public final class WideClientChunks {
             return Blocks.AIR.defaultBlockState();
         }
         return section.getBlockState(localX, y & 15, localZ);
+    }
+
+    /**
+     * C-demo: loads the first sidecar file in {@code dir} into the wide cache.
+     * Shared by the client auto-demo and the headless probe.
+     *
+     * @return number of chunks accepted (0 if none)
+     */
+    public static int loadFromDirectory(java.nio.file.Path dir, PalettedContainerFactory factory) {
+        if (!java.nio.file.Files.isDirectory(dir)) {
+            return 0;
+        }
+        int accepted = 0;
+        try (var stream = java.nio.file.Files.list(dir)) {
+            for (java.nio.file.Path file : stream.toList()) {
+                if (!file.getFileName().toString().endsWith(".g1c")) {
+                    continue;
+                }
+                byte[] raw = java.nio.file.Files.readAllBytes(file);
+                try {
+                    WideChunkData data = WideChunkData.fromBytes(raw);
+                    accept(new WideChunkPayload(data.chunkX(), data.chunkZ(), raw), factory);
+                    accepted++;
+                } catch (java.io.IOException e) {
+                    System.out.println("[WIDECLIENT] bad sidecar " + file + ": " + e);
+                }
+            }
+        } catch (java.io.IOException e) {
+            System.out.println("[WIDECLIENT] dir scan failed " + dir + ": " + e);
+        }
+        System.out.flush();
+        return accepted;
+    }
+    /** First stored payload (demo target helper). */
+    public static WideChunkPayload firstPayload() {
+        for (Entry entry : CHUNKS.values()) {
+            return entry.payload();
+        }
+        return null;
     }
 
     /** Wide keys currently held (debug rendering). */

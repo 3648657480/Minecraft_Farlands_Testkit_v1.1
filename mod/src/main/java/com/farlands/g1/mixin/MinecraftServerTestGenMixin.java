@@ -211,6 +211,28 @@ public abstract class MinecraftServerTestGenMixin {
             }
             System.out.flush();
         }
+        if (System.getProperty("farlands.testgen.loaddir") != null && !farlands$payloadProbeRan) {
+            farlands$payloadProbeRan = true;
+            try {
+                var dir = level.getServer()
+                    .getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT)
+                    .resolve("farlands_chunks");
+                com.farlands.g1.client.WideClientChunks.clear();
+                int accepted = com.farlands.g1.client.WideClientChunks.loadFromDirectory(
+                    dir, level.palettedContainerFactory());
+                var payload = com.farlands.g1.client.WideClientChunks.firstPayload();
+                String target = payload == null ? "-" : payload.chunkX() + "," + payload.chunkZ();
+                var block = payload == null ? null
+                    : com.farlands.g1.client.WideClientChunks.getBlockState(
+                        payload.chunkX(), payload.chunkZ(), 8, 100, 8);
+                System.out.println("[LOADDIR] accepted=" + accepted + " target=" + target
+                    + " block=" + block);
+            } catch (Throwable t) {
+                System.out.println("[LOADDIR] FAILED " + t);
+                t.printStackTrace(System.out);
+            }
+            System.out.flush();
+        }
         if (System.getProperty("farlands.testgen.posmath") != null && !farlands$payloadProbeRan) {
             farlands$payloadProbeRan = true;
             try {

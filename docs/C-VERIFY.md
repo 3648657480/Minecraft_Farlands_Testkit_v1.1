@@ -10,7 +10,15 @@
 - JVM 参数：`-Dfarlands.wide2560=true -Dfarlands.wide_chunk_save=true -Dfarlands.testgen.widegizmo=true`
 - 客户端与服务端必须是同一个打了 wide 补丁的 jar（客户端 `runClient` 自动满足）。
 
-## 最短验证（单人）
+## 一步验证（自动 demo）
+
+1. 世界里已有 sidecar（`<world>/farlands_chunks/*.g1c`）。
+2. 启动客户端时加：`-Dfarlands.testgen.clientdemo=true`（宽 chunk 数据从世界目录自动读入，玩家会被固定在目标 chunk，gizmo 自动开启）。
+3. 进入单人世界后按 **F3**，预期看到红色线框盒。
+4. 客户端日志应出现：`[CLIENTDEMO] loaded=1 target=<x>,<z>`、`[WIDECLIENT] stored ...`。
+
+无头已验：`[LOADDIR] accepted=1 target=1099511630121,-1099511634565`（目录扫描+解码路径）。
+## 最短验证（单人命令版）
 
 1. 启动客户端进入该世界（作弊开启）。
 2. 执行：
