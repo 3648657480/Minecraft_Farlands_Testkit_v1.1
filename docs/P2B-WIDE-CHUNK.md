@@ -1,0 +1,80 @@
+# P2b 宽区块寻址（XZ）设计与切片
+
+> 状态：设计 v0.1（2026-11-18），**未实现**。
+> 前置：P2a 已给采样器注入每 chunk 原点；P2b 要解决"怎么在宽 X/Z 上真的加载/生成一个 chunk"。
+> 纪律：不抄 G2；机制事实来自本机 26.3 jar（javap）。
+
+## 0. 目标
+
+在不使用 epoch / 局部域的前提下，能在宽 X/Z（int 之外）上调度、生成、读取一个 chunk，并对其地形做确定性验收。
+
+非目标（本阶段不做）：客户端渲染、玩家可见的远域、完整存档兼容、ticket/距离系统的全量宽化。
+
+## 1. 26.3 的事实（为什么不能只加个命令）
+
+| 事实 | 证据 | 影响 |
+|---|---|---|
+| `ChunkMap` 的三张 holder 表是 `Long2ObjectLinkedOpenHashMap<ChunkHolder>` | `javap ChunkMap` | chunk 身份是 **packed long**，不是对象 |
+| `ChunkPos.pack()` / `pack(int,int)` / `getX(long)` / `getZ(long)` 是 32+32 位打包 | `javap ChunkPos` | 宽坐标在 key 上直接别名；改 map 之前任何"宽 ChunkPos"都会被折叠 |
+| `ServerChunkCache`/`ChunkSource` 的入口是 `getChunk(int,int)` | `javap ServerChunkCache`/`ChunkSource` | 上层 API 不传宽坐标 |
+| ticket/distance 也以 long 打包为键（`DistanceManager`、`TicketStorage`） | 同上 | 只改 holder 表不够，调度会别名 |
+| `WorldGenRegion` 构造需要 `StaticCache2D<GenerationChunkHolder>` + `ChunkStep` | `javap WorldGenRegion` | 没法"手工造一个 region 直接 buildTerrain"绕过 ChunkMap |
+
+结论：**P2b 的核心是把 chunk 身份从 packed long 换成宽键**，不是加一个传送命令。G2 当年也是围绕这个做了一整套（我们不走它的实现）。
+
+## 2. 方案比较
+
+| 方案 | 做法 | 代价 | 结论 |
+|---|---|---|---|
+| A. 全量宽化 | holder 表/ticket/距离/存档/客户端全换宽键 | 数个里程碑，触及 26.3 新流水线 | 最终目标，但不能一口吃 |
+| B. 服务端最小宽键（推荐先做） | 只在 opt-in 测试路径上：`ChunkMap` 加一张 `Map<WideChunkPos, ChunkHolder>` 与"宽调度"入口，生成/读取在内存完成；存档与客户端不动 | 中等；需要复制/旁路 `scheduleGenerationTask`、`getChunkRangeFuture` 的 key 路径 | **P2b-1** |
+| C. 合成 ProtoChunk 直接 buildTerrain | 造 region 调 generator | `WorldGenRegion` 依赖 `GenerationChunkHolder`/`ChunkStep`，等于重写调度 | 不可行 |
+| D. 采样器级验收（无 chunk） | 直接 `RandomState.getSampler(finalDensity).sampleValue` | 只能证明原点注入，不证明地形/存储 | 作为 P2b-0 的辅助 |
+
+## 3. 切片
+
+### P2b-0（可立即做，小）
+- 在 testgen 里加 `-Dfarlands.testgen.densityprobe=<x>,<z>,<y>`：取 `RandomState` 的 `finalDensity` sampler，分别在"无原点 / 原点=宽坐标"下采样，打印值并断言：
+  - 无原点 = 与 P2a 关闭时一致；
+  - 有原点、且 |origin| 在 int 外时值不同；
+  - 同输入两次一致（确定性）。
+- 只验证采样链，不声称"远区块地形"。
+
+### P2b-1（服务端最小宽键）
+- `WideChunkPos`（已有，2048 位）作为 key；
+- `ChunkMap` 加 `@Unique Map<WideChunkPos, ChunkHolder> farlands$wideHolders` + 宽调度入口（`farlands$scheduleWide(ChunkStatus, WideChunkPos)`）；
+- 宽调度内部复用现有的 `scheduleGenerationTask` 逻辑，但把 key 换成宽键（必要时复制方法体，不改原方法）；
+- 生成依赖（邻居）先用"宽键 + 偏移"构造；若邻居调度落到 packed long 路径，记录并跳过（本阶段只保证单 chunk 地形，不保证结构/特征完整）；
+- 测试入口：`-Dfarlands.testgen.widechunk=<chunkX>,<chunkZ>`，等待 FULL，打印段数/高度/wgHash；
+- 不动存档、不动 ticket、不动客户端。
+
+### P2b-2（存储）
+- 宽 chunk 的落盘：自有的 sidecar（参考 Y-C1 的 `FarSectionStore` 思路，但按 chunk 而非 section 组织），主 NBT 不参与；
+- 验收：write→reload→指纹一致。
+
+### P2b-3（Tickets/距离/玩家/客户端）
+- 另立设计；玩家可见的远域需要渲染层，不在本轮。
+
+## 4. P2b-1 验收
+
+| 检查 | 预期 |
+|---|---|
+| 默认（flag off） | `(0,0)` 指纹不变 |
+| 宽 chunk (2^40,−2^40)，sample_wide on | 生成完成、无崩溃、指纹确定（两次一致） |
+| 同一 chunk 关掉 sample_wide | 指纹不同（证明原点真的进了采样） |
+| 与近原点同格式 chunk 对比 | 不要求相同（坐标不同），只要求"不是别名/不是空" |
+
+## 5. 风险与注意
+
+1. **持锁/线程**：`scheduleGenerationTask` 在 server thread 或 worker 上调用有锁约束；宽调度入口必须遵守现有调用点。
+2. **邻居别名**：`getChunkRangeFuture` 会按半径拉邻居；邻居若仍走 packed long，会与近处 chunk 冲突或死等。P2b-1 只做单 chunk，邻居缺失要显式跳过并记录。
+3. **ticket 不宽化**：没有 ticket 的 chunk 可能被卸载/不生成；P2b-1 用测试路径直接调度，不依赖 ticket。
+4. **存档别名**：主 NBT 的 region 文件按 int 区键；P2b-1 禁止保存宽 chunk（或保存到 sidecar，P2b-2 再做）。
+5. **客户端**：不看、不传、不渲染；避免触发客户端 chunk store 的 int 假设。
+6. **性能**：`WideChunkPos` 的 hash/equals 比 long 贵；只用于 opt-in 测试路径，不进默认热路径。
+
+## 6. 未决
+
+1. 宽 holder 表的 key：`WideChunkPos` 对象（正确、慢）还是 64 位 hash + 碰撞校验（快、复杂）？建议对象。
+2. P2b-1 是否允许"邻居不完整"的地形（结构/特征跳过）？建议允许，并在日志逐 chunk 记录。
+3. 存档放 P2b-2 还是直接做"宽 region 文件"（文件名用宽坐标哈希）？
