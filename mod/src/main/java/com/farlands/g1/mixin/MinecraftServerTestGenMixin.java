@@ -211,6 +211,57 @@ public abstract class MinecraftServerTestGenMixin {
             }
             System.out.flush();
         }
+        if (System.getProperty("farlands.testgen.blockgizmo") != null && !farlands$payloadProbeRan) {
+            farlands$payloadProbeRan = true;
+            try {
+                var dir = level.getServer()
+                    .getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT)
+                    .resolve("farlands_chunks");
+                com.farlands.g1.client.WideClientChunks.clear();
+                int accepted = com.farlands.g1.client.WideClientChunks.loadFromDirectory(
+                    dir, level.palettedContainerFactory());
+                int expected = 0;
+                for (var view : com.farlands.g1.client.WideClientChunks.views()) {
+                    for (var e : view.sections().entrySet()) {
+                        var section = e.getValue();
+                        if (section == null || section.hasOnlyAir()) {
+                            continue;
+                        }
+                        for (int x = 0; x < 16; x++) {
+                            for (int z = 0; z < 16; z++) {
+                                for (int y = 15; y >= 0; y--) {
+                                    if (!section.getBlockState(x, y, z).isAir()) {
+                                        expected++;
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                java.util.List<net.minecraft.gizmos.Gizmo> captured = new java.util.ArrayList<>();
+                net.minecraft.gizmos.GizmoCollector collector = g -> {
+                    captured.add(g);
+                    return net.minecraft.gizmos.GizmoCollector.IGNORED;
+                };
+                try (var tmp = net.minecraft.gizmos.Gizmos.withCollector(collector)) {
+                    com.farlands.g1.client.WideChunkDebugRenderer.emitBlocks();
+                }
+                int points = 0;
+                net.minecraft.world.phys.Vec3 sample = null;
+                for (var g : captured) {
+                    if (g instanceof net.minecraft.gizmos.PointGizmo) {
+                        points++;
+                    }
+                }
+                System.out.println("[BLOCKGIZMO] accepted=" + accepted + " points=" + points
+                    + " expected=" + expected + " match=" + (points == expected));
+            } catch (Throwable t) {
+                System.out.println("[BLOCKGIZMO] FAILED " + t);
+                t.printStackTrace(System.out);
+            }
+            System.out.flush();
+        }
         if (System.getProperty("farlands.testgen.loaddir") != null && !farlands$payloadProbeRan) {
             farlands$payloadProbeRan = true;
             try {

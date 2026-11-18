@@ -18,6 +18,38 @@ public final class WideChunkDebugRenderer {
     private WideChunkDebugRenderer() {
     }
 
+    /**
+     * Terrain sketch: one gizmo point per exposed block column top. Opt-in with
+     * {@code -Dfarlands.testgen.wideblocks=true}.
+     */
+    public static void emitBlocks() {
+        if (!Boolean.getBoolean("farlands.testgen.wideblocks")) {
+            return;
+        }
+        for (WideClientChunks.View view : WideClientChunks.views()) {
+            double minX = WideChunkPos.x(view.key()) * 16.0;
+            double minZ = WideChunkPos.z(view.key()) * 16.0;
+            for (var entry : view.sections().entrySet()) {
+                var section = entry.getValue();
+                if (section == null || section.hasOnlyAir()) {
+                    continue;
+                }
+                int sectionY = entry.getKey();
+                for (int x = 0; x < 16; x++) {
+                    for (int z = 0; z < 16; z++) {
+                        for (int y = 15; y >= 0; y--) {
+                            if (!section.getBlockState(x, y, z).isAir()) {
+                                Gizmos.point(new net.minecraft.world.phys.Vec3(
+                                    minX + x + 0.5, sectionY * 16.0 + y + 0.5, minZ + z + 0.5),
+                                    0xFFFF6060, 1.0f);
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
     public static void emit() {
         if (!Boolean.getBoolean("farlands.testgen.widegizmo")) {
             return;

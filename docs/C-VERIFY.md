@@ -14,7 +14,7 @@
 
 1. 世界里已有 sidecar（`<world>/farlands_chunks/*.g1c`）。
 2. 启动客户端时加：`-Dfarlands.testgen.clientdemo=true`（宽 chunk 数据从世界目录自动读入，玩家会被固定在目标 chunk，gizmo 自动开启）。
-3. 进入单人世界后按 **F3**，预期看到红色线框盒。
+3. 进入单人世界后按 **F3**，预期看到红色线框盒 + 地形点云（每列地表一个点）。
 4. 客户端日志应出现：`[CLIENTDEMO] loaded=1 target=<x>,<z>`、`[WIDECLIENT] stored ...`。
 
 无头已验：`[LOADDIR] accepted=1 target=1099511630121,-1099511634565`（目录扫描+解码路径）。

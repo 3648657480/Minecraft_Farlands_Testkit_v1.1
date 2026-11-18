@@ -89,6 +89,18 @@ public final class WideClientChunks {
         System.out.flush();
         return accepted;
     }
+    /** Immutable view for renderers: wide key plus decoded sections. */
+    public record View(WideChunkPos key, Map<Integer, LevelChunkSection> sections) {
+    }
+
+    /** Snapshot of stored chunks for rendering. */
+    public static java.util.List<View> views() {
+        java.util.List<View> out = new java.util.ArrayList<>();
+        for (Map.Entry<WideChunkPos, Entry> e : CHUNKS.entrySet()) {
+            out.add(new View(e.getKey(), e.getValue().sections()));
+        }
+        return out;
+    }
     /** First stored payload (demo target helper). */
     public static WideChunkPayload firstPayload() {
         for (Entry entry : CHUNKS.values()) {

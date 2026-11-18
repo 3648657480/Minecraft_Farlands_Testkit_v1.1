@@ -16,5 +16,6 @@ public class DebugRendererWideGizmoMixin {
     private void farlands$wideGizmos(Frustum frustum, double camX, double camY, double camZ,
             float partialTick, CallbackInfo ci) {
         WideChunkDebugRenderer.emit();
+        WideChunkDebugRenderer.emitBlocks();
     }
 }
