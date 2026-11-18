@@ -338,7 +338,31 @@ public abstract class MinecraftServerTestGenMixin {
             }
             System.out.flush();
         }
-        if (System.getProperty("farlands.testgen.posmath") != null && !farlands$payloadProbeRan) {
+        if (System.getProperty("farlands.testgen.sectionpack") != null && !farlands$payloadProbeRan) {
+            farlands$payloadProbeRan = true;
+            try {
+                long[] values = {
+                    67108863L, 67108864L, 67108865L,
+                    -67108864L, -67108865L, 1073741823L
+                };
+                StringBuilder sb = new StringBuilder();
+                boolean ok = true;
+                for (long v : values) {
+                    int x = (int) v;
+                    long key = net.minecraft.core.SectionPos.asLong(x, 4, -x);
+                    int rx = net.minecraft.core.SectionPos.x(key);
+                    int rz = net.minecraft.core.SectionPos.z(key);
+                    boolean same = rx == x && rz == -x;
+                    ok &= same;
+                    sb.append('[').append(x).append("->").append(rx).append(',').append(rz)
+                      .append(" ok=").append(same).append(']');
+                }
+                System.out.println("[SECTIONPACK] all=" + ok + " " + sb);
+            } catch (Throwable t) {
+                System.out.println("[SECTIONPACK] FAILED " + t);
+            }
+            System.out.flush();
+        }        if (System.getProperty("farlands.testgen.posmath") != null && !farlands$payloadProbeRan) {
             farlands$payloadProbeRan = true;
             try {
                 long near = 12345L;
