@@ -23,7 +23,10 @@
         "OreVeinRuleRealRandomMixin",
         "FlowingFluidNativeMixin",
         "AquiferFluidNativeMixin",
-        "NoiseBasedChunkGeneratorFluidNativeMixin"
+        "NoiseBasedChunkGeneratorFluidNativeMixin",
+        "ChunkAccessWindowMixin",
+        "SerializableChunkDataFarStoreMixin",
+        "LevelChunkPostLoadFarStoreMixin"
     ],
     "injectors": { "defaultRequire": 1 }
 }

@@ -204,6 +204,37 @@ public abstract class MinecraftServerTestGenMixin {
             System.out.flush();
         }
         ServerLevel level = farlands$testLevel(self);
+        // M2 storage probe: write/read a synthetic far-Y section through the
+        // 2560-keyed container + sidecar. Needs -Dfarlands.y.window=true and the
+        // wide2560 patch set; write mode must run with a saved world.
+        String farTest = System.getProperty("farlands.testgen.farsection");
+        if (farTest != null && !farTest.isEmpty()) {
+            int farSy = Integer.getInteger("farlands.testgen.farsection.y", 1_000_000);
+            ChunkAccess probeChunk = level.getChunk(0, 0);
+            if (!(probeChunk instanceof com.farlands.g1.y.WindowedChunk windowed)) {
+                System.out.println("[FARSEC-TEST] chunk is not WindowedChunk");
+            } else if (!Boolean.getBoolean("farlands.y.window")) {
+                System.out.println("[FARSEC-TEST] farlands.y.window is off");
+            } else if (farTest.startsWith("write")) {
+                var section = windowed.farlands$sectionAt(farSy);
+                section.setBlockState(0, 0, 0,
+                    net.minecraft.world.level.block.Blocks.GOLD_BLOCK.defaultBlockState());
+                windowed.farlands$moveWindowToStart(farSy);
+                probeChunk.markUnsaved();
+                System.out.println("[FARSEC-TEST] wrote sy=" + farSy
+                    + " min=" + windowed.farlands$windowMinSectionY()
+                    + " max=" + windowed.farlands$windowMaxSectionY()
+                    + " key=" + windowed.farlands$key(farSy));
+            } else {
+                var section = windowed.farlands$sectionAt(farSy);
+                var state = section.getBlockState(0, 0, 0);
+                System.out.println("[FARSEC-TEST] read sy=" + farSy + " state=" + state
+                    + " ok=" + state.is(net.minecraft.world.level.block.Blocks.GOLD_BLOCK)
+                    + " min=" + windowed.farlands$windowMinSectionY()
+                    + " max=" + windowed.farlands$windowMaxSectionY());
+            }
+            System.out.flush();
+        }
         System.out.println("[FarLands-Test] dimension=" + level.dimension().identifier());
         System.out.flush();
         try {
