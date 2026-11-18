@@ -57,6 +57,11 @@ public final class WideClientChunks {
         return section.getBlockState(localX, y & 15, localZ);
     }
 
+    /** Wide keys currently held (debug rendering). */
+    public static java.util.Set<WideChunkPos> keys() {
+        return CHUNKS.keySet();
+    }
+
     public static int count() {
         return CHUNKS.size();
     }
