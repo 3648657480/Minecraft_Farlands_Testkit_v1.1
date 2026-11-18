@@ -171,6 +171,37 @@ public abstract class MinecraftServerTestGenMixin {
             System.out.flush();
         }
         ServerLevel level = farlands$testLevel(self);
+        // P2b-0: density-chain probe. Samples the compiled final density at one
+        // point with no origin, with a synthetic wide origin, and again with no
+        // origin; this proves the P2a origin injection without needing a chunk.
+        String densityProbe = System.getProperty("farlands.testgen.densityprobe");
+        if (densityProbe != null && !densityProbe.isEmpty()) {
+            String[] dp = densityProbe.split(",");
+            int px = Integer.parseInt(dp[0].trim());
+            int py = Integer.parseInt(dp[1].trim());
+            int pz = Integer.parseInt(dp[2].trim());
+            if (level.getChunkSource().getGenerator()
+                    instanceof net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator gen) {
+                var router = gen.generatorSettings().value().noiseRouter();
+                var sampler = level.getChunkSource().randomState().getSampler(router.finalDensity());
+                var ctx = net.minecraft.world.level.levelgen.densityfunction.SamplerContext.EMPTY_UNCACHED;
+                float base = sampler.sampleValue(ctx, px, py, pz);
+                long ox = 1L << 40;
+                com.farlands.g1.util.FarProjection.setGenerationOrigin(ox, -ox);
+                float wide = sampler.sampleValue(ctx, px, py, pz);
+                com.farlands.g1.util.FarProjection.clearGenerationOrigin();
+                float again = sampler.sampleValue(ctx, px, py, pz);
+                System.out.println("[DENSITYPROBE] at=" + px + "," + py + "," + pz
+                    + " base=" + Float.floatToRawIntBits(base)
+                    + " wide=" + Float.floatToRawIntBits(wide)
+                    + " again=" + Float.floatToRawIntBits(again)
+                    + " identityAgain=" + (Float.floatToRawIntBits(base) == Float.floatToRawIntBits(again))
+                    + " changed=" + (Float.floatToRawIntBits(base) != Float.floatToRawIntBits(wide)));
+                System.out.flush();
+            } else {
+                System.out.println("[DENSITYPROBE] generator is not NoiseBasedChunkGenerator");
+            }
+        }
         // P2 math probe: sampler helpers without/with a synthetic origin.
         if (System.getProperty("farlands.testgen.sampleprobe") != null) {
             System.out.println("[SAMPLEPROBE] identity x(123)="
