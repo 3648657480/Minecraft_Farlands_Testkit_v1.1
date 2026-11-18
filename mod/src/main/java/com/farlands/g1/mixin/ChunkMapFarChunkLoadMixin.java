@@ -53,13 +53,25 @@ public abstract class ChunkMapFarChunkLoadMixin implements com.farlands.g1.y.Wid
             return;
         }
         ChunkPos pos = holder.getPos();
-        if (!FarChunkStore.exists(this.level, pos)) {
+        if (!WideIdentity.available()) {
+            return;
+        }
+        WideChunkPos wide = WideIdentity.widePos(pos);
+        boolean widePos = WideChunkPos.x(wide) != (int) WideChunkPos.x(wide)
+            || WideChunkPos.z(wide) != (int) WideChunkPos.z(wide);
+        if (!widePos) {
             return;
         }
         CompletableFuture<ChunkAccess> original = cir.getReturnValue();
         if (original != null) {
             cir.setReturnValue(original.thenApply(chunk -> {
-                FarChunkStore.applyTo(this.level, chunk);
+                if (FarChunkStore.exists(this.level, pos)) {
+                    FarChunkStore.applyTo(this.level, chunk);
+                } else {
+                    // S-line: a freshly generated wide chunk is persisted as soon as
+                    // it reaches FULL, so /farlands wide load doubles as pregen.
+                    FarChunkStore.save(this.level, chunk);
+                }
                 return chunk;
             }));
         }
