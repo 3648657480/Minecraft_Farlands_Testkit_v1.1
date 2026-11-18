@@ -1,4 +1,4 @@
-﻿# AGENTS.md
+# AGENTS.md
 
 > Version 1.0.0 (authority: repo-root VERSION)
 
@@ -35,6 +35,25 @@ Never claim to overturn, correct or refute community or official records
 experimental conditions" and must state those conditions. No "more accurate"
 claims.
 
+## R11 — No half-finished workstreams (the G2 lesson)
+
+G2 rotted because new tracks were opened while old ones were still half-built;
+the half-built pieces stacked into a mess. This is binding:
+
+- Every workstream is in exactly one of three states: **closed** (with verified
+  acceptance evidence), **paused** (with a written boundary and a restart
+  condition), or **in progress** (actively worked this round).
+- Before starting or resuming a new workstream, the previous one must be
+  **closed** or **paused with its boundary written down**. There is no fourth
+  state; "we'll come back to it" without a boundary is a violation.
+- There is exactly one status ledger, `docs/STATUS.md`. Any state change is
+  committed together with the code change, not in a separate later doc.
+- A debug renderer, probe, or one-off harness is **not** a deliverable. It must
+  be labeled as a probe in the ledger and either removed or promoted to a real
+  path; leaving it as an implied feature is a violation.
+- Write the definition of done and the acceptance evidence before starting.
+  "Mostly works", "looks plausible", or "code exists" do not close a stream.
+
 ## The five iron rules (project history)
 
 1. Establish the domain ledger before touching anything.
@@ -66,7 +85,8 @@ claims.
 ## References
 
 - Player safety red lines R1-R6: `docs/USAGE.md` (zh) / `docs/USAGE.en.md` (en)
-- Canonical home of R7-R10 and the five iron rules: this file
+- Canonical home of R7-R11 and the five iron rules: this file
+- Workstream ledger (single source of status): `docs/STATUS.md`
 - Config reference + presets: `docs/CONFIG.md` / `docs/CONFIG.en.md`
 - Roadmap and lessons: `docs/ROADMAP.md`
 - Review: `docs/REVIEW.md`
