@@ -18,24 +18,56 @@ public final class FarProjection {
     private FarProjection() {
     }
 
-    /** Real block X of a local value: identity after epoch retirement. */
+    /** Real block X of a local value: identity (no epoch). */
     public static double unwrapX(int v) {
         return (double) v;
     }
 
-    /** Real block Z of a local value: identity after epoch retirement. */
+    /** Real block Z of a local value: identity (no epoch). */
     public static double unwrapZ(int v) {
         return (double) v;
     }
 
-    /** Noise sampler X: identity. */
-    public static double samplerX(int v) {
-        return (double) v;
+    /**
+     * Per-generation-chunk real origin, published by the generator mixin for the
+     * duration of {@code buildTerrain}. {@code [0]} = real block X, {@code [1]} =
+     * real block Z of the chunk's minimum corner. Thread-local because chunk
+     * generation is one task per thread.
+     */
+    private static final ThreadLocal<long[]> GENERATION_ORIGIN = new ThreadLocal<>();
+
+    /** Publishes the real block origin of the chunk being generated. */
+    public static void setGenerationOrigin(long blockX, long blockZ) {
+        GENERATION_ORIGIN.set(new long[]{blockX, blockZ});
     }
 
-    /** Noise sampler Z: identity. */
+    /** Clears the generation origin (end of {@code buildTerrain}). */
+    public static void clearGenerationOrigin() {
+        GENERATION_ORIGIN.remove();
+    }
+
+    /**
+     * Noise sampler X: adds the current chunk's real origin to the wrapped int
+     * coordinate. Identity when no origin is published (normal worlds, or the
+     * P2 patch not active), so default generation stays bit-identical.
+     */
+    public static double samplerX(int v) {
+        long[] origin = GENERATION_ORIGIN.get();
+        if (origin == null) {
+            return (double) v;
+        }
+        // v and (int) origin are congruent modulo 2^32 (the int domain wrapped);
+        // the difference is the small in-chunk offset, added to the real origin.
+        return (double) (origin[0] + (v - (int) origin[0]));
+    }
+
+    /** Noise sampler Z; see {@link #samplerX(int)}. */
     public static double samplerZ(int v) {
-        return (double) v;
+        long[] origin = GENERATION_ORIGIN.get();
+        if (origin == null) {
+            return (double) v;
+        }
+        return (double) (origin[1] + (v - (int) origin[1]));
     }
 
     /** Collision-domain X: identity. */

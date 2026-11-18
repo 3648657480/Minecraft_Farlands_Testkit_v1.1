@@ -59,7 +59,8 @@ public final class FarLandsPatcher {
             Boolean.getBoolean("farlands.wide"),
             Boolean.getBoolean("farlands.continuity"),
             unlockEnabled(),
-            flag("farlands.wide2560", false));
+            flag("farlands.wide2560", false),
+            flag("farlands.sample_wide", false));
     }
 
     /**
@@ -83,12 +84,20 @@ public final class FarLandsPatcher {
 
     /** Explicit-flag variant: lets build tooling key its cache on the flags. */
     public static FarLandsPatcher createDefault(boolean wide, boolean continuity, boolean unlock) {
-        return createDefault(wide, continuity, unlock, flag("farlands.wide2560", false));
+        return createDefault(wide, continuity, unlock, flag("farlands.wide2560", false),
+            flag("farlands.sample_wide", false));
     }
 
     /** Explicit variant that includes the 2560-bit identity gate (P3). */
     public static FarLandsPatcher createDefault(boolean wide, boolean continuity, boolean unlock,
             boolean wide2560) {
+        return createDefault(wide, continuity, unlock, wide2560,
+            flag("farlands.sample_wide", false));
+    }
+
+    /** Explicit variant including the P2 per-chunk-origin sampler gate. */
+    public static FarLandsPatcher createDefault(boolean wide, boolean continuity, boolean unlock,
+            boolean wide2560, boolean sampleWide) {
         FarLandsPatcher p = new FarLandsPatcher();
         // 路线图隔离：每条线一个开关，只有通过交界点验收才并入默认构建。
         //   A 稳定线（默认）: 仅稳定性修复 + 访问器
@@ -103,6 +112,12 @@ public final class FarLandsPatcher {
         // feature order), so it needs its own gate and its own oracle baseline.
         if (wide2560 && !wide) {
             throw new IllegalArgumentException("farlands.wide2560 依赖 farlands.wide（B 线容器宽化）");
+        }
+        // P2: per-chunk-origin real coordinates in the compiled samplers. Opt-in
+        // (default off); identity when no origin is published, so normal worlds
+        // stay bit-identical.
+        if (sampleWide && !wide) {
+            throw new IllegalArgumentException("farlands.sample_wide 依赖 farlands.wide（B 线容器宽化）");
         }
         p.register(new Vec3iPatch());
         if (wide) {
@@ -120,6 +135,9 @@ public final class FarLandsPatcher {
         if (continuity) {
             p.register(new AquiferContextPatch());
             p.register(new AquiferLatticePatch());
+        }
+        if (sampleWide) {
+            p.register(new WideSamplerPatch());
         }
         p.register(new GsuPatch());
         p.register(new AabbClipPatch());

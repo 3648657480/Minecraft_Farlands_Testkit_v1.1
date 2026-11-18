@@ -171,6 +171,19 @@ public abstract class MinecraftServerTestGenMixin {
             System.out.flush();
         }
         ServerLevel level = farlands$testLevel(self);
+        // P2 math probe: sampler helpers without/with a synthetic origin.
+        if (System.getProperty("farlands.testgen.sampleprobe") != null) {
+            System.out.println("[SAMPLEPROBE] identity x(123)="
+                + com.farlands.g1.util.FarProjection.samplerX(123)
+                + " z(-7)=" + com.farlands.g1.util.FarProjection.samplerZ(-7));
+            long ox = 1L << 40;
+            com.farlands.g1.util.FarProjection.setGenerationOrigin(ox, -ox);
+            System.out.println("[SAMPLEPROBE] origin=(2^40,-2^40) x(123)="
+                + com.farlands.g1.util.FarProjection.samplerX(123)
+                + " z(-7)=" + com.farlands.g1.util.FarProjection.samplerZ(-7));
+            com.farlands.g1.util.FarProjection.clearGenerationOrigin();
+            System.out.flush();
+        }
         // M2 storage probe: write/read a synthetic far-Y section through the
         // 2560-keyed container + sidecar. Needs -Dfarlands.y.window=true and the
         // wide2560 patch set; write mode must run with a saved world.
