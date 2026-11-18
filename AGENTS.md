@@ -46,9 +46,10 @@ claims.
 
 ## Key facts
 
-- Engine is fully local-domain; real domain = BigInteger (exact) + double
-  (sampling).
-- Fork jar must be identity-patched (wide + continuity + epoch flags) and
+- The epoch / local-domain architecture is retired: no real origin, no archive
+  relocation. Terrain sampling is double-domain; wide identity is opt-in
+  (`-Dfarlands.wide2560` / `-Dfarlands.y.window`, default off).
+- Fork jar must be identity-patched (wide + continuity) and
   kept in sync with the mod's patch set. Mismatch = double conversion.
 - Config sources: the global template `config/farlands-g1.properties`
   (auto-created at init) and the per-world `farlands.properties` (set on the
@@ -56,6 +57,8 @@ claims.
   `-Dfarlands.<key>=<value>` JVM overrides on top. Invalid or unreadable
   values abort the world load by design (`POLICY VIOLATION` ->
   `FarConfig.ConfigException`, normal crash report + shutdown sequence).
+  A world config that still carries a retired epoch key is rejected the same
+  way; old worlds are not migrated.
 - Push only when the user's proxy is on; the user controls it.
 - Chinese files: use read/write/edit tools, never PowerShell
   Get-Content/Set-Content. Fork copies need UTF-8 BOM.

@@ -1,12 +1,17 @@
 ﻿# FarLands G1 Manual
 
 > Version: see repo-root `VERSION` (the single authority)
-> **1.0.0 has a fatal far-domain crash - upgrade to 1.0.1** (see CHANGELOG.md).
+> **1.0.0 has a fatal far-domain crash - upgrade to the latest version** (see CHANGELOG.md).
 > Style: Strict Respect Style.
 > Directive, but explains why; zero-tolerance, but consequences are verified;
 > gives freedom, but does not indulge ignorance.
 > Every consequence below carries a verification status. Unverified items are
 > treated as red lines by default.
+>
+> **Current stage**: the epoch architecture (local domain / real origin /
+> archive relocation) is fully retired. Configuration has only `mode`,
+> `fluid_tick_limit`, `debug` and the test-harness keys; a retired epoch key
+> aborts the world load.
 
 ---
 
@@ -32,57 +37,36 @@ Execute:
    **Option B (manual)**: `cd` into the bundle folder and use full paths:
 
 ```powershell
-java "-Dfarlands.wide=true" "-Dfarlands.continuity=true" "-Dfarlands.epoch=true" `
+java "-Dfarlands.wide=true" "-Dfarlands.continuity=true" `
   -jar patcher-cli-<version>.jar `
   --in  "<full path to your 26.2 client jar>" `
   --out "<full path to the fork jar>"
 ```
 
    (If your default `java` is 1.8, replace `java` with a Java 21+ path such as
-   `C:\Program Files\Java\jdk-21\bin\java.exe`. The `--out` file must not already exist.)
+   `C:\Program Files\Java\jdk-21\bin\java.exe`. The `--out` file must not already exist. The epoch-marker
+   patch was retired with the architecture - **do not pass `-Dfarlands.epoch=true` any more**.)
 
 3. Replace the same-named jar in the versions folder with the fork jar
 4. Put `farlands-g1-mod-<version>.jar` into `mods\`
-5. Launch (the banner `[FarLands-G1] <version> epoch build` means success)
+5. Launch (the banner `[FarLands-G1] <version> no-epoch build (wide identity)` means success)
 
-### 1.2 Teleport
-
-Execute:
-
-```
-/realtp <x> <y> <z>
-/realtp <targets> <x> <y> <z>
-```
-
-`<targets>` is an entity selector (`@p`, `@e`, player name). Command blocks work.
-Coordinates are always real coordinates. Arbitrary precision (`1e1000` is valid).
-
-### 1.2b Configuration entry points
+### 1.2 Configuration entry points
 
 Configuration is set **before world creation**, or edited in a file **after
 leaving the world** - **never from inside a running world**:
 
-1. **Create-world screen**: three tabs (**FarLands** for epoch/relocation,
-   **Terrain** for terrain policy, **Test** for test-harness keys) are written
+1. **Create-world screen**: three tabs (**FarLands** for `debug` / `fluid_tick_limit`,
+   **Terrain** for `mode`, **Test** for the test-harness keys) are written
    to `farlands.properties` before generation.
 2. **Global template**: `config\farlands-g1.properties` (auto-created at mod
    init) - the defaults for new worlds.
 3. **World file**: `<world folder>\farlands.properties` - edit it **outside**
    the world; it applies when you re-enter.
 
-Per-key details: [configuration guide](CONFIG.en.md) section 0.
-
-### 1.3 Crossing the window
-
-Execute `/realtp` with an out-of-window target. The system will:
-
-1. Archive the current epoch's chunks to `world\<archive_dir>\`
-2. Restore the target epoch's archive if present
-3. Reload and land at the target
-
-### 1.4 Returning
-
-Execute `/realtp <old origin>`. The archive restores automatically.
+Per-key details: [configuration guide](CONFIG.en.md) section 0. A retired epoch key
+(`epoch_x` etc.) triggers `POLICY VIOLATION` and aborts the world load; old worlds
+are not migrated.
 
 ---
 
@@ -93,44 +77,43 @@ after editing.
 
 | Parameter | Meaning | Range | Wrong-value consequence | Why this limit |
 |---|---|---|---|---|
-| `epoch_x` / `epoch_z` | World origin (real coordinate) | any integer | **All generated chunks desync** (see red line R1) | Unrestricted - but the consequence is irreversible and undetectable by the system |
-| `auto_relocate` | Auto re-center near the window edge | `true` / `false` | Non-boolean -> **world-load aborted** | Semantics must be explicit; silent fallback hides intent |
-| `relocate_margin` | Trigger distance (blocks) | >= 0 | Negative -> **world-load aborted**; too large -> late relocation (still usable) | Negative is meaningless; too small relocates constantly |
+| `mode` | Terrain-generator state | `vanilla` / `native` / `aligned` | Invalid -> **world-load aborted** | Three fixed semantics; a typo must not silently fall back |
 | `fluid_tick_limit` | Fluid ticks per game tick | >= 0 (0 = unlimited) | Negative -> **world-load aborted**; too large -> CPU saturation in anomalous terrain (see R4) | 0 is valid semantics (off); negative is an error |
-| `archive_dir` | Epoch archive directory name | plain directory name | Empty / contains `/`, `\`, `..` -> **world-load aborted** | Path traversal writes outside the world |
-| `worldgen_sample_mode` | Far sampling policy | `raw` / `clamp` / `quantize` | Invalid -> **world-load aborted**; `clamp`/`quantize` change terrain (see R5) | The mode must be explicit; a typo must not silently mean raw |
-| `worldgen_sample_clamp` | Clamp bound | positive finite | Non-positive/NaN -> **world-load aborted**; too small -> heavy terrain repetition | 0 or NaN makes sampling meaningless |
-| `worldgen_far_threshold` | Policy applies beyond this (blocks) | >= 0 (0 = everywhere) | Negative -> **world-load aborted**; 0 -> terrain rewritten everywhere (see R5) | Negative is meaningless |
-| `debug` | Log level | `0`-`3` | Out of range -> **world-load aborted**; `3` -> enormous output (see R3) | Four fixed levels; out-of-range is an error |
+| `debug` | Log level | `0`-`3` | Out of range -> **world-load aborted**; `3` -> large output (see R3) | Four fixed levels; out-of-range is an error |
+
+Test-harness keys (`testgen` / `testgen_stop` / `testgen_settle` / `testspawn`) are for headless test
+worlds only - see [configuration guide](CONFIG.en.md) section 1.4.
 
 JVM flags override: `-Dfarlands.<key>=<value>`. Priority JVM > world file >
 global template; JVM flags are not persisted. See [configuration
-guide](CONFIG.en.md) sections 0/3.
+guide](CONFIG.en.md) section 3. Retired epoch JVM keys are no longer read.
 
 ---
 
 ## 3. Red lines
 
-### R1: Editing `epoch_x` / `epoch_z`
+### R1: Keeping epoch semantics on an old world / old config
 
-Prohibited: manually editing the epoch of an existing world.
+Prohibited: loading an old world or old config that still carries epoch keys,
+or writing the old keys back into `farlands.properties` by hand.
 
-Reason: all generated chunks are stored against the old origin. After the
-edit the engine interprets them against the new origin - **every chunk
-desyncs**.
+Reason: epoch-era worlds were stored against a local domain + real origin. The
+current engine no longer has that architecture, and old worlds are **not
+migrated**; running with the old values would make the engine interpret old
+saves against wrong assumptions.
 
-Verification: tested (the 2026-09 cross-world leak reproduced the same class
-of desync).
+Verification: implemented (code path) - any retired key -> `POLICY VIOLATION` ->
+`FarConfig.ConfigException` -> world load aborted.
 
-Disposition: the system does not block it (it cannot tell a correct migration
-from a wrong edit). Prefer `/realtp` or a fresh world.
+Disposition: create a fresh world. Deleting the old keys cannot restore epoch
+semantics; a correct interpretation path for old saves does not exist.
 
 ### R2: Malformed configuration
 
 Prohibited: launching with invalid values.
 
-Reason: a wrong epoch or margin destroys worlds; a silent fallback hides the
-mistake.
+Reason: an old key or an out-of-range value aborts the world load; a silent
+fallback hides the mistake.
 
 Verification: tested (`debug=5` -> `POLICY VIOLATION` + world load aborted).
 
@@ -142,7 +125,7 @@ included) runs. **The system will not let you run with a broken config.**
 
 Prohibited: `debug=3` outside short diagnostic sessions.
 
-Reason: per-chunk / per-tick trace output; disk and performance pressure.
+Reason: large trace output; disk and performance pressure.
 
 Verification: simulated (log-volume reasoning). **Not measured - treated as a
 red line.**
@@ -162,16 +145,17 @@ ending in AppHang).
 
 Disposition: none (user responsibility). Keep the default 2000.
 
-### R5: `worldgen` experiments
+### R5: Switching `mode` in an irreplaceable world
 
-Prohibited: experimenting with `worldgen_*` in a world you cannot replace.
+Prohibited: experimenting with the three `mode` generators in a world you
+cannot replace.
 
-Reason: changing the sampling policy makes newly generated terrain
-discontinuous with existing terrain; `clamp`/`quantize` produce repeated/flat
-terrain; `worldgen_far_threshold=0` rewrites terrain everywhere.
+Reason: the three modes use different terrain generators; switching affects
+**newly generated** chunks only and makes new terrain discontinuous with the
+old terrain.
 
-Verification: tested (1e306: all three modes generate without crashing);
-**terrain discontinuity is unverified - treated as a red line.**
+Verification: three modes generate without crashing: **tested** (epoch-era
+headless rig); terrain discontinuity: **unverified - treated as a red line.**
 
 Disposition: none (user responsibility). Experiment in a fresh world.
 
@@ -187,7 +171,10 @@ the render thread keeps drawing).
 Verification: tested (2026-09 stress test: AppHangB1, killed via Task Manager).
 
 Disposition: none (user responsibility). Short visits/screenshots are fine;
-`/realtp` back for playing.
+leave the area for long play.
+Note: this build has no teleport command (`/realtp` was removed with archive
+relocation), so players cannot reach beyond the int range; this red line takes
+effect again once wide-coordinate teleport (P2 / wide identity) lands.
 
 ### R7-R10: project working rules
 
@@ -200,15 +187,22 @@ project working rules. Their single authoritative text is
 
 ## 4. Rationale
 
-**Why is the epoch persisted instead of reset on every join?**
-Because the world is stored against the epoch. Resetting would desync all
-far-side saves. Persistence is protection, not restriction.
+**Why abort on retired epoch keys instead of silently ignoring them?**
+Because those keys describe a local-domain / origin / archive model that no
+longer exists. Ignoring them would let the engine run with wrong assumptions
+while you believe your config is still active. Aborting is protection.
 
 **Why does a bad config abort the JVM instead of falling back to defaults?**
-Because a wrong `epoch_x` or `relocate_margin` destroys worlds. Defaults hide
-the mistake until you discover the damage hours later. Aborting is protection.
+Because an old key or an out-of-range value would hide the real state. Defaults
+hide the mistake until you discover the damage hours later. Aborting is protection.
 
-**Why keep so many parameters open at all?**
+**Why is there no teleport now?**
+Because `/realtp` and archive relocation are one mechanism: without an epoch
+there is no "archive the current epoch, restore the target epoch" machinery.
+Wide-coordinate teleport is left to the later P2 / wide identity rather than
+propped up by half a mechanism.
+
+**Why keep these parameters open at all?**
 Because you are a hardcore user. Open parameters + documented consequences +
 verified red lines = informed freedom. The system does not decide for you, and
 does not indulge ignorance.
@@ -223,15 +217,13 @@ guards (fluid limit), not prohibitions.
 
 | Consequence | Status | Test conditions |
 |---|---|---|
-| Terrain continuous across 2^31, AABB works | tested | 2026-09, client at 2147481648 |
-| Cross-world epoch leak (new world inherits old epoch) | tested | 2026-09, reproduced on world creation + verified after fix |
+| Retired epoch key -> world-load abort | implemented (code path) | `FarConfig` retired-key check, throws `ConfigException` |
 | `debug=5` -> world-load abort | tested | rig, `POLICY VIOLATION` + ConfigException confirmed |
-| `worldgen` three modes at 1e306 | tested | rig, seed 12345, raw/clamp/quantize all gen OK |
 | 32 render distance in a phenomenon zone -> 3fps + paging | tested | 2026-09 stress test (AppHangB1) |
 | Unlimited fluid ticks -> CPU saturation | tested | watchdog stack (`getSlopeDistance` recursion chain) |
+| Three `mode` generators generate without crashing | tested (historical) | rig, seed 12345, all gen OK |
 | `debug=3` log volume | simulated | log-volume reasoning (not measured) |
-| `worldgen` terrain discontinuity | unverified | no test conditions - treated as a red line |
-| Manual `epoch_x` edit -> chunk desync | simulated | derived from the cross-world leak incident (same mechanism) |
+| `mode` switching -> terrain discontinuity | unverified | no test conditions - treated as a red line |
 
 ---
 
@@ -239,10 +231,10 @@ guards (fluid limit), not prohibitions.
 
 You may adjust:
 
-- `auto_relocate`, `relocate_margin` (relocation behavior)
+- `mode` (three-state generator; newly generated chunks only)
 - `fluid_tick_limit` (performance trade-off)
-- `worldgen_*` (terrain experiments - in a fresh world)
 - `debug` (0-2 safe; 3 see R3)
+- test-harness keys (test worlds only)
 
 Before adjusting you need to know:
 
@@ -257,24 +249,25 @@ The system will not let you run with a broken config.
 
 ## 7. Known limitations
 
-- `> 1.8e308`: double overflow -> sampling returns a fixed value (phenomenon,
-  not real terrain)
-- Entity positions/rendering stay in the local domain (precision phenomena
-  appear in terrain sampling only)
-- Singleplayer only (multiplayer needs protocol-level epoch sync, not implemented)
+- **No teleport command**: `/realtp` was removed with archive relocation, so players cannot go beyond
+  the int range; wide-coordinate teleport belongs to the later P2 / wide identity.
+- **Real-coordinate injection channel pending P2**: `aligned` follows the wide-identity direction, not
+  the old local-domain + origin path.
+- Entity positions/rendering stay in the double domain; precision phenomena appear in terrain sampling only.
+- Singleplayer only (multiplayer needs protocol-level wide-identity sync, not implemented).
+- `> 1.8e308`: double overflow -> sampling returns a fixed value (a sampling phenomenon when a wide
+  identity build reaches the far domain, not real terrain).
 
 ---
 
-## Appendix: phenomenon coordinates
+## Appendix: phenomenon-coordinate records
 
-Far-domain phenomena (coordinates, mechanisms, verification status) are in
-[EXPERIMENTS.md](EXPERIMENTS.md) section 8 (specific results under specific
-experimental conditions; red line R10).
+The 2^53 / 2^55 / 2^56 / 2^63 coordinates, k0 and the "cheese wall", 1e306 and
+the measurement records live in [EXPERIMENTS.md](EXPERIMENTS.md) and
+[PORT-26.3.md](PORT-26.3.md).
 
-**Important: the phenomenon "onset coordinate" floats with the seed.**
-
-- The magnitude thresholds (2^53 / 2^55 / 2^56 / 2^63) are seed-independent; but *where* the
-  strip/wall structures begin to appear is decided by the **seed** (and the exact epoch value).
-- So a recorded coordinate is a **result for a specific seed**, not a universal coordinate; for a
-  new seed re-run the bisection ([EXPERIMENTS.md](EXPERIMENTS.md) sections 8.1/8.2) and record the
-  seed with it.
+> **This page contains epoch-era records**: those coordinates are specific
+> results obtained under the old architecture (local domain + `/realtp`). This
+> build has no teleport command and cannot reach them directly; do not treat
+> historical coordinates as current executable steps. R10: every value is a
+> specific result under this project's specific experimental conditions.

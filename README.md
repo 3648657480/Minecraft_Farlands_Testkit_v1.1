@@ -6,11 +6,15 @@
 > **1.0.0 has a fatal far-domain crash - upgrade to the latest version** (see
 > [CHANGELOG.md](CHANGELOG.md)). If your startup banner shows `1.0.0`, update.
 
-> **Status**: G1 is **paused as a "playable / studyable" release** - the
-> epoch / local-domain route has reached its design boundary.
+> **Status**: the **epoch architecture is retired** (local domain / real origin /
+> archive relocation removed). The current stage is **wide identity, opt-in**:
+> the engine follows the wide-coordinate direction, and real-coordinate
+> teleport/injection is deferred to P2.
 
-Minecraft 26.2 Far Lands toolset: real-coordinate exploration up to 2^63
-(eventually 1e306) - no scaling, no fake coordinates, real terrain.
+A **26.3 port** of the Far Lands toolset, aimed at wide coordinates (wide
+identity): no scaling, no fake coordinates, real terrain. The mod exists to
+make the 26.3 pipeline behave like the 26.2 G1 line at normal coordinates, then
+extend coordinate identity and storage toward the far domain.
 
 **Player guides**: [English](docs/USAGE.en.md) | [中文](docs/USAGE.md)
 
@@ -26,23 +30,23 @@ rewrites them in place on your machine.
 
 ## Features
 
-- **Playable past the 2^31 boundary**: continuous terrain, working AABB,
-  selection, breaking and placing (E4)
-- **Arbitrary-distance travel**: `/realtp` with real coordinates (works in
-  command blocks), archive-style relocation - the current epoch is archived,
-  the target epoch restored, the middle is never generated (E5)
-- **BigInteger exact coordinates**: the epoch is stored exactly and parsed from
-  arbitrary-precision strings (`/realtp @p 1e1000 100 0` works)
-- **F3 real-coordinate display**: XYZ / Block / Chunk show real coordinates and
-  switch to exact BigInteger values beyond double precision; extra lines show
-  `Local (in-epoch)`, `Epoch ... Laps (2^31)` and the current `Real double ULP`
-  (quantization step); the noise readouts sample at the real coordinates
-- **Configuration at world creation**: three FarLands tabs on the create-world
-  screen (FarLands / Terrain / Test) set the epoch, terrain policy and
-  headless test-harness keys before any terrain is generated; new worlds
-  inherit a global template (see [CONFIG](docs/CONFIG.en.md))
+- **26.3 port toolchain**: an ASM patcher library, a standalone CLI and a
+  Fabric mod (mixins + helpers). The fork jar is identity-patched (wide +
+  continuity); the epoch marker patch was retired.
+- **Three-state switch** (`mode=vanilla|native|aligned`): plain 26.3
+  generator, the official debug "far-lands-like" reference (coordinate fold
+  skipped + fluids off), or our engine (wide-identity direction). An invalid
+  value aborts the world load.
+- **Configuration with fail-fast policy**: seven keys (`mode`,
+  `fluid_tick_limit`, `debug`, `testgen`, `testgen_stop`, `testgen_settle`,
+  `testspawn`). A world config that still carries a retired epoch key is
+  rejected (`POLICY VIOLATION` -> `FarConfig.ConfigException`); old worlds are
+  not migrated.
 - **Fluid tick rate limit**: guards against the recursive fluid-tick explosion
-  found by stress testing
+  found by stress testing.
+- **Opt-in wide identity (experimental, default off)**: 2560-bit identity
+  (`-Dfarlands.wide2560`) and far-segment sidecar storage
+  (`-Dfarlands.y.window`). These are experimental switches, not a user manual.
 
 ## Requirements
 
@@ -85,8 +89,8 @@ Unzip and follow `INSTALL.md`. **You do not need to build this project.**
    [docs/USAGE.en.md](docs/USAGE.en.md) §1.1 for the command and path notes.
 3. **Replace**: use the fork jar as that version's jar.
 4. **Mod**: put `farlands-g1-mod-<version>.jar` into `mods/`.
-5. **Launch**: the banner `[FarLands-G1] <version> epoch build` means success.
-6. **Create world**: set epoch/terrain on the FarLands tabs.
+5. **Launch**: the banner `[FarLands-G1] <version> no-epoch build (wide identity)` means success.
+6. **Create world**: choose `mode` / debug / fluid / test options on the FarLands tabs.
 
 Full walkthrough: [docs/USAGE.en.md](docs/USAGE.en.md).
 
@@ -101,43 +105,26 @@ want to change the code or compile it yourself.
 
 ## In-game
 
-```
-/realtp <x> <y> <z>                teleport yourself using real coordinates
-/realtp <targets> <x> <y> <z>      teleport entities (@p/@e/...; command blocks OK)
-```
+This build has **no teleport command**: `/realtp` was removed together with
+archive relocation, so players cannot travel beyond the int range.
+Wide-coordinate teleport belongs to the later P2 / wide-identity work.
 
-Out-of-window targets trigger an archive relocation: the current epoch's chunks
-move to `world/farlands_epochs/`, the target epoch's archive is restored if it
-exists, and the middle is simply never generated. The player lands at local
-origin of the new epoch - same real coordinates, seamless terrain.
+## Distance phenomena (historical records)
 
-## Distance phenomena (just teleport there - no bisecting)
-
-In-game `/realtp <x> 100 0` (lower render distance to 4-6 first). Seed-independent, reproducible:
-
-| To see | `/realtp <x> 100 0` |
-|---|---|
-| Quantization onset 2^53 | `9007199254740992` |
-| 2^55 regular bands | `36028797018963968` |
-| 2^56 slabs + tiles | `72057594037927936` |
-| 2^63 uniform puzzle | `9223372036854775808` |
-| **Far Lands "cheese wall" (the visible one)** | **`1808764368955220359643137`** |
-| 1e306 / double limit | `1e306` |
-
-(Do NOT go to k0 `1808764368955220493860864` for the wall - it is a flat 256 plateau; the visible
-cheese wall is at `1808764368955220359643137` = k0 - (2^27-1). See `docs/EXPERIMENTS.md` §8.4.)
-
-(Only the earlier weak-layer banding ~2^60-2^75 floats with the seed - research use.)
-
-Measurements, method and conditions live in
-[docs/EXPERIMENTS.md](docs/EXPERIMENTS.md). They are specific results under
-specific experimental conditions and do not correct any external record - see
-the red lines in [AGENTS.md](AGENTS.md) (R10).
+The far-domain thresholds (2^53 onward), k0 / "cheese wall" and the
+double-precision limit live in [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md) and
+[docs/PORT-26.3.md](docs/PORT-26.3.md). They were measured under the retired
+epoch architecture; they are specific results under specific experimental
+conditions and do not correct any external record - see the red lines in
+[AGENTS.md](AGENTS.md) (R10). This build cannot teleport there, so do not treat
+the historical coordinates as current executable steps.
 
 ## Documentation
 
-- [docs/USAGE.en.md](docs/USAGE.en.md) / [docs/USAGE.md](docs/USAGE.md) - player guides (install, `/realtp`, configuration entry point, safety)
+- [docs/USAGE.en.md](docs/USAGE.en.md) / [docs/USAGE.md](docs/USAGE.md) - player guides (install, configuration entry point, safety)
 - [docs/CONFIG.en.md](docs/CONFIG.en.md) / [docs/CONFIG.md](docs/CONFIG.md) - configuration reference + presets
+- [docs/THREE-STATES.md](docs/THREE-STATES.md) - the three states (vanilla / native / aligned)
+- [docs/MIGRATION.md](docs/MIGRATION.md) - migration / new-machine / deployment guide
 - [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md) - experiment protocol, F0 results, far-domain phenomenon table
 - [docs/REVIEW.md](docs/REVIEW.md) - architecture review (coordinate domains, mechanisms)
 - [docs/ROADMAP.md](docs/ROADMAP.md) - milestones and lessons

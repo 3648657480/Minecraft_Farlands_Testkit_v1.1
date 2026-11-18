@@ -1,6 +1,34 @@
-﻿# FarLands G1 — Changelog
+# FarLands G1 — Changelog
 
 > Current version: see repo-root `VERSION` (the single authority).
+
+## Unreleased
+
+### Changed (breaking) — epoch retired
+
+- **The epoch / local-domain architecture is removed.** Deleted: the
+  `epoch_x` / `epoch_z` / `auto_relocate` / `relocate_margin` /
+  `archive_dir` / `worldgen_sample_*` / `pro_sample_*` / `spawnset` config
+  keys; the `/realtp` command and archive relocation; `ChunkPosEpochPatch`,
+  `NoiseChunkPatch`, `NoiseSamplerRealPatch`, `FunctionContextRealPatch`;
+  the epoch / spawn / relocation mixins; `FarLandsEpoch`, `FarRelocate`,
+  `FarBlendedSampler`. `FarProjection` remains as a stateless identity seam
+  for patched call sites.
+- **Old world configs are rejected, not migrated.** A world carrying any
+  retired key aborts the load with `POLICY VIOLATION` ->
+  `FarConfig.ConfigException` (normal crash report, orderly shutdown).
+- **`mode` is kept**: `vanilla` / `native` / `aligned`. `aligned` now means
+  "this engine (wide-identity direction)"; there is no epoch behind it yet.
+- **Banner**: `<version> no-epoch build (wide identity)`.
+- **Patch set**: `PATCH_REVISION 12`; the Loom spec no longer keys on the
+  epoch / noise-double flags.
+- **Opt-in experiments** (default off): 2560-bit identity
+  (`-Dfarlands.wide2560`) and the far-section sidecar
+  (`-Dfarlands.y.window`).
+- Docs rewritten for the new state: `USAGE`, `CONFIG`, `THREE-STATES`,
+  `MIGRATION`, `WORKFLOW`, `README`, `AGENTS`. Epoch-era records
+  (`PORT-26.3`, `EXPERIMENTS`, `REVIEW`, `ROADMAP`, `archive/`) are marked
+  historical, not rewritten.
 
 ## 1.0.3
 

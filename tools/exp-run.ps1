@@ -1,11 +1,10 @@
-﻿param(
+param(
     [Parameter(Mandatory = $true)][string]$Tag,
     [Parameter(Mandatory = $true)][string]$OutDir,
     [Parameter(Mandatory = $true)][string]$TestGen,
     [ValidateSet("mod", "vanilla")][string]$Rig = "mod",
     [string]$Wide = "true",
     [string]$Continuity = "true",
-    [string]$Epoch = "true",
     [int]$Settle = 400,
     [int]$Delay = 300,
     [int]$BgThreads = 1,
@@ -35,7 +34,7 @@ $bgArg = ""
 if ($BgThreads -gt 0) { $bgArg = " -Dmax.bg.threads=$BgThreads" }
 $dimArg = ""
 if ($Dim -ne "") { $dimArg = " -Dfarlands.testgen.dim=$Dim" }
-$cmd = "cd /d $root && .\gradlew.bat -Dfarlands.wide=$Wide -Dfarlands.continuity=$Continuity -Dfarlands.epoch=$Epoch -Dfarlands.testgen=$TestGen -Dfarlands.testgen.stop=true -Dfarlands.testgen.settle=$Settle -Dfarlands.testgen.delay=$Delay$bgArg$dimArg $Extra $task --no-daemon -q > `"$log`" 2>&1"
+$cmd = "cd /d $root && .\gradlew.bat -Dfarlands.wide=$Wide -Dfarlands.continuity=$Continuity -Dfarlands.testgen=$TestGen -Dfarlands.testgen.stop=true -Dfarlands.testgen.settle=$Settle -Dfarlands.testgen.delay=$Delay$bgArg$dimArg $Extra $task --no-daemon -q > `"$log`" 2>&1"
 $proc = Start-Process -FilePath "cmd.exe" -ArgumentList "/c $cmd" -WindowStyle Hidden -PassThru
 
 $deadline = (Get-Date).AddMinutes($TimeoutMin)
@@ -57,7 +56,7 @@ if ($done) {
 if (-not $proc.HasExited) { taskkill /PID $proc.Id /T /F 2>$null | Out-Null }
 Get-Process -Name java -ErrorAction SilentlyContinue | Where-Object { $_.StartTime -gt (Get-Date).AddMinutes(-$TimeoutMin) } | Stop-Process -Force -ErrorAction SilentlyContinue
 
-"FLAGS($Tag): rig=$Rig wide=$Wide continuity=$Continuity epoch=$Epoch"
+"FLAGS($Tag): rig=$Rig wide=$Wide continuity=$Continuity"
 "DONE: $done"
 if ($crash) { "CRASH: $crash" }
 if (Test-Path "$runDir\world") {

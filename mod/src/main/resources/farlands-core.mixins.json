@@ -6,7 +6,6 @@
     "mixins": [
         "BlockPosMixin",
         "MthFloorMixin",
-        "SectionPosMixin",
         "ChunkPosMixin",
         "Vec3RealCoordsMixin",
         "DimensionTypeMixin",

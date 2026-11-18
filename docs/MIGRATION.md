@@ -2,6 +2,9 @@
 
 > 目的：换电脑后能继续开发（含三状态部署、测试台、26.2-G1 参照对照）。
 > 把整个 `C:\Project-G1.1` 文件夹带走即可（`G1-26.3-port\` 是备用便携payload）。
+>
+> **架构现状**：epoch（本地域 / 真实原点 / 归档重定位）已整体退役。配置只剩 7 个键；
+> **世界文件里出现任何旧 epoch 键 → `POLICY VIOLATION` → 世界加载中止**；旧世界不迁移。
 
 ## 一、目录里有什么
 
@@ -13,6 +16,7 @@
   - `refs\g1-26.2-src\` = **26.2-G1 参照源码**（对照实验用；已排除 .git/.gradle/build/run）
   - `rigs\mod-run\`、`rigs\vanilla-run\` = 测试台运行目录所需的 `server.properties`/`eula.txt`
   - `saves-backup\` = 两个测试世界的额外备份（`新世界`、`新世界 (1)`）
+    > 这些是 epoch 时期的存档，**不迁移**：升级后其 `farlands.properties` 里的旧键会让加载中止。
 
 ## 二、新电脑要准备
 
@@ -34,44 +38,46 @@
 1. 取仓库（复制文件夹或 git clone）到任意路径。
 2. 构建：
    ```powershell
-   .\gradlew.bat "-Dfarlands.wide=true" "-Dfarlands.continuity=true" "-Dfarlands.epoch=true" :mod:build :patcher-cli:build --no-daemon
+   .\gradlew.bat "-Dfarlands.wide=true" "-Dfarlands.continuity=true" :mod:build :patcher-cli:build --no-daemon
    ```
+   （epoch 标记已退役，构建/打补丁都不再需要 `-Dfarlands.epoch=true`。）
 3. 打补丁（原版 client jar → fork jar）：
    ```powershell
-   java -jar patcher-cli\build\libs\patcher-cli-1.0.1.jar --in <原版client.jar> --out <输出.jar>
+   java -jar patcher-cli\build\libs\patcher-cli-1.0.3.jar --in <原版client.jar> --out <输出.jar>
    ```
-   （或参考 `tools/patch.ps1`；预期输出 "patched 16"）
+   （或参考 `tools/patch.ps1`；看 patch 报告是否覆盖 wide + continuity 补丁集，出现关键补丁 SKIP 就不要部署。）
 4. 部署到 `.minecraft\versions\26.3-Fabric 0.19.5\`：
    - 替换版本 jar（**保留 `.jar.bak` 原版**）；
-   - `mods\farlands-g1-mod-1.0.1.jar`；
+   - `mods\farlands-g1-mod-1.0.3.jar`；
    - 三状态切换：世界 `farlands.properties` 的 `mode=vanilla|native|aligned`（或 `-Dfarlands.mode`）。
+   - **旧世界**：不迁移。升级后首次加载 epoch 时代的世界会因配置里的旧键中止（`POLICY VIOLATION`）；
+     请新建世界。删掉旧键也不能恢复 epoch 语义。
 5. 无头测试台：
    - `mod\run\` 需有 `server.properties`（`level-seed=12345`、`online-mode=false`）与 `eula.txt`
      （可从 `portable\rigs\mod-run\` 拷）；
    - 例：
      ```powershell
-     .\tools\exp-run.ps1 -Tag x -OutDir "$env:TEMP\opencode\worlds\x" -TestGen "0,0" -Rig mod -Epoch true -Settle 30 `
-       -Extra "-Dfarlands.mode=aligned -Dfarlands.epoch_x=1808764368955220493860864 -Dfarlands.epoch_z=0"
+     .\tools\exp-run.ps1 -Tag x -OutDir "$env:TEMP\opencode\worlds\x" -TestGen "0,0" -Rig mod -Settle 30 `
+       -Extra "-Dfarlands.mode=aligned"
      ```
    - 判据 = 日志里 `gen OK region` 行的 `topY/floor/biome/sections/surfWG/floorWG/mat`（见 `docs/PORT-26.3.md`）。
 6. **26.2-G1 参照**（对照实验）：
    - 把 `portable\refs\g1-26.2-src\` 复制到临时目录（例 `%TEMP%\opencode\g1ref2`）构建运行；
    - 将其 `tools\exp-run.ps1` 的 `$root` 改成该临时目录；
    - `mod\run\` 同样放 server.properties/eula.txt；
-   - 用 `-Dfarlands.spawnset=<值>,100,0` 设 epoch（**26.2 没有 `farlands.epoch_x` JVM 覆盖**；spawnset 走精确 BigInteger 解析）。
+   - 坐标设定走 26.2 线自己的旧配置接口（仅该参照版本可用；26.3 本仓库已无这些键）。
 
 ## 五、当前进度 / 下一步（详见 `docs/PORT-26.3.md`）
 
-- 三状态配置切换（`mode`）✓；冲突（官方旗标 × 模式）中止（`ConfigException`）✓；`/realtp` 精确落点修复 ✓；
-- **k0 主突变根因** = 26.2 折返的 long 饱和（`Mth.lfloor`）；k0 = 2^88/171.103；第一层修复 ✓
-  （aligned 已恢复 26.2 折返；k0 不再是死平）；
-- **下一步（主线）**：**坐标注入覆盖审计**——对照 26.2 的逐项消费者清单，把 26.3 里仍吃局部坐标的类补齐
-  （气候/生物群系、地表系统、雕刻器、地物、结构播种……）；目标：2^53 等档与 26.2-G1 逐位对齐 → k0=252。
-- 关键提交：`43c36a2`（long 饱和修复）`28d0ee9`（realtp 修复）`2636dcf`（mode 三态）`383c375`（A 归因闭环）。
-- 参考值（seed 12345、(0,0)、settle 30）：
-  - 26.2-G1：k0 → `topY=252 floor=eacd91eacca7 sections=20`；2^70 → `floor=5f18ca622f7e`；
-    2^70+2^60 → `floor=2849a05adc61`
-  - 26.3 端口（现状）：k0 → `floor=80168488800e floorWG=-65`（只剩流体海）；2^70/2^70+2^60 与 G1 一致。
+- **epoch 架构整体退役** ✓：本地域 / 真实原点 / 归档重定位 / `/realtp` / 旧配置键全部移除；
+  旧键 fail-fast（`POLICY VIOLATION`），旧世界不迁移。
+- **三态保留** ✓：`mode=vanilla|native|aligned`；`aligned` = 本引擎（宽身份方向，真实坐标注入通道待 P2）；
+  官方旗标 × 非 native 模式仍直接中止。
+- **宽身份 opt-in** ✓（默认关）：`-Dfarlands.wide2560`（2560 身份补丁集，M1）/ `-Dfarlands.y.window`
+  （远段 sidecar 存储，M2）。
+- **下一步（主线）**：P2 宽坐标传送 + 真实坐标注入通道；在此之前，`aligned` 不承诺 int 范围之外的可达性。
+- epoch 时期的 k0 / 折返 / 坐标注入审计记录保留在 `docs/PORT-26.3.md` 与
+  `docs/EXPERIMENTS.md`（含 epoch 时期记录，不是当前可执行步骤）。
 
 ## 六、红线提醒（AGENTS.md）
 

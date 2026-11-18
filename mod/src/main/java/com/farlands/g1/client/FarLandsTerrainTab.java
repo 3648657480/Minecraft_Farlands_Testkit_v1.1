@@ -65,39 +65,6 @@ public class FarLandsTerrainTab extends GridLayoutTab {
             "mode: vanilla / native / aligned.",
             farMode);
 
-        CycleButton<String> mode = CycleButton.builder(s -> Component.literal(s),
-                d.getProperty("worldgen_sample_mode", "raw"))
-            .withValues("raw", "clamp", "quantize")
-            .create(Component.literal("worldgen_sample_mode"),
-                (btn, val) -> WorldDraft.put("worldgen_sample_mode", val));
-        inputs.add(mode);
-        pair(h, font, "\u91c7\u6837", "Sample",
-            "worldgen_sample_mode\uff1araw / clamp / quantize\u3002",
-            "worldgen_sample_mode: raw / clamp / quantize.",
-            mode);
-
-        pair(h, font, "\u94b3\u5236", "Clamp",
-            "worldgen_sample_clamp\uff1aclamp \u6a21\u5f0f\u7684\u4e0a\u9650\u3002",
-            "worldgen_sample_clamp: bound used by clamp mode.",
-            text(font, d, "worldgen_sample_clamp", "1e300", inputs));
-        pair(h, font, "\u9608\u503c", "Far",
-            "worldgen_far_threshold\uff1a\u8d85\u8fc7\u8fd9\u4e2a\u8ddd\u79bb\u624d\u5e94\u7528\u7b56\u7565\uff080 = \u5168\u90e8\uff09\u3002",
-            "worldgen_far_threshold: distance beyond which the policy applies (0 = everywhere).",
-            text(font, d, "worldgen_far_threshold", "0 = everywhere", inputs));
-
-        pair(h, font, "\u504f\u79fbX", "Off X",
-            "pro_sample_offset_x\uff1a\u52a0\u5230\u566a\u58f0\u8f93\u5165 X \u7684\u504f\u79fb\uff080 = no-op\uff09\u3002",
-            "pro_sample_offset_x: offset added to the noise input X (0 = no-op).",
-            text(font, d, "pro_sample_offset_x", "0 = no-op", inputs));
-        pair(h, font, "\u504f\u79fbZ", "Off Z",
-            "pro_sample_offset_z\uff1a\u52a0\u5230\u566a\u58f0\u8f93\u5165 Z \u7684\u504f\u79fb\uff080 = no-op\uff09\u3002",
-            "pro_sample_offset_z: offset added to the noise input Z (0 = no-op).",
-            text(font, d, "pro_sample_offset_z", "0 = no-op", inputs));
-        pair(h, font, "\u7f29\u653e", "Scale",
-            "pro_sample_scale\uff1a\u566a\u58f0\u8f93\u5165\u7684\u7f29\u653e\uff081 = no-op\uff09\u3002",
-            "pro_sample_scale: multiplier on the noise input (1 = no-op).",
-            text(font, d, "pro_sample_scale", "1 = no-op", inputs));
-
         for (AbstractWidget w : inputs) {
             w.active = false;
             if (w instanceof EditBox e) {

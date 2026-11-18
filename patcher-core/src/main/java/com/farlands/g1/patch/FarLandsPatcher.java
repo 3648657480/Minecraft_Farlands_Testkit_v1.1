@@ -41,7 +41,7 @@ public final class FarLandsPatcher {
      * to the patch set (not just the wide/continuity/epoch/unlock flags) must
      * bump it, otherwise dev runs silently reuse a stale patched jar.
      */
-    public static final int PATCH_REVISION = 11;
+    public static final int PATCH_REVISION = 12;
 
     private final List<ClassPatch> patches = new ArrayList<>();
     /** Skip tally (patch -> classes whose patch threw) for version-port mismatch reports. */
@@ -58,15 +58,13 @@ public final class FarLandsPatcher {
         return createDefault(
             Boolean.getBoolean("farlands.wide"),
             Boolean.getBoolean("farlands.continuity"),
-            Boolean.getBoolean("farlands.epoch"),
             unlockEnabled(),
-            flag("farlands.noise_double", true));
+            flag("farlands.wide2560", false));
     }
 
     /**
      * Absent property takes the default; an explicit {@code true}/{@code false}
-     * overrides it. Used for switches whose product default is ON
-     * (e.g. {@code farlands.noise_double}).
+     * overrides it.
      */
     public static boolean flag(String name, boolean defaultValue) {
         String v = System.getProperty(name);
@@ -84,26 +82,13 @@ public final class FarLandsPatcher {
     }
 
     /** Explicit-flag variant: lets build tooling key its cache on the flags. */
-    public static FarLandsPatcher createDefault(boolean wide, boolean continuity, boolean epoch,
-            boolean unlock) {
-        return createDefault(wide, continuity, epoch, unlock, flag("farlands.noise_double", true));
-    }
-
-    /**
-     * Explicit-flag variant including the noise-precision compatibility switch
-     * ({@code farlands.noise_double}, default ON): restores the pre-26.3 double
-     * sampling chain (real epoch coordinates + double precision) so the Far
-     * Lands extend as far as before 26.3; OFF keeps the native 26.3 float chain.
-     */
-    public static FarLandsPatcher createDefault(boolean wide, boolean continuity, boolean epoch,
-            boolean unlock, boolean noiseDouble) {
-        return createDefault(wide, continuity, epoch, unlock, noiseDouble,
-            flag("farlands.wide2560", false));
+    public static FarLandsPatcher createDefault(boolean wide, boolean continuity, boolean unlock) {
+        return createDefault(wide, continuity, unlock, flag("farlands.wide2560", false));
     }
 
     /** Explicit variant that includes the 2560-bit identity gate (P3). */
-    public static FarLandsPatcher createDefault(boolean wide, boolean continuity, boolean epoch,
-            boolean unlock, boolean noiseDouble, boolean wide2560) {
+    public static FarLandsPatcher createDefault(boolean wide, boolean continuity, boolean unlock,
+            boolean wide2560) {
         FarLandsPatcher p = new FarLandsPatcher();
         // 路线图隔离：每条线一个开关，只有通过交界点验收才并入默认构建。
         //   A 稳定线（默认）: 仅稳定性修复 + 访问器
@@ -112,9 +97,6 @@ public final class FarLandsPatcher {
         if (continuity && !wide) {
             throw new IllegalArgumentException("farlands.continuity 依赖 farlands.wide（B 线容器宽化）");
         }
-        if (epoch && !wide) {
-            throw new IllegalArgumentException("farlands.epoch 依赖 farlands.wide（B 线容器宽化）");
-        }
         // P3: 2560-bit identity (WideSectionKey2560 / WideChunkPos). Opt-in and NOT
         // part of the default set: it replaces ChunkPos/SectionPos equals/hashCode
         // with wide identity, which can reorder hash-based iteration (worldgen
@@ -122,30 +104,18 @@ public final class FarLandsPatcher {
         if (wide2560 && !wide) {
             throw new IllegalArgumentException("farlands.wide2560 依赖 farlands.wide（B 线容器宽化）");
         }
-        p.register(continuity ? FunctionContextRealPatch.global() : FunctionContextRealPatch.noiseOnly());
-        // 26.3: the density pipeline was rewritten; FunctionContextRealPatch's
-        // targets are gone. The equivalent real-coordinate injection for the
-        // new samplers lives in NoiseSamplerRealPatch (identity at epoch 0),
-        // controlled by the farlands.noise_double compatibility switch.
-        if (noiseDouble) {
-            p.register(new NoiseSamplerRealPatch());
-        }
         p.register(new Vec3iPatch());
         if (wide) {
             p.register(new Vec3iWidePatch());
             p.register(new BlockPosPatch());
             p.register(new ChunkPosPatch());
             p.register(new SectionPosPatch());
-            p.register(new NoiseChunkPatch());
             if (wide2560) {
                 // Identity layer runs AFTER the container widening: ChunkPosPatch
                 // adds the long fields / (JJ) constructor these patches rely on.
                 p.register(new ChunkPosWideIdentityPatch());
                 p.register(new SectionPosWideIdentityPatch());
             }
-        }
-        if (epoch) {
-            p.register(new ChunkPosEpochPatch());
         }
         if (continuity) {
             p.register(new AquiferContextPatch());

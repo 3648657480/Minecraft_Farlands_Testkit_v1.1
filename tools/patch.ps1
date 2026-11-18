@@ -90,7 +90,7 @@ Write-Host "Patcher: $patcher"
 Write-Host "Input  : $Jar"
 Write-Host "Output : $out"
 Write-Host ""
-& $java "-Dfarlands.wide=true" "-Dfarlands.continuity=true" "-Dfarlands.epoch=true" `
+& $java "-Dfarlands.wide=true" "-Dfarlands.continuity=true" `
     -jar $patcher --in $Jar --out $out
 Write-Host ""
 Write-Host "Done. Use the fork jar as this version's jar; put farlands-g1-mod-*.jar in mods\." -ForegroundColor Green

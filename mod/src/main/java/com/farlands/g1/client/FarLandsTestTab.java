@@ -96,14 +96,6 @@ public class FarLandsTestTab extends GridLayoutTab {
         h.addChild(new StringWidget(FarLandsI18n.t("\u51fa\u751f\u70b9\u641c\u7d22", "Spawn search"), font), 1);
         h.addChild(spawn, 1);
 
-        EditBox spawnset = text(font, d, "spawnset", "x,y,z", 70, inputs);
-        spawnset.setTooltip(Tooltip.create(FarLandsI18n.t(
-            "spawnset\uff1a\u771f\u5b9e\u5750\u6807\u51fa\u751f\u70b9 x,y,z\uff08\u540c\u65f6\u8bbe epoch\uff09\u3002",
-            "spawnset: real-coordinate spawn x,y,z (also sets the epoch).")));
-        h.addChild(new StringWidget(
-            FarLandsI18n.t("\u771f\u5b9e\u51fa\u751f\u70b9 (spawnset)", "Real spawn (spawnset)"), font), 1);
-        h.addChild(spawnset, 1);
-
         for (AbstractWidget w : inputs) {
             w.active = false;
             if (w instanceof EditBox e) {

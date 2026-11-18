@@ -3,6 +3,11 @@
 > 版本：见仓库根目录 `VERSION`（唯一权威）
 > 文体：严格尊重体。本文档是配置的唯一参考：全局模板、创建世界标签页、世界文件与逐项详解。
 > 每条后果均标注验证状态。未验证项按红线对待。
+> 文中的红线编号（R1-R6）见 [USAGE.md](USAGE.md)。
+>
+> **当前阶段**：epoch 架构（本地域 / 真实原点 / 归档重定位）已整体退役。配置只剩 7 个键；
+> **世界文件里出现任何一个旧 epoch 键 → `POLICY VIOLATION` → 世界加载中止**（fail-fast，不静默忽略）。
+> 旧世界不迁移。
 
 ---
 
@@ -28,7 +33,7 @@ JVM 覆盖   -Dfarlands.<key>=<value>             进程启动时
 | 状态 | 行为 |
 |---|---|
 | 文件不存在 | 自动创建（带默认值） |
-| 文件存在 | 作为新世界的种子值 |
+| 文件存在但缺键 | 启动时补写缺失键（保留已有值） |
 
 ### 0.2 创建世界标签页
 
@@ -36,12 +41,11 @@ JVM 覆盖   -Dfarlands.<key>=<value>             进程启动时
 
 | 标签页 | 字段 |
 |---|---|
-| **FarLands** | `epoch_x`、`epoch_z`、`auto_relocate`、`relocate_margin`、`debug`；另有 **"Save as global default"** 按钮 |
-| **地形 / Terrain** | `mode`、`worldgen_sample_mode`、`worldgen_sample_clamp`、`worldgen_far_threshold`、`pro_sample_offset_x`、`pro_sample_offset_z`、`pro_sample_scale` |
-| **测试 / Test** | `testgen`、`testgen_stop`、`testgen_settle`、`testspawn`、`spawnset` |
+| **FarLands** | `debug`、`fluid_tick_limit`；另有 **"Save as global default"** 按钮 |
+| **地形 / Terrain** | `mode` |
+| **测试 / Test** | `testgen`、`testgen_stop`、`testgen_settle`、`testspawn` |
 
 **执行**：世界创建时，这些值在**地形生成之前**写入 `<世界>\farlands.properties`。
-未列在标签页上的键（`fluid_tick_limit`、`archive_dir`）取全局模板的值。
 若标签页从未改动，世界文件在**世界加载时**从全局模板播种。
 
 ### 0.3 世界文件
@@ -50,10 +54,11 @@ JVM 覆盖   -Dfarlands.<key>=<value>             进程启动时
 
 | 状态 | 行为 |
 |---|---|
-| 文件不存在 | 世界加载时从全局模板播种（epoch = 原点） |
-| 文件存在但缺键 | 缺失键取默认值；epoch 缺失视为原点 |
-| 文件存在但读取失败 | **`POLICY VIOLATION` → 世界加载中止**（拒绝用默认 (0,0) 继续）|
-| 文件存在且格式错误 | **`POLICY VIOLATION` → 世界加载中止**（见 R2） |
+| 文件不存在 | 世界加载时从全局模板播种（新世界） |
+| 文件存在但缺键 | 缺失键取默认值 |
+| 文件存在但读取失败 | **`POLICY VIOLATION` → 世界加载中止**（不回落默认值）|
+| 文件存在且格式错误 | **`POLICY VIOLATION` → 世界加载中止**（见 USAGE R2） |
+| 文件含旧 epoch 键 | **`POLICY VIOLATION` → 世界加载中止**（见 §0.6） |
 
 ### 0.4 生效时机
 
@@ -70,81 +75,63 @@ JVM 覆盖   -Dfarlands.<key>=<value>             进程启动时
 
 **执行**：编辑前复制一份 `farlands.properties.bak`。
 
-原因：格式错误会导致 JVM 拒绝启动；有备份可立即回退。
+原因：格式错误会导致世界加载中止；有备份可立即回退。
+
+### 0.6 已退役的 epoch 键（出现即中止）
+
+下列键随 epoch 架构整体移除：
+
+```
+epoch_x  epoch_z  auto_relocate  relocate_margin  archive_dir
+worldgen_sample_mode  worldgen_sample_clamp  worldgen_far_threshold
+pro_sample_offset_x  pro_sample_offset_z  pro_sample_scale  spawnset
+```
+
+**规则**：世界文件里出现上面任何一个键 → `POLICY VIOLATION` → 抛
+`FarConfig.ConfigException` → 世界加载中止。系统**不会**静默忽略旧键，也不会退回默认值。
+
+**为什么**：这些键描述的是已经不存在的本地域 / 原点 / 归档语义。继续按旧值运行，
+会让引擎以错误的假设解释旧存档；中止加载是唯一能保证"不带着误解继续跑"的做法。
+
+**旧世界**：不提供迁移。epoch 时代的世界按本地域 + 原点存储，当前引擎没有这套概念；
+即使手动删掉旧键让它加载，也不能保证旧区块被正确解释。请新建世界（也就不会再遇到旧键）。
 
 ---
 
 ## 1. 逐项详解
 
-### 1.1 `epoch_x` / `epoch_z`
+### 1.1 `mode`（三状态开关）
 
 | 项 | 值 |
 |---|---|
-| 含义 | 世界原点（真实坐标）。引擎所有 local 坐标 = 真实坐标 − 原点 |
-| 类型 | 任意整数（任意精度，`1e306` 合法） |
-| 默认 | `0` / `0`（世界原点） |
-| 验证 | 手改 → 区块错位：**已模拟**（由跨世界残留事故推演） |
+| 含义 | 地形生成器行为档位（三状态切换，详见 `docs/THREE-STATES.md`） |
+| 类型 | `vanilla` / `native` / `aligned` |
+| 默认 | `aligned` |
+| 验证 | 非法值 → ConfigException：**已实现**；A/B/C 等价性：**历史无头复核**（见 `THREE-STATES.md`） |
 
-**怎么用**：
+| 值 | 行为 | 用途 |
+|---|---|---|
+| `vanilla` | **原版 26.3 地形生成器**（不注入真实坐标） | A 态：正常基线 / 对照 |
+| `native` | 原版管线 + **跳过坐标折返**（`GradientNoise.wrap`）+ **关流体**（3 方法 4 点） | B 态：官方调试"Like"模式（对照参照） |
+| `aligned` | **本引擎**（宽身份方向；真实坐标注入通道待 P2） | C 态：交付本体 |
 
-- 正常情况：不改。用 `/realtp` 传送，系统自动维护原点。
-- 想在新位置长期游玩：`/realtp <目标>` 会自动把原点设为目标（归档式重定位）。
-- 想重置回原点：改 `epoch_x=0`、`epoch_z=0`，重新进入世界。
+**怎么用**：改 `farlands.properties` 的 `mode=`（或创建世界"地形"页选择）后重进世界；
+或用 `-Dfarlands.mode=<值>` 全局覆盖。只影响**新生成**区块。
 
-**错误后果**：手改已有世界的原点 → **所有已生成区块错位**（引擎按新原点解释旧数据）。
+**语义边界**：三种模式都**没有** epoch / laps / 本地域；`aligned` 走的是宽身份方向，
+不是旧的"本地域 + 原点"路径。`mode` 只切换**地形生成器**。
 
-**为什么无限制**：系统无法区分"正确迁移"（先平移存档再改原点）与"错误修改"。这是 R1。
+**与真旗标的关系**：`native` 等价于 26.3 的 `-DMC_DEBUG_ENABLED -DMC_DEBUG_ENABLE_FARLANDS
+-DMC_DEBUG_DISABLE_LIQUID_SPREADING -DMC_DEBUG_DISABLE_FLUID_GENERATION`
+（无需 JVM 参数；完整旗标名以 `THREE-STATES.md` 为准）。
 
-**联动**：与 `/realtp`、`farlands_epochs\` 归档目录强相关。
-
----
-
-### 1.2 `auto_relocate`
-
-| 项 | 值 |
-|---|---|
-| 含义 | 走路接近窗口边缘时是否自动重定位 |
-| 类型 | `true` / `false` |
-| 默认 | `true` |
-| 验证 | 自动重定位流程：**已测试**（E5 里程碑） |
-
-**怎么用**：
-
-- `true`（默认）：一路走，接近 `epoch ± (2^31 − relocate_margin)` 时自动重定位，无缝继续。
-- `false`：只提示"接近窗口边缘，请用 /realtp 继续"。适合想完全手动控制的玩家。
-
-**错误后果**：非布尔值（如 `yes`、`1`）→ **`POLICY VIOLATION` → 世界加载中止**。
-
-**为什么严格**：静默降级会把"我明明写了 true"变成"实际 false"，意图被隐藏。见 R2。
-
-**联动**：`relocate_margin` 决定触发距离。
+**混用（fail-fast）**：若 JVM 带了官方旗标（`MC_DEBUG_ENABLED` + `MC_DEBUG_ENABLE_FARLANDS`）而世界
+`mode≠native` → **进入该世界时 `POLICY VIOLATION` 直接中断**（不静默覆盖，保证实验可归因）。
+出路：去掉 JVM 旗标，或把世界改 `mode=native`；`mode=native` + 旗标同开 = 一致，放行。
 
 ---
 
-### 1.3 `relocate_margin`
-
-| 项 | 值 |
-|---|---|
-| 含义 | 距窗口边缘多少格触发（或提示）重定位 |
-| 类型 | ≥ 0 的整数（格） |
-| 默认 | `100000`（10 万格） |
-| 验证 | 触发行为：**已测试** |
-
-**怎么用**：
-
-- 默认 10 万：安全余量充足（特征放置需要约 2000 格余量，10 万远大于此）。
-- 调大（如 `1000000000`）：边缘更不可见（"边缘永在视野外"思想），代价是重定位更频繁。
-- 调小（如 `5000`）：重定位更晚，风险是接近 int 溢出区（**不推荐低于 10000**）。
-
-**错误后果**：负数 → **`POLICY VIOLATION` → 世界加载中止**。过大 → 走路时频繁重定位（可用但烦）。
-
-**为什么下限 0**：0 表示"贴边才触发"，语义合法但危险；负数是错误。
-
-**联动**：`auto_relocate`。
-
----
-
-### 1.4 `fluid_tick_limit`
+### 1.2 `fluid_tick_limit`
 
 | 项 | 值 |
 |---|---|
@@ -163,154 +150,55 @@ JVM 覆盖   -Dfarlands.<key>=<value>             进程启动时
 
 **为什么**：每个流体方块触发递归坡度搜索（深度 4-8 层 × 3 方向）。水柱世界的水方块数以百万计，不限流 = CPU 持续满载。
 
-**联动**：现象区（2^53 以外）游玩。
-
 ---
 
-### 1.5 `archive_dir`
-
-| 项 | 值 |
-|---|---|
-| 含义 | 纪元归档目录名（相对世界目录） |
-| 类型 | 纯目录名（不含路径分隔符） |
-| 默认 | `farlands_epochs` |
-| 验证 | 归档/恢复：**已测试** |
-
-**怎么用**：
-
-- 默认即可。归档结构：`<archive_dir>\e_<前12位>L<位数>_<同Z>\`（每个访问过的纪元一个子目录）。
-- 想换位置（如放独立磁盘）：**不支持**（必须相对世界目录）。可改用符号链接。
-
-**错误后果**：空 / 含 `/`、`\`、`..` → **`POLICY VIOLATION` → 世界加载中止**。
-
-**为什么**：路径穿越会写到世界目录之外，可能覆盖系统文件。
-
-**联动**：`/realtp` 的归档式重定位。
-
----
-
-### 1.6 `worldgen_sample_mode`
-
-| 项 | 值 |
-|---|---|
-| 含义 | 远处（超过 `worldgen_far_threshold`）采样坐标的变换策略 |
-| 类型 | `raw` / `clamp` / `quantize` |
-| 默认 | `raw` |
-| 验证 | 三模式 1e306 生成：**已测试**；地形不连续：**未验证（按红线对待）** |
-
-**怎么用**：
-
-| 值 | 效果 | 适用 |
-|---|---|---|
-| `raw` | 原生 double 采样。现象自然发生（塌缩/水柱） | 正常游玩、现象观察 |
-| `clamp` | 采样坐标限制在 ±`worldgen_sample_clamp`。有限值，地形变成重复图案 | 想避免 Infinity（>1.8e308）的重复地形实验 |
-| `quantize` | 采样坐标量化到 2^53 网格。地形非常平坦/稳定 | 平坦世界实验 |
-
-**错误后果**：非法值（拼写错误）→ **`POLICY VIOLATION` → 世界加载中止**。`clamp`/`quantize` 改变地形 → 新旧地形不连续（R5）。
-
-**为什么严格**：拼写错误（`Raw`、`raw `）不能静默变成 raw——你会以为策略生效了。
-
-**联动**：`worldgen_sample_clamp`、`worldgen_far_threshold`。
-
----
-
-### 1.7 `worldgen_sample_clamp`
-
-| 项 | 值 |
-|---|---|
-| 含义 | clamp 模式的边界（格） |
-| 类型 | 正有限数 |
-| 默认 | `1e300` |
-| 验证 | 生成：**已测试** |
-
-**怎么用**：
-
-- `1e300`：在 double 极限（1.8e308）内，避免 Infinity。
-- 调小（如 `1e10`）：地形重复更强（采样点更密集）。
-- 调大（如 `1e307`）：接近 double 极限，仍可能塌缩。
-
-**错误后果**：非正数或 NaN/Infinity → **`POLICY VIOLATION` → 世界加载中止**。
-
-**为什么**：0 或 NaN 会使采样无意义（所有坐标映射到同一点）。
-
-**联动**：仅在 `worldgen_sample_mode=clamp` 时使用。
-
----
-
-### 1.8 `worldgen_far_threshold`
-
-| 项 | 值 |
-|---|---|
-| 含义 | 策略生效的距离（格，距原点） |
-| 类型 | ≥ 0 的整数 |
-| 默认 | `9007199254740992`（2^53） |
-| 验证 | 全域应用（0）：**未验证（按红线对待）** |
-
-**怎么用**：
-
-- 默认 2^53：只在 double 精度极限之外应用策略。2^53 以内地形完全原生。
-- 调大：策略生效更晚（如 `1e18`）。
-- `0`：全域应用策略——**实验专用**，会使正常区域地形也被改写（R5）。
-
-**错误后果**：负数 → **`POLICY VIOLATION` → 世界加载中止**。`0` → 全域地形改写（未验证，按红线对待）。
-
-**为什么**：距离阈值必须非负；0 有明确语义（全域）但危险。
-
-**联动**：`worldgen_sample_mode`。
-
----
-
-### 1.9 `debug`
+### 1.3 `debug`
 
 | 项 | 值 |
 |---|---|
 | 含义 | 日志级别（功能性：控制运行期日志输出） |
 | 类型 | `0` / `1` / `2` / `3` |
 | 默认 | `0` |
-| 验证 | 超范围 → ConfigException：**已测试**；>0 各级日志：**已实现**（3 档日志量按红线对待） |
+| 验证 | 超范围 → ConfigException：**已测试**；`≥2` 的限流日志：**已实现** |
 
 **怎么用**：
 
 | 值 | 输出 | 适用 |
 |---|---|---|
 | `0` | 关闭（仅关键事件） | 正常游玩 |
-| `≥1` | 重定位摘要（方式：archive / translate / discard，移动文件数） | 常规排查 |
+| `≥1` | 基础事件（档位保留；当前主要输出见 `≥2`） | 常规排查 |
 | `≥2` | 上式 + 流体限流命中（`fluid tick limit hit (N/tick)`） | 深度排查 |
-| `≥3` | 上式 + 逐采样地形变换日志（`sample axis=X mode=... real=... out=...`），**硬上限 2000 行**（超出抑制并提示一次） | 短时诊断（R3） |
+| `3` | 最高档（保留；逐采样/逐区块追踪日志已随 epoch 退役移除） | 短时诊断（R3） |
 
-各级为**累加**：`debug=2` 同时输出 `≥1` 与 `≥2` 的内容；`debug=3` 再叠加逐采样日志。
+各级为**累加**：`debug=2` 同时输出 `≥1` 与 `≥2` 的内容；`debug=3` 再叠加最高档内容。
 
-**错误后果**：超出 0-3 → **`POLICY VIOLATION` → 世界加载中止**。`3` 的逐采样日志已硬限流到 2000 行（`FarProjection`），长期开启不再刷爆日志。
+**错误后果**：超出 0-3 → **`POLICY VIOLATION` → 世界加载中止**。
 
 **为什么 4 档**：0/1/2/3 语义固定，越界是错误（不是"自动 clamp 到 3"）。
 
 ---
 
-### 1.10 `mode`（三状态开关）
+### 1.4 测试工具键（实验 / headless）
 
-| 项 | 值 |
-|---|---|
-| 含义 | 地形生成器行为档位（**三状态切换**，详见 `docs/THREE-STATES.md`） |
-| 类型 | `vanilla` / `native` / `aligned` |
-| 默认 | `aligned` |
-| 验证 | 非法值 → ConfigException：**已实现**；A/B/C 等价性：**已无头复核 ✓**（见 `THREE-STATES.md`） |
+> **警告**：下列键是**实验 / 无头（headless）控制**，不是普通游玩选项。
+> `testgen_stop` 会在测试后**保存并 halt 整合服务器**；只用于**测试世界**。后果自负。
 
-| 值 | 行为 | 用途 |
-|---|---|---|
-| `vanilla` | **原版 26.3 地形生成器**（真实坐标不注入噪声、无远域种子偏移）；epoch/`/realtp` 三态共用、照常可用 | A 态：正常基线 / 对照 |
-| `native` | 原版管线 + **跳过坐标折返**（`GradientNoise.wrap`）+ **关流体**（3 方法 4 点） | B 态：官方调试"Like"模式 |
-| `aligned` | 本引擎（epoch/圈层；交付本体） | C 态：目标行为 |
+| 键 | 默认 | 含义 | 后果 |
+|---|---|---|---|
+| `testgen` | `""` | 强制生成的区块区域，格式 `cx,cz,n;cx,cz,n`（`n` = n×n 区域，默认 1） | 生成后打印确定性指纹：`wgHash` = WORLD_SURFACE_WG + OCEAN_FLOOR_WG 高度图 + quart 生物群系网格的 SHA-256，另附 topY、biome 与方块探针。这是 A/B 对照仪器 |
+| `testgen_stop` | `false` | testgen 后等待 `testgen_settle` tick，再保存并 halt 整合服务器 | 脚本化运行；**会保存并终止游戏** |
+| `testgen_settle` | `200` | 保存前的沉降 tick 数 | 越大越慢；过小可能区块未完成沉降 |
+| `testspawn` | `false` | 无头运行出生点搜索路径 | 复现进入世界失败（出生点搜索异常） |
 
-**怎么用**：改 `farlands.properties` 的 `mode=`（或创建世界"地形"页选择）后重进世界；
-或用 `-Dfarlands.mode=<值>` 全局覆盖。只影响**新生成**区块。
-三态都靠 epoch/`/realtp` 到达远处（共用基础设施）；区别只在**地形生成器**。
+**怎么用**：
 
-**与真旗标的关系**：`native` 等价于 26.3 的 `-DMC_DEBUG_ENABLED -DMC_DEBUG_ENABLE_FARLANDS
--DMC_DEBUG_DISABLE_LIQUID_SPREADING -DMC_DEBUG_DISABLE_FLUID_GENERATION`（无需 JVM 参数）。
+- A/B 对照：只改 `mode`，比较两次 `wgHash`——哈希相同即地形一致。
+- 崩溃复现：`testspawn=true` 无头跑出生点搜索；日志出现堆栈即复现。
+- 这些键同样可作为 JVM `-D` 标志：`-Dfarlands.testgen=…`（JVM 覆盖文件，见 §3）。
 
-**混用（fail-fast）**：若 JVM 带了官方旗标（`MC_DEBUG_ENABLED` + `MC_DEBUG_ENABLE_FARLANDS`）而世界
-`mode≠native` → **进入该世界时 `POLICY VIOLATION` 直接中断**（不静默覆盖，保证实验可归因）。
-出路：去掉 JVM 旗标，或把世界改 `mode=native`；`mode=native` + 旗标同开 = 一致，放行。
+**错误后果**：`testgen_settle` 为负 → **`POLICY VIOLATION` → 世界加载中止**。
+`testgen` 的**格式**目前**不在加载时校验**：坏格式会在 testgen 阶段失败并打印 `gen FAILED`（不中断 JVM）；
+`testgen_stop` / `testspawn` 的非布尔文本按 `Boolean.parseBoolean` 解析为 `false`（不中止）。
 
 ---
 
@@ -323,15 +211,8 @@ JVM 覆盖   -Dfarlands.<key>=<value>             进程启动时
 适用：正常游玩。
 
 ```properties
-epoch_x=0
-epoch_z=0
-auto_relocate=true
-relocate_margin=100000
+mode=aligned
 fluid_tick_limit=2000
-archive_dir=farlands_epochs
-worldgen_sample_mode=raw
-worldgen_sample_clamp=1e300
-worldgen_far_threshold=9007199254740992
 debug=0
 ```
 
@@ -340,50 +221,36 @@ debug=0
 适用：不可替代的存档；只想稳定探索。
 
 ```properties
-auto_relocate=false
-relocate_margin=1000000
 fluid_tick_limit=1000
 debug=0
 ```
 
-（其余默认。`auto_relocate=false` = 走路永不打断；重定位只在 `/realtp` 时发生。）
+（其余默认。只降低流体限流；不涉及旧 epoch 键。）
 
 ### P3 性能优先
 
 适用：机器较弱（核显/低内存）。
 
 ```properties
-relocate_margin=1000000000
 fluid_tick_limit=500
 debug=0
 ```
 
 （配合：游戏内渲染距离降至 8-10。现象区仍然吃力——见 R6。）
 
-### P4 地形实验
+### P4 无头测试
 
-适用：**新建世界**实验 `worldgen_*`（R5：禁止在不可替代的存档实验）。
-
-```properties
-worldgen_sample_mode=quantize
-worldgen_far_threshold=0
-debug=1
-```
-
-（其余默认。想试 clamp：`worldgen_sample_mode=clamp` + `worldgen_sample_clamp=1e10`。）
-
-### P5 观景
-
-适用：去现象区看风景/截图。
+适用：只用于**测试世界**的确定性生成对照。
 
 ```properties
-fluid_tick_limit=2000
-debug=0
+testgen=0,0
+testgen_stop=true
+testgen_settle=200
 ```
 
-（配合：**先把渲染距离降到 4-6**，再 `/realtp 9223372036854775807 100 0`。看完 `/realtp 0 100 0` 返回。）
+（`testgen_stop=true` 会保存并退出游戏；别拿正常存档跑。）
 
-### P6 诊断
+### P5 诊断
 
 适用：排查问题（短时）。
 
@@ -393,18 +260,6 @@ debug=2
 
 （复现问题后改回 0。**禁止**长期 `debug=3`——R3。）
 
-### P7 原版兼容
-
-适用：暂时只想要边界跨越，不要任何自动化。
-
-```properties
-auto_relocate=false
-worldgen_sample_mode=raw
-debug=0
-```
-
-（配合：只用 `/realtp` 手动传送。）
-
 ---
 
 ## 3. JVM 覆盖
@@ -412,15 +267,17 @@ debug=0
 用法：
 
 ```powershell
-java -Dfarlands.debug=1 -Dfarlands.relocate_margin=500000 -jar <游戏启动器>
+java -Dfarlands.mode=aligned -Dfarlands.debug=1 -jar <游戏启动器>
 ```
 
 规则：
 
-- 键名：`-Dfarlands.<配置键>=<值>`（与文件键一一对应）。
+- 键名：`-Dfarlands.<配置键>=<值>`（与文件键一一对应：`mode`、`fluid_tick_limit`、`debug`、`testgen`、`testgen_stop`、`testgen_settle`、`testspawn`）。
+- 注意 `testgen` 的 JVM 键名是 `-Dfarlands.testgen`，停表键是 `-Dfarlands.testgen.stop`，沉降键是 `-Dfarlands.testgen.settle`。
 - 优先级：JVM 覆盖世界文件，世界文件覆盖全局模板（JVM 不落盘）。
 - 用途：临时测试，不想改文件。
 - **警告**：JVM 参数同样经过 policy 检查；非法值一样抛异常中止加载。
+- 旧 epoch 的 JVM 键不再读取（写了也不生效）；世界文件里出现旧键则直接中止（§0.6）。
 
 ---
 
@@ -429,103 +286,53 @@ java -Dfarlands.debug=1 -Dfarlands.relocate_margin=500000 -jar <游戏启动器>
 | 错误类型 | 系统行为 |
 |---|---|
 | 全局模板缺失 | 模组初始化时自动创建 |
-| 世界文件不存在 | 世界加载时从全局模板播种（epoch = 原点） |
+| 世界文件不存在 | 世界加载时从全局模板播种（新世界） |
 | 世界文件存在但无法读取 | `POLICY VIOLATION` → **世界加载中止**（不回落默认值）|
-| 旧版 `farlands_epoch.txt` 存在但无法解析 | `POLICY VIOLATION` → **世界加载中止** |
+| 世界文件含已退役 epoch 键 | `POLICY VIOLATION` → **世界加载中止**（旧世界不迁移） |
 | 缺键 | 取默认值 |
 | 格式错误（非数字/非布尔） | `POLICY VIOLATION` → **世界加载中止**（抛 `ConfigException`）|
 | 值越界（debug=5、负数等） | `POLICY VIOLATION` → **世界加载中止**（抛 `ConfigException`）|
-| `epoch` 语义错误（手改） | 系统无法检测 → 区块错位（R1） |
 
 **执行**：看到 `POLICY VIOLATION` 后，检查日志里的具体消息（含错误键与值），修正后重启。
 中止走正常崩溃报告/关停流程（shutdown hooks 会执行），不会强杀进程。
+旧世界报旧键时：没有迁移路径——请新建世界，不要尝试手工重建 epoch 语义。
 
 ---
 
 ## 5. 场景问答
 
-**问：我想回到原点。**
-答：`/realtp 0 100 0`（归档恢复）。或改 `epoch_x=0`、`epoch_z=0` 后重进世界（**仅在愿意放弃旧位置内容时**）。
+**问：我升级后旧世界打不开了，日志说 `policy violation`。**
+答：该世界的 `farlands.properties` 里还有旧 epoch 键。旧世界**不迁移**；当前引擎没有本地域/原点，
+删键也不会让 epoch 时代的存档正确解释。请新建世界。
+
+**问：我想切换三状态。**
+答：改 `mode=vanilla|native|aligned`（或创建世界"地形"页），或用 `-Dfarlands.mode=…`；只影响新生成区块。
 
 **问：我想让走路永不打断。**
-答：`auto_relocate=false`（P2）。
+答：现在没有"走路自动重定位"这回事——重定位已随 epoch 退役。走多远就是多远。
 
-**问：我想看 1e306。**
-答：`/realtp 1e306 100 0`。**先把渲染距离降到 4-6**（R6）。
-
-**问：我想实验 clamp 地形。**
-答：**新建世界** → `worldgen_sample_mode=clamp` + `worldgen_sample_clamp=1e10` + `worldgen_far_threshold=0`（P4）。
+**问：我想去远域看现象。**
+答：当前版本没有传送命令（`/realtp` 与归档重定位一起移除）；玩家无法到 int 范围之外。
+宽坐标传送属后续 P2 / 宽身份，落地前请以本文与 `USAGE.md` 为准。
 
 **问：我机器卡。**
 答：P3 + 降渲染距离。现象区仍会吃力（R6）。
 
-**问：我改了 epoch_x 但没平移存档，怎么救？**
-答：把 `epoch_x` 改回原值（区块立即恢复正确）。**这就是为什么系统不阻止**——回退是可行的（前提是你记得原值；所以 0.3 的备份是执行项）。
-
-**问：debug=3 会不会坏档？**
-答：不会坏档，但会产生巨量日志（磁盘压力）。**未实测——按红线对待**（R3）。
+**问：`debug=3` 会不会坏档？**
+答：不会坏档，但会产生大量日志（磁盘压力）。**未实测——按红线对待**（R3）。
 
 ---
 
-## 6. pro 调试选项（实验性，不建议普通玩家）
+## 6. 创建世界界面 + 全局模板
 
-> **警告**：这一组直接改写**地形生成的噪声输入**——地形会在**所有位置**发生形变（不只是远距离）。
-> 默认值全部是严格的 no-op。只在新世界/测试世界使用。后果自负（见 USAGE 红线）。
-
-| 参数 | 含义 | 默认 | 范围 | 后果 |
-|---|---|---|---|---|
-| `pro_sample_offset_x` | 加到噪声输入 X 坐标上的偏移（格） | `0` | 有限数 | 地形整体沿 X **平移**；非 0 时与任何已有地形不连续 |
-| `pro_sample_offset_z` | 加到噪声输入 Z 坐标上的偏移（格） | `0` | 有限数 | 同上（Z 方向） |
-| `pro_sample_scale` | 乘到噪声输入 X/Z 坐标上的缩放 | `1` | > 0 且有限 | 值 >1 地形**放大**（特征变粗）、<1 **缩小**（特征变细）；改变与已有地形的连续性 |
-
-**怎么用**（结合噪声研究）：
-- 偏移 = 让生成器"换个地方采样"：在固定坐标上平移地形，用于对照实验（同一坐标、不同输入偏差）。
-- 缩放 = 改采样频率：研究各噪声频段对地形的贡献（例如 scale=2 相当于把频率减半）。
-
-**为什么默认必须 no-op**：它们会影响**所有**地形（含出生区）。任何非默认值都会让新生成地形与旧地形不连续——**不要**在正常存档里使用。
-
-**错误后果**：非有限数 / scale ≤ 0 → `POLICY VIOLATION` → 世界加载中止。
-
----
-
-## 7. 测试工具键（实验 / headless）
-
-> **警告**：下列键是**实验 / 无头（headless）控制**，不是普通游玩选项。
-> `testgen_stop` 会在测试后**保存并 halt 整合服务器**；只用于**测试世界**。后果自负。
-
-这 5 个键以前只在 JVM `-D` 下可用，现在也可写入全局模板 / 世界文件，或填在创建世界界面的**测试 / Test** 标签页。
-
-| 键 | 默认 | 含义 | 后果 |
-|---|---|---|---|
-| `testgen` | `""` | 强制生成的区块区域，格式 `cx,cz,n;cx,cz,n`（`n` = n×n 区域，默认 1） | 生成后打印确定性指纹：`wgHash` = WORLD_SURFACE_WG + OCEAN_FLOOR_WG 高度图 + quart 生物群系网格的 SHA-256，另附 topY、biome 与方块探针。这是 A/B 对照仪器 |
-| `testgen_stop` | `false` | testgen 后等待 `testgen_settle` tick，再保存并 halt 整合服务器 | 脚本化运行；**会保存并终止游戏** |
-| `testgen_settle` | `200` | 保存前的沉降 tick 数 | 越大越慢；过小可能区块未完成沉降 |
-| `testspawn` | `false` | 无头运行出生点搜索路径 | 复现进入世界失败（出生点搜索异常） |
-| `spawnset` | `""` | 真实坐标 `"x,y,z"` | 一并设置真实出生点与 epoch；空串 = 不改 |
-
-**怎么用**：
-
-- A/B 对照：只改一个 `worldgen_*` / `pro_*`，比较两次 `wgHash`——哈希相同即地形一致。
-- 崩溃复现：`testspawn=true` 无头跑出生点搜索；日志出现堆栈即复现。
-- 这些键同样可作为 JVM `-D` 标志：`-Dfarlands.testgen=…`（JVM 覆盖文件，见 §3）。
-
-**错误后果**：`testgen_settle` 为负 → **`POLICY VIOLATION` → 世界加载中止**。
-但 `testgen` / `spawnset` 的**格式**目前**不做校验**：`testgen` 坏格式会在 testgen 阶段抛异常并打印
-`gen FAILED`（不中断 JVM）；`spawnset` 少于 3 段则**静默忽略**（不中断）。
-
----
-
-## 8. 创建世界界面 + 全局模板
-
-### 8.1 标签页
+### 6.1 标签页
 
 创建世界界面有三个 FarLands 标签页；选择在生成前写入世界文件。
 
-- **FarLands**：`epoch_x`、`epoch_z`、`auto_relocate`、`relocate_margin`、`debug`
-- **地形 / Terrain**：`mode`、`worldgen_sample_mode`、`worldgen_sample_clamp`、`worldgen_far_threshold`、`pro_sample_offset_x`、`pro_sample_offset_z`、`pro_sample_scale`
-- **测试 / Test**：`testgen`、`testgen_stop`、`testgen_settle`、`testspawn`、`spawnset`
+- **FarLands**：`debug`、`fluid_tick_limit`
+- **地形 / Terrain**：`mode`
+- **测试 / Test**：`testgen`、`testgen_stop`、`testgen_settle`、`testspawn`
 
-在创建世界前即可填好 epoch——这正是"配置进世界才创建、进了世界又改不了"矛盾的解法。
 **"Save as global default"** 把当前标签页的值写回全局模板。
 
 **界面行为**：
@@ -534,15 +341,27 @@ java -Dfarlands.debug=1 -Dfarlands.relocate_margin=500000 -jar <游戏启动器>
 - **必须勾选"我已阅读手册，并照手册填写"**，输入项才可编辑；未勾选时全部禁用。
 - 语言自动：Minecraft 语言为中文时显示中文，其他语言显示英文。
 
-### 8.2 全局模板
+### 6.2 全局模板
 
 - 路径：`config\farlands-g1.properties`（Fabric 配置目录）
 - 由模组初始化时自动创建（任何世界之前），带注释默认值
 - 新世界（有界面或无界面）都从它继承
 - 专用服务器没有创建界面，直接使用全局模板
 
-### 8.3 修改已有世界
+### 6.3 修改已有世界
 
 **执行**：退出世界 → 编辑 `<世界>\farlands.properties`（或全局模板）→ 重新进入世界。
 
-**配置绝不在运行中的世界内改动。** epoch 键请优先用 `/realtp`；手动改会让已生成区块错位（见 R1）。
+**配置绝不在运行中的世界内改动。** 旧 epoch 键不能"改回可用"：当前版本没有对应语义，
+世界文件里出现旧键即中止（§0.6）。
+
+---
+
+## 7. 实验性开关（非配置键，默认关）
+
+以下开关不写入 `farlands.properties`，属 opt-in 实验能力，**不是用户手册**：
+
+- `-Dfarlands.wide2560=true`：打补丁时启用 2560 身份补丁集（宽身份方向），默认关。
+- `-Dfarlands.y.window=true`：运行时启用远段 sidecar 存储，默认关（依赖 wide2560 补丁集）。
+
+两者都属后续宽身份阶段的基础设施；行为与限制以对应设计文档为准。

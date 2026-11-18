@@ -11,7 +11,7 @@ public class G1Mod implements ModInitializer {
         // usable before world creation, not invented when the world starts.
         FarConfig.loadGlobalTemplate(FabricLoader.getInstance().getConfigDir());
         System.out.println("[FarLands-G1] " + FarConfig.buildVersion()
-            + " epoch build (realtp + relocate)");
+            + " no-epoch build (wide identity)");
         Watchdog.start();
     }
 }

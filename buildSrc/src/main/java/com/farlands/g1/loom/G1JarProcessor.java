@@ -33,20 +33,16 @@ public class G1JarProcessor implements MinecraftJarProcessor<G1JarProcessor.Spec
 
         private final boolean wide;
         private final boolean continuity;
-        private final boolean epoch;
         private final boolean unlock;
-        private final boolean noiseDouble;
         private final boolean wide2560;
         private final boolean clientPatches;
         private final int patchRevision;
 
-        public Spec(boolean wide, boolean continuity, boolean epoch, boolean unlock,
-                boolean noiseDouble, boolean wide2560, boolean clientPatches, int patchRevision) {
+        public Spec(boolean wide, boolean continuity, boolean unlock,
+                boolean wide2560, boolean clientPatches, int patchRevision) {
             this.wide = wide;
             this.continuity = continuity;
-            this.epoch = epoch;
             this.unlock = unlock;
-            this.noiseDouble = noiseDouble;
             this.wide2560 = wide2560;
             this.clientPatches = clientPatches;
             this.patchRevision = patchRevision;
@@ -60,25 +56,23 @@ public class G1JarProcessor implements MinecraftJarProcessor<G1JarProcessor.Spec
             if (!(other instanceof Spec s)) {
                 return false;
             }
-            return wide == s.wide && continuity == s.continuity && epoch == s.epoch
-                && unlock == s.unlock && noiseDouble == s.noiseDouble
-                && wide2560 == s.wide2560
+            return wide == s.wide && continuity == s.continuity
+                && unlock == s.unlock && wide2560 == s.wide2560
                 && clientPatches == s.clientPatches
                 && patchRevision == s.patchRevision;
         }
 
         @Override
         public int hashCode() {
-            return ((wide ? 1 : 0) | (continuity ? 2 : 0) | (epoch ? 4 : 0) | (unlock ? 8 : 0)
-                | (noiseDouble ? 16 : 0) | (wide2560 ? 64 : 0) | (clientPatches ? 32 : 0))
+            return ((wide ? 1 : 0) | (continuity ? 2 : 0) | (unlock ? 8 : 0)
+                | (wide2560 ? 64 : 0) | (clientPatches ? 32 : 0))
                 * 31 + patchRevision;
         }
 
         @Override
         public String toString() {
-            return "wide=" + wide + " continuity=" + continuity + " epoch=" + epoch
-                + " unlock=" + unlock + " noise_double=" + noiseDouble
-                + " wide2560=" + wide2560
+            return "wide=" + wide + " continuity=" + continuity
+                + " unlock=" + unlock + " wide2560=" + wide2560
                 + " client_patches=" + clientPatches
                 + " patchRevision=" + patchRevision;
         }
@@ -94,9 +88,7 @@ public class G1JarProcessor implements MinecraftJarProcessor<G1JarProcessor.Spec
         return new Spec(
             Boolean.getBoolean("farlands.wide"),
             Boolean.getBoolean("farlands.continuity"),
-            Boolean.getBoolean("farlands.epoch"),
             FarLandsPatcher.unlockEnabled(),
-            FarLandsPatcher.flag("farlands.noise_double", true),
             FarLandsPatcher.flag("farlands.wide2560", false),
             FarLandsPatcher.flag("farlands.client_patches", false),
             FarLandsPatcher.PATCH_REVISION);
@@ -107,7 +99,7 @@ public class G1JarProcessor implements MinecraftJarProcessor<G1JarProcessor.Spec
         Path tmp = jar.resolveSibling(jar.getFileName() + ".g1tmp");
         Files.deleteIfExists(tmp);
         FarLandsPatcher patcher = FarLandsPatcher.createDefault(
-            spec.wide, spec.continuity, spec.epoch, spec.unlock, spec.noiseDouble, spec.wide2560);
+            spec.wide, spec.continuity, spec.unlock, spec.wide2560);
         FarLandsPatcher.PatchReport report = patcher.patchJar(jar, tmp);
         Files.move(tmp, jar, StandardCopyOption.REPLACE_EXISTING);
         System.out.println("[FarLands-G1] spec: " + spec);

@@ -64,8 +64,6 @@ public final class Main {
         // apply and the fork jar would not match the mod. -Dfarlands.* overrides.
         defaultFlag("farlands.wide");
         defaultFlag("farlands.continuity");
-        defaultFlag("farlands.epoch");
-        defaultFlag("farlands.noise_double");
 
         FarLandsPatcher patcher = FarLandsPatcher.createDefault();
         try {

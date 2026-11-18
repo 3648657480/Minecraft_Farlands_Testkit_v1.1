@@ -4,6 +4,7 @@
     "package": "com.farlands.g1.mixin",
     "compatibilityLevel": "JAVA_21",
     "mixins": [
+        "MinecraftServerConfigMixin",
         "LevelMixin",
         "LevelSetBlockMixin",
         "ServerLevelSendMixin",
@@ -13,7 +14,6 @@
         "FlowingFluidRateLimitMixin",
         "GradientNoiseNativeMixin",
         "GradientNoiseLegacyFoldMixin",
-        "BlendedNoise262Mixin",
         "MaterialRuleContextNoise2dMixin",
         "MaterialRuleContextNoise3dMixin",
         "VerticalGradientConditionMixin",

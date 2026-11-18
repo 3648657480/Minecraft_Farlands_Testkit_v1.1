@@ -4,8 +4,6 @@
     "package": "com.farlands.g1.mixin",
     "compatibilityLevel": "JAVA_21",
     "client": [
-        "MinecraftClientRelocateMixin",
-        "MinecraftServerRelocateMixin",
         "CreateWorldScreenMixin"
     ],
     "injectors": { "defaultRequire": 1 }

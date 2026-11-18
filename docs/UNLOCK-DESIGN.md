@@ -33,7 +33,7 @@
 ## 1. 开关与门禁
 
 - 默认**不注册进补丁集**（默认构建零影响）。
-- 启用：`-Dfarlands.unlock=true`，并纳入 `G1JarProcessor.Spec` 缓存键（与 `wide/continuity/epoch` 同一隔离机制）。
+- 启用：`-Dfarlands.unlock=true`，并纳入 `G1JarProcessor.Spec` 缓存键（与 `wide/continuity/wide2560` 同一隔离机制）。
 - **门禁**：启用者必须同时显式声明 **「我知道我在做什么」**，例如
   `-Dfarlands.unlock=true -Dfarlands.unlock.i_know_what_im_doing=true`，二者同时为真才生效，并在启动日志打印一行确认。
 

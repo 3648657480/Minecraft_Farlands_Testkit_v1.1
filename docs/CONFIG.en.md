@@ -4,7 +4,14 @@
 > Style: Strict Respect Style. The single configuration reference: global
 > template, create-world tabs, world file, and per-key details.
 > Every consequence carries a verification status. Unverified items are
-> treated as red lines by default.
+> treated as red lines by default. Red-line numbers (R1-R6) are defined in
+> [USAGE.en.md](USAGE.en.md).
+>
+> **Current stage**: the epoch architecture (local domain / real origin /
+> archive relocation) is fully retired. Configuration has only seven keys;
+> **any retired epoch key in a world file -> `POLICY VIOLATION` -> the world
+> load is aborted** (fail-fast, never silently ignored). Old worlds are not
+> migrated.
 
 ---
 
@@ -32,7 +39,7 @@ no screen and uses the global template directly.
 | State | Behaviour |
 |---|---|
 | File missing | Auto-created (with defaults) |
-| File present | Seed values for new worlds |
+| File present but keys missing | Missing keys are written at startup (existing values kept) |
 
 ### 0.2 Create-world tabs
 
@@ -41,15 +48,14 @@ CreateWorldScreen mixin):
 
 | Tab | Fields |
 |---|---|
-| **FarLands** | `epoch_x`, `epoch_z`, `auto_relocate`, `relocate_margin`, `debug`; plus the **"Save as global default"** button |
-| **Terrain** | `mode`, `worldgen_sample_mode`, `worldgen_sample_clamp`, `worldgen_far_threshold`, `pro_sample_offset_x`, `pro_sample_offset_z`, `pro_sample_scale` |
-| **Test** | `testgen`, `testgen_stop`, `testgen_settle`, `testspawn`, `spawnset` |
+| **FarLands** | `debug`, `fluid_tick_limit`; plus the **"Save as global default"** button |
+| **Terrain** | `mode` |
+| **Test** | `testgen`, `testgen_stop`, `testgen_settle`, `testspawn` |
 
 **Execute**: on world creation these values are written to
-`<world>\farlands.properties` **before terrain generation**. Keys not shown on
-the tabs (`fluid_tick_limit`, `archive_dir`) take the global template's values.
-If the tabs were never touched, the world file is seeded from the global template
-at **world load**.
+`<world>\farlands.properties` **before terrain generation**. If the tabs were
+never touched, the world file is seeded from the global template at **world
+load**.
 
 ### 0.3 World file
 
@@ -57,10 +63,11 @@ File: `<world folder>\farlands.properties`. This is the world's configuration.
 
 | State | Behaviour |
 |---|---|
-| File missing | Seeded from the global template at world load (epoch = origin) |
-| File present, keys missing | Missing keys take defaults; missing epoch = origin |
-| File present, unreadable | **`POLICY VIOLATION` -> world load aborted** (never falls back to (0,0)) |
-| File present, malformed | **`POLICY VIOLATION` -> world load aborted** (see R2) |
+| File missing | Seeded from the global template at world load (new world) |
+| File present, keys missing | Missing keys take defaults |
+| File present, unreadable | **`POLICY VIOLATION` -> world load aborted** (never falls back to defaults) |
+| File present, malformed | **`POLICY VIOLATION` -> world load aborted** (see USAGE R2) |
+| File contains a retired epoch key | **`POLICY VIOLATION` -> world load aborted** (see section 0.6) |
 
 ### 0.4 When changes apply
 
@@ -78,94 +85,75 @@ File: `<world folder>\farlands.properties`. This is the world's configuration.
 **Execute**: copy `farlands.properties` to `farlands.properties.bak` before
 editing.
 
-Reason: a malformed file aborts the JVM; a backup lets you roll back instantly.
+Reason: a malformed file aborts the world load; a backup lets you roll back
+instantly.
+
+### 0.6 Retired epoch keys (presence aborts the load)
+
+These keys were removed together with the epoch architecture:
+
+```
+epoch_x  epoch_z  auto_relocate  relocate_margin  archive_dir
+worldgen_sample_mode  worldgen_sample_clamp  worldgen_far_threshold
+pro_sample_offset_x  pro_sample_offset_z  pro_sample_scale  spawnset
+```
+
+**Rule**: if a world file contains any of the keys above -> `POLICY VIOLATION`
+-> `FarConfig.ConfigException` -> world load aborted. The system **never**
+silently ignores an old key and never falls back to defaults.
+
+**Why**: those keys describe a local-domain / origin / archive model that no
+longer exists. Running with the old values would make the engine interpret old
+saves against wrong assumptions; aborting is the only way to guarantee it does
+not continue with a misunderstanding.
+
+**Old worlds**: no migration is provided. Epoch-era worlds were stored against a
+local domain + origin, which the current engine does not have; even if you
+delete the old keys and it loads, the old chunks are not guaranteed to be
+interpreted correctly. Create a fresh world (and the old keys disappear with
+it).
 
 ---
 
 ## 1. Per-key reference
 
-### 1.1 `epoch_x` / `epoch_z`
+### 1.1 `mode` (three-state switch)
 
 | Item | Value |
 |---|---|
-| Meaning | World origin (real coordinate). Engine local = real - origin |
-| Type | Any integer (arbitrary precision; `1e306` valid) |
-| Default | `0` / `0` |
-| Verification | Manual edit -> chunk desync: **simulated** (derived from the cross-world leak incident) |
+| Meaning | Terrain-generator behavior state (the three-state switch; see `docs/THREE-STATES.md`) |
+| Type | `vanilla` / `native` / `aligned` |
+| Default | `aligned` |
+| Verification | Invalid value -> ConfigException: **implemented**; A/B/C equivalence: **historically headless-reviewed** (see `THREE-STATES.md`) |
 
-**How to use**:
+| Value | Behavior | For |
+|---|---|---|
+| `vanilla` | **Plain 26.3 terrain generator** (no real-coordinate injection) | State A: baseline / control |
+| `native` | Vanilla pipeline + **coordinate fold skipped** (`GradientNoise.wrap`) + **fluids off** (3 methods, 4 sites) | State B: official debug "Like" mode (reference) |
+| `aligned` | **Our engine** (wide identity direction; real-coordinate injection channel pending P2) | State C: delivery target |
 
-- Normal play: do not touch. Use `/realtp`; the system maintains the origin.
-- Long-term stay at a new location: `/realtp <target>` sets the origin to the
-  target automatically (archive relocation).
-- Reset to origin: set `epoch_x=0`, `epoch_z=0`, re-enter the world.
+**How**: edit `mode=` in `farlands.properties` (or pick it on the create-world
+"Terrain" page) and re-enter the world - newly generated chunks only; or
+override globally with `-Dfarlands.mode=<value>`.
 
-**Wrong-value consequence**: manually editing an existing world's origin ->
-**every generated chunk desyncs** (the engine interprets old data against the
-new origin).
+**Semantic boundary**: none of the three modes has epoch / laps / a local
+domain; `aligned` follows the wide-identity direction, not the old "local
+domain + origin" path. `mode` only switches the **terrain generator**.
 
-**Why unrestricted**: the system cannot distinguish a correct migration
-(shift the save first) from a wrong edit. This is R1.
+**Relation to the real flags**: `native` is equivalent to 26.3's `-DMC_DEBUG_ENABLED
+-DMC_DEBUG_ENABLE_FARLANDS -DMC_DEBUG_DISABLE_LIQUID_SPREADING
+-DMC_DEBUG_DISABLE_FLUID_GENERATION` (no JVM args needed; the full flag names in
+`THREE-STATES.md` are authoritative).
 
-**Interactions**: `/realtp`, the `farlands_epochs\` archive.
-
----
-
-### 1.2 `auto_relocate`
-
-| Item | Value |
-|---|---|
-| Meaning | Auto re-center when walking near the window edge |
-| Type | `true` / `false` |
-| Default | `true` |
-| Verification | Auto relocation flow: **tested** (E5 milestone) |
-
-**How to use**:
-
-- `true` (default): walk on; near `epoch +/- (2^31 - relocate_margin)` the
-  world re-centers automatically and you continue seamlessly.
-- `false`: only a warning ("near the window edge, use /realtp"). For fully
-  manual control.
-
-**Wrong-value consequence**: non-boolean (`yes`, `1`) -> **`POLICY VIOLATION`
--> world load aborted**.
-
-**Why strict**: a silent fallback would turn "I wrote true" into "actually
-false"; intent gets hidden. See R2.
-
-**Interactions**: `relocate_margin`.
+**Mixing (fail-fast)**: if the JVM carries the official flags (`MC_DEBUG_ENABLED` +
+`MC_DEBUG_ENABLE_FARLANDS`) and a world's `mode!=native`, entering that world triggers
+**`POLICY VIOLATION` -> world-load abort** (no silent override; keeps attribution clean).
+Fix: remove the JVM flags, or set the world to `mode=native`; `mode=native` + flags
+together is consistent and allowed.
 
 ---
 
-### 1.3 `relocate_margin`
-
-| Item | Value |
-|---|---|
-| Meaning | Distance from the window edge that triggers (or warns) relocation |
-| Type | integer >= 0 (blocks) |
-| Default | `100000` |
-| Verification | Trigger behaviour: **tested** |
-
-**How to use**:
-
-- Default 100000: ample margin (feature placement needs ~2000 blocks; 100000
-  is far beyond that).
-- Larger (`1000000000`): the edge is even less visible ("edge never in
-  sight"); the cost is more frequent relocations.
-- Smaller (`5000`): relocation happens later; risk of approaching the int
-  overflow zone (**below 10000 not recommended**).
-
-**Wrong-value consequence**: negative -> **`POLICY VIOLATION` -> world load aborted**.
-Too large -> frequent relocations while walking (usable but annoying).
-
-**Why 0 is allowed**: 0 means "only at the very edge" - valid semantics but
-risky; negative is an error.
-
-**Interactions**: `auto_relocate`.
-
----
-
-### 1.4 `fluid_tick_limit`
+### 1.2 `fluid_tick_limit`
 
 | Item | Value |
 |---|---|
@@ -190,172 +178,63 @@ risky; negative is an error.
 directions). A water-column world has millions of fluid blocks; unlimited =
 CPU saturation.
 
-**Interactions**: phenomenon zones (beyond 2^53).
-
 ---
 
-### 1.5 `archive_dir`
-
-| Item | Value |
-|---|---|
-| Meaning | Epoch archive directory name (relative to the world) |
-| Type | plain directory name (no path separators) |
-| Default | `farlands_epochs` |
-| Verification | Archive/restore: **tested** |
-
-**How to use**:
-
-- Default is fine. Layout: `<archive_dir>\e_<first 12 digits>L<digit
-  count>_<same for Z>\` (one subdirectory per visited epoch).
-- Relocating it (e.g. to another disk) is **not supported** (must be relative
-  to the world). Use a symlink instead.
-
-**Wrong-value consequence**: empty / contains `/`, `\`, `..` -> **`POLICY
-VIOLATION` -> world load aborted**.
-
-**Why**: path traversal writes outside the world and can overwrite system files.
-
-**Interactions**: `/realtp` archive relocation.
-
----
-
-### 1.6 `worldgen_sample_mode`
-
-| Item | Value |
-|---|---|
-| Meaning | Transform for far sample coordinates (beyond `worldgen_far_threshold`) |
-| Type | `raw` / `clamp` / `quantize` |
-| Default | `raw` |
-| Verification | Three modes at 1e306: **tested**; terrain discontinuity: **unverified (treated as a red line)** |
-
-**How to use**:
-
-| Value | Effect | For |
-|---|---|---|
-| `raw` | Native double sampling; phenomena emerge naturally | Normal play, sightseeing |
-| `clamp` | Clamp sample coordinates to +/-`worldgen_sample_clamp`; finite but repeated terrain | Avoiding Infinity (>1.8e308) with repeated terrain |
-| `quantize` | Snap sample coordinates to the 2^53 grid; very flat/stable | Flat-world experiments |
-
-**Wrong-value consequence**: invalid value (typo) -> **`POLICY VIOLATION` ->
-world load aborted**. `clamp`/`quantize` change terrain -> discontinuity (R5).
-
-**Why strict**: a typo (`Raw`, `raw `) must not silently mean raw - you would
-think your policy is active when it is not.
-
-**Interactions**: `worldgen_sample_clamp`, `worldgen_far_threshold`.
-
----
-
-### 1.7 `worldgen_sample_clamp`
-
-| Item | Value |
-|---|---|
-| Meaning | Clamp bound (blocks) for clamp mode |
-| Type | positive finite number |
-| Default | `1e300` |
-| Verification | Generation: **tested** |
-
-**How to use**:
-
-- `1e300`: within double's range (1.8e308), avoids Infinity.
-- Smaller (`1e10`): stronger terrain repetition (denser sample points).
-- Larger (`1e307`): close to double's limit; collapse may still occur.
-
-**Wrong-value consequence**: non-positive or NaN/Infinity -> **`POLICY
-VIOLATION` -> world load aborted**.
-
-**Why**: 0 or NaN makes sampling meaningless (all coordinates map to one point).
-
-**Interactions**: used only with `worldgen_sample_mode=clamp`.
-
----
-
-### 1.8 `worldgen_far_threshold`
-
-| Item | Value |
-|---|---|
-| Meaning | Distance (blocks from the origin) beyond which the policy applies |
-| Type | integer >= 0 |
-| Default | `9007199254740992` (2^53) |
-| Verification | Everywhere (0): **unverified (treated as a red line)** |
-
-**How to use**:
-
-- Default 2^53: the policy applies only beyond double's precision limit;
-  terrain below 2^53 is fully native.
-- Larger: the policy applies later (`1e18`).
-- `0`: apply everywhere - **experiments only**; rewrites normal-area terrain
-  (R5).
-
-**Wrong-value consequence**: negative -> **`POLICY VIOLATION` -> world load aborted**.
-`0` -> terrain rewritten everywhere (unverified; treated as a red line).
-
-**Why**: the threshold must be non-negative; 0 has clear semantics but is
-dangerous.
-
-**Interactions**: `worldgen_sample_mode`.
-
----
-
-### 1.9 `debug`
+### 1.3 `debug`
 
 | Item | Value |
 |---|---|
 | Meaning | Log level (functional: controls runtime log output) |
 | Type | `0` / `1` / `2` / `3` |
 | Default | `0` |
-| Verification | Out of range -> ConfigException: **tested**; levels >0: **implemented** (level-3 volume treated as a red line) |
+| Verification | Out of range -> ConfigException: **tested**; `>=2` rate-limit log: **implemented** |
 
 **How to use**:
 
 | Value | Output | For |
 |---|---|---|
 | `0` | Off (key events only) | Normal play |
-| `>=1` | Relocation summary (method: archive / translate / discard, files moved) | Routine diagnostics |
+| `>=1` | Basic events (level reserved; current output is mostly at `>=2`) | Routine diagnostics |
 | `>=2` | The above + fluid tick-limit hits (`fluid tick limit hit (N/tick)`) | Deep diagnostics |
-| `>=3` | The above + per-sample terrain-transform log (`sample axis=X mode=... real=... out=...`) - **enormous** | **Short diagnostics (R3)** |
+| `3` | Highest level (reserved; the per-sample/per-chunk trace logs were removed with the epoch) | Short diagnostics (R3) |
 
 Levels are **cumulative**: `debug=2` emits both `>=1` and `>=2`; `debug=3` adds
-the per-sample log on top.
+the highest level on top.
 
-**Wrong-value consequence**: out of 0-3 -> **`POLICY VIOLATION` -> JVM
-aborted**. Level 3 long-term -> enormous logs (disk/performance pressure, R3).
+**Wrong-value consequence**: out of 0-3 -> **`POLICY VIOLATION` -> world load aborted**.
 
 **Why four levels**: 0/1/2/3 have fixed semantics; out-of-range is an error
 (not "auto-clamp to 3").
 
 ---
 
-### 1.10 `mode` (three-state switch)
+### 1.4 Test-harness keys (experiment / headless)
 
-| Item | Value |
-|---|---|
-| Meaning | Terrain-generator behavior state (the three-state switch; see `docs/THREE-STATES.md`) |
-| Type | `vanilla` / `native` / `aligned` |
-| Default | `aligned` |
-| Verification | Invalid value -> ConfigException: **implemented**; A/B/C equivalence: **headless-verified** (see `THREE-STATES.md`) |
+> **WARNING**: these keys are **experiment / headless controls**, not normal
+> play options. `testgen_stop` **saves and halts the integrated server** after a
+> test; use **test worlds only**. Consequences are yours.
 
-| Value | Behavior | For |
-|---|---|---|
-| `vanilla` | **Plain 26.3 terrain generator** (no real-coordinate injection, no far-domain seed offset); epoch/`/realtp` stay available (shared by all modes) | State A: baseline / control |
-| `native` | Vanilla pipeline + **coordinate fold skipped** (`GradientNoise.wrap`) + **fluids off** (3 methods, 4 sites) | State B: official debug "Like" mode |
-| `aligned` | Our engine (epoch/laps; delivery target) | State C: target behavior |
+| Key | Default | Meaning | Consequence |
+|---|---|---|---|
+| `testgen` | `""` | Chunk regions to force-generate, format `cx,cz,n;cx,cz,n` (`n` = n x n region, default 1) | Prints a deterministic fingerprint: `wgHash` = SHA-256 of WORLD_SURFACE_WG + OCEAN_FLOOR_WG heightmaps + the quart biome grid, plus topY, biome and block probes. This is the A/B instrument |
+| `testgen_stop` | `false` | After testgen, wait `testgen_settle` ticks, then save and halt the integrated server | Scripted runs; **saves and terminates the game** |
+| `testgen_settle` | `200` | Settle ticks before the save | Larger is slower; too small may leave chunks unsettled |
+| `testspawn` | `false` | Run the spawn-search path headlessly | Reproduces world-entry failures (spawn-search anomalies) |
 
-**How**: edit `mode=` in `farlands.properties` (or pick it on the create-world
-"Terrain" page) and re-enter the world - newly generated chunks only; or override
-globally with `-Dfarlands.mode=<value>`. All three states use epoch/`/realtp` to
-reach far coordinates (shared infrastructure); they differ only in the terrain
-generator.
+**How to use**:
 
-**Relation to the real flags**: `native` is equivalent to 26.3's `-DMC_DEBUG_ENABLED
--DMC_DEBUG_ENABLE_FARLANDS -DMC_DEBUG_DISABLE_LIQUID_SPREADING
--DMC_DEBUG_DISABLE_FLUID_GENERATION` (no JVM args needed).
+- A/B comparison: change only `mode` and compare the two `wgHash` values -
+  equal hashes mean identical terrain.
+- Crash reproduction: `testspawn=true` runs the spawn search headlessly; a stack
+  trace in the log reproduces it.
+- These keys also work as JVM `-D` flags: `-Dfarlands.testgen=...` (JVM wins
+  over the file, see section 3).
 
-**Mixing (fail-fast)**: if the JVM carries the official flags (`MC_DEBUG_ENABLED` +
-`MC_DEBUG_ENABLE_FARLANDS`) and a world's `mode!=native`, entering that world triggers
-**`POLICY VIOLATION` -> world-load abort** (no silent override; keeps attribution clean).
-Fix: remove the JVM flags, or set the world to `mode=native`; `mode=native` + flags
-together is consistent and allowed.
+**Wrong-value consequence**: negative `testgen_settle` -> **`POLICY VIOLATION` ->
+world load aborted**. The `testgen` **format** is currently **not validated at
+load**: a bad format fails at the testgen stage and prints `gen FAILED` (the JVM
+is not aborted); non-boolean `testgen_stop` / `testspawn` text parses as `false`
+via `Boolean.parseBoolean` (no abort).
 
 ---
 
@@ -369,15 +248,8 @@ file.
 For: normal play.
 
 ```properties
-epoch_x=0
-epoch_z=0
-auto_relocate=true
-relocate_margin=100000
+mode=aligned
 fluid_tick_limit=2000
-archive_dir=farlands_epochs
-worldgen_sample_mode=raw
-worldgen_sample_clamp=1e300
-worldgen_far_threshold=9007199254740992
 debug=0
 ```
 
@@ -386,21 +258,17 @@ debug=0
 For: irreplaceable worlds; stable exploration only.
 
 ```properties
-auto_relocate=false
-relocate_margin=1000000
 fluid_tick_limit=1000
 debug=0
 ```
 
-(rest default. `auto_relocate=false` = walking never interrupts; relocation
-happens only on `/realtp`.)
+(rest default. This only lowers the fluid limit; no retired epoch keys.)
 
 ### P3 Performance first
 
 For: weak machines (iGPU / low RAM).
 
 ```properties
-relocate_margin=1000000000
 fluid_tick_limit=500
 debug=0
 ```
@@ -408,33 +276,19 @@ debug=0
 (Also: lower the in-game render distance to 8-10. Phenomenon zones remain
 heavy - see R6.)
 
-### P4 Terrain experiments
+### P4 Headless test
 
-For: experimenting with `worldgen_*` **in a fresh world** (R5: prohibited in
-irreplaceable worlds).
-
-```properties
-worldgen_sample_mode=quantize
-worldgen_far_threshold=0
-debug=1
-```
-
-(rest default. For clamp: `worldgen_sample_mode=clamp` +
-`worldgen_sample_clamp=1e10`.)
-
-### P5 Sightseeing
-
-For: visiting phenomenon zones / screenshots.
+For: deterministic generation comparisons in **test worlds only**.
 
 ```properties
-fluid_tick_limit=2000
-debug=0
+testgen=0,0
+testgen_stop=true
+testgen_settle=200
 ```
 
-(Also: **lower the render distance to 4-6 first**, then
-`/realtp 9223372036854775807 100 0`. Return with `/realtp 0 100 0`.)
+(`testgen_stop=true` saves and quits the game; do not run it on a normal save.)
 
-### P6 Diagnostics
+### P5 Diagnostics
 
 For: troubleshooting (short sessions).
 
@@ -444,18 +298,6 @@ debug=2
 
 (Set back to 0 after reproducing. **Do not** run `debug=3` long-term - R3.)
 
-### P7 Vanilla-compatible
-
-For: boundary crossing only, no automation.
-
-```properties
-auto_relocate=false
-worldgen_sample_mode=raw
-debug=0
-```
-
-(Also: use `/realtp` manually only.)
-
 ---
 
 ## 3. JVM overrides
@@ -463,17 +305,23 @@ debug=0
 Usage:
 
 ```powershell
-java -Dfarlands.debug=1 -Dfarlands.relocate_margin=500000 -jar <launcher>
+java -Dfarlands.mode=aligned -Dfarlands.debug=1 -jar <launcher>
 ```
 
 Rules:
 
-- Key form: `-Dfarlands.<config key>=<value>` (one-to-one with file keys).
+- Key form: `-Dfarlands.<config key>=<value>` (one-to-one with the file keys:
+  `mode`, `fluid_tick_limit`, `debug`, `testgen`, `testgen_stop`,
+  `testgen_settle`, `testspawn`).
+- Note the JVM names: `-Dfarlands.testgen`, `-Dfarlands.testgen.stop`,
+  `-Dfarlands.testgen.settle`.
 - Priority: JVM overrides the world file, which overrides the global template
   (JVM flags are not persisted).
 - Use for: temporary tests without editing the file.
 - **Warning**: JVM flags go through the same policy checks; invalid values
   abort the world load the same way.
+- Retired epoch JVM keys are no longer read (setting them has no effect); a
+  world file containing an old key aborts the load (section 0.6).
 
 ---
 
@@ -482,118 +330,64 @@ Rules:
 | Error | System behaviour |
 |---|---|
 | Global template missing | Auto-created at mod init |
-| World file missing | Seeded from the global template at world load (epoch = origin) |
+| World file missing | Seeded from the global template at world load (new world) |
 | World file present but unreadable | `POLICY VIOLATION` -> **world load aborted** (no default fallback) |
-| Legacy `farlands_epoch.txt` present but unparseable | `POLICY VIOLATION` -> **world load aborted** |
+| World file contains a retired epoch key | `POLICY VIOLATION` -> **world load aborted** (old worlds are not migrated) |
 | Missing keys | Defaults |
 | Malformed (non-number/non-boolean) | `POLICY VIOLATION` -> **world load aborted** (`ConfigException`) |
 | Out-of-range (debug=5, negatives) | `POLICY VIOLATION` -> **world load aborted** (`ConfigException`) |
-| Semantic error (`epoch` hand-edit) | undetectable -> chunk desync (R1) |
 
 **Execute**: after `POLICY VIOLATION`, read the specific message in the log
 (it names the offending key and value), fix, restart. The abort goes through
 the normal crash report / shutdown sequence (hooks run) - the process is
-never hard-killed.
+never hard-killed. When an old world reports a retired key: there is no
+migration path - create a fresh world instead of trying to rebuild epoch
+semantics by hand.
 
 ---
 
 ## 5. Scenario Q&A
 
-**Q: I want to return to the origin.**
-A: `/realtp 0 100 0` (archive restore). Or set `epoch_x=0`, `epoch_z=0` and
-re-enter (**only if you accept losing the old location's content**).
+**Q: After upgrading, my old world will not load and the log says `policy violation`.**
+A: Its `farlands.properties` still carries retired epoch keys. Old worlds are
+**not migrated**; the current engine has no local domain/origin, and deleting
+the keys will not make epoch-era chunks interpret correctly. Create a fresh
+world.
+
+**Q: How do I switch the three states?**
+A: Set `mode=vanilla|native|aligned` (or use the create-world "Terrain" page),
+or `-Dfarlands.mode=...`; newly generated chunks only.
 
 **Q: I want walking to never interrupt.**
-A: `auto_relocate=false` (P2).
+A: There is no "auto relocation while walking" any more - relocation was
+retired with the epoch. You walk exactly as far as the coordinates allow.
 
-**Q: I want to see 1e306.**
-A: `/realtp 1e306 100 0`. **Lower the render distance to 4-6 first** (R6).
-
-**Q: I want to experiment with clamp terrain.**
-A: **Fresh world** -> `worldgen_sample_mode=clamp` + `worldgen_sample_clamp=1e10`
-+ `worldgen_far_threshold=0` (P4).
+**Q: I want to visit the far domain to see the phenomena.**
+A: This build has no teleport command (`/realtp` was removed together with
+archive relocation); players cannot go beyond the int range. Wide-coordinate
+teleport belongs to the later P2 / wide-identity work; until it lands, this
+guide and `USAGE.md` are authoritative.
 
 **Q: My machine stutters.**
 A: P3 + lower render distance. Phenomenon zones stay heavy (R6).
 
-**Q: I changed `epoch_x` without shifting the save - how do I recover?**
-A: Set `epoch_x` back to the old value (chunks recover immediately). **This is
-why the system does not block it** - rollback is possible (provided you
-remember the old value; hence the backup in 0.3 is an instruction).
-
 **Q: Does `debug=3` corrupt worlds?**
-A: No, but it produces enormous logs (disk pressure). **Not measured - treated
+A: No, but it produces large logs (disk pressure). **Not measured - treated
 as a red line** (R3).
 
 ---
 
-## 6. Pro options (experimental, not for normal players)
+## 6. Create-world screen + global template
 
-> **WARNING**: this group rewrites the **noise input** of terrain generation -
-> terrain is morphed **everywhere** (not just far away). All defaults are strict
-> no-ops. Fresh/test worlds only. Consequences are yours (see USAGE red lines).
-
-| Key | Meaning | Default | Range | Consequence |
-|---|---|---|---|---|
-| `pro_sample_offset_x` | offset added to the noise input X (blocks) | `0` | finite | terrain shifts along X; non-zero = discontinuity with existing terrain |
-| `pro_sample_offset_z` | offset added to the noise input Z (blocks) | `0` | finite | same, Z axis |
-| `pro_sample_scale` | multiplier on the noise input X/Z | `1` | > 0, finite | >1 zooms features out, <1 in; breaks continuity |
-
-**Why the defaults must be no-ops**: they affect **all** terrain (including the
-spawn area). Any non-default value makes newly generated terrain discontinuous
-with old terrain - **do not** use them in normal saves.
-
-**Wrong-value consequence**: non-finite / scale <= 0 -> `POLICY VIOLATION` ->
-world load aborted.
-
----
-
-## 7. Test-harness keys (experiment / headless)
-
-> **WARNING**: these keys are **experiment / headless controls**, not normal
-> play options. `testgen_stop` **saves and halts the integrated server** after a
-> test; use **test worlds only**. Consequences are yours.
-
-These five keys used to exist only as JVM `-D` flags; they can now be written to
-the global template / world file, or filled in on the **Test** tab of the
-create-world screen.
-
-| Key | Default | Meaning | Consequence |
-|---|---|---|---|
-| `testgen` | `""` | Chunk regions to force-generate, format `cx,cz,n;cx,cz,n` (`n` = n x n region, default 1) | Prints a deterministic fingerprint: `wgHash` = SHA-256 of WORLD_SURFACE_WG + OCEAN_FLOOR_WG heightmaps + the quart biome grid, plus topY, biome and block probes. This is the A/B instrument |
-| `testgen_stop` | `false` | After testgen, wait `testgen_settle` ticks, then save and halt the integrated server | Scripted runs; **saves and terminates the game** |
-| `testgen_settle` | `200` | Settle ticks before the save | Larger is slower; too small may leave chunks unsettled |
-| `testspawn` | `false` | Run the spawn-search path headlessly | Reproduces world-entry failures (spawn-search anomalies) |
-| `spawnset` | `""` | Real coordinates `"x,y,z"` | Sets the real spawn and epoch together; empty string = no change |
-
-**How to use**:
-
-- A/B comparison: change one `worldgen_*` / `pro_*` key and compare the two
-  `wgHash` values - equal hashes mean identical terrain.
-- Crash reproduction: `testspawn=true` runs the spawn search headlessly; a stack
-  trace in the log reproduces it.
-- These keys also work as JVM `-D` flags: `-Dfarlands.testgen=...` (JVM wins
-  over the file, see section 3).
-
-**Wrong-value consequence**: malformed (`testgen` not `cx,cz,n;...`, `spawnset`
-not `x,y,z`, or negative `testgen_settle`) -> **`POLICY VIOLATION` -> JVM
-aborted**.
-
----
-
-## 8. Create-world screen + global template
-
-### 8.1 Tabs
+### 6.1 Tabs
 
 The create-world screen has three FarLands tabs; the choices are written to the
 world file before generation.
 
-- **FarLands**: `epoch_x`, `epoch_z`, `auto_relocate`, `relocate_margin`, `debug`
-- **Terrain**: `mode`, `worldgen_sample_mode`, `worldgen_sample_clamp`, `worldgen_far_threshold`, `pro_sample_offset_x`, `pro_sample_offset_z`, `pro_sample_scale`
-- **Test**: `testgen`, `testgen_stop`, `testgen_settle`, `testspawn`, `spawnset`
+- **FarLands**: `debug`, `fluid_tick_limit`
+- **Terrain**: `mode`
+- **Test**: `testgen`, `testgen_stop`, `testgen_settle`, `testspawn`
 
-The epoch can be chosen before creation - this is the solution to the "config is
-created on world entry but cannot be edited afterwards" contradiction.
 **"Save as global default"** writes the current tab values back to the global
 template.
 
@@ -603,17 +397,33 @@ template.
 - **Inputs stay disabled until you tick "I have read the manual and filled per it"**.
 - Language is automatic: Chinese for a Chinese game, English otherwise.
 
-### 8.2 Global template
+### 6.2 Global template
 
 - Path: `config\farlands-g1.properties` (Fabric config dir)
 - Auto-created at mod init (before any world), with documented defaults
 - New worlds (with or without the screen) inherit it
 - A dedicated server has no screen and uses the global template directly
 
-### 8.3 Changing an existing world
+### 6.3 Changing an existing world
 
 **Execute**: leave the world -> edit `<world>\farlands.properties` (or the
 global template) -> re-enter the world.
 
-**Configuration is never edited from inside a running world.** Prefer `/realtp`
-for the epoch; a manual edit desyncs generated chunks (see R1).
+**Configuration is never edited from inside a running world.** Retired epoch
+keys cannot be "made usable again": the current build has no such semantics,
+and their presence aborts the load (section 0.6).
+
+---
+
+## 7. Experimental switches (not config keys, default off)
+
+These switches are not written to `farlands.properties`; they are opt-in
+experimental capabilities, **not a user manual**:
+
+- `-Dfarlands.wide2560=true`: enable the 2560-bit identity patch set (wide
+  identity direction) while patching; off by default.
+- `-Dfarlands.y.window=true`: enable far-segment sidecar storage at runtime;
+  off by default (requires the wide2560 patch set).
+
+Both belong to the later wide-identity stage; behavior and limits follow the
+corresponding design notes.

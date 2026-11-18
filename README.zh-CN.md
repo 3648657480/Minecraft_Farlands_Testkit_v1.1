@@ -6,10 +6,12 @@
 > **1.0.0 有致命远域崩溃，请升级到最新版**（见 [CHANGELOG.md](CHANGELOG.md)）。
 > 启动横幅显示 `1.0.0` 的话就更新。
 
-> **状态**：G1 作为「可玩 / 可研究」版本**暂结项**（epoch / local 域路线已到其设计边界）。
+> **状态**：**epoch 架构已退役**（本地域 / 真实原点 / 归档重定位全部移除）。
+> 当前阶段是**宽身份 opt-in**：引擎走宽坐标方向，真实坐标传送/注入通道留待 P2。
 
-Minecraft 26.2 边境之地工具集：在**真实坐标**下探索到 2^63（终局 1e306）——
-不缩放、不假坐标、地形真实。
+一个 **26.3 移植**的边境之地工具集，方向是**宽坐标（宽身份）**——
+不缩放、不假坐标、地形真实。模组的目标是让 26.3 管线在正常坐标下与 26.2 G1 线行为一致，
+再把坐标身份与存储向远域推进。
 
 **玩家指南**：[中文](docs/USAGE.md) | [English](docs/USAGE.en.md)
 
@@ -23,18 +25,17 @@ Minecraft 26.2 边境之地工具集：在**真实坐标**下探索到 2^63（�
 
 ## 功能
 
-- **2^31 边界外可玩**：地形连贯、AABB/选取/挖掘/放置正常（E4）
-- **任意距离传送**：`/realtp` 真实坐标（命令方块可用），归档式重定位——
-  当前纪元归档、目标纪元恢复、中途从不生成（E5）
-- **BigInteger 精确坐标**：纪元精确存储、任意精度字符串解析
-  （`/realtp @p 1e1000 100 0` 有效）
-- **F3 真实坐标显示**：XYZ / Block / Chunk 显示真实坐标，超 double 精度自动切精确
-  BigInteger 值；另有 `Local (in-epoch)`、`Epoch ... Laps (2^31)`、`Real double ULP`
-  （量化步长）行；噪声读数改为真实坐标处采样
-- **世界创建时配置**：创建世界界面的三个 FarLands 标签页（FarLands / 地形 / 测试）
-  在生成任何地形前设定纪元、地形策略与无头测试工具键；新世界继承全局模板
-  （见 [配置指南](docs/CONFIG.md)）
-- **流体 tick 限流**：压力测试发现的递归流体 tick 爆炸守卫
+- **26.3 移植工具链**：ASM 补丁库 + 独立 CLI + Fabric 模组（mixins + 工具类）；
+  fork jar 按身份补丁（wide + continuity）打，epoch 标记补丁已退役。
+- **三态切换**（`mode=vanilla|native|aligned`）：原版 26.3 生成器、官方调试
+  "边境之地-Like"参照（跳过坐标折返 + 关流体）、或本引擎（宽身份方向）。
+  非法值会中止世界加载。
+- **配置 fail-fast**：7 个键（`mode`、`fluid_tick_limit`、`debug`、`testgen`、
+  `testgen_stop`、`testgen_settle`、`testspawn`）。世界配置里出现任何旧 epoch 键
+  即被拒（`POLICY VIOLATION` → `FarConfig.ConfigException`）；旧世界不迁移。
+- **流体 tick 限流**：压力测试发现的递归流体 tick 爆炸守卫。
+- **宽身份 opt-in（实验性，默认关）**：2560 身份（`-Dfarlands.wide2560`）与
+  远段 sidecar 存储（`-Dfarlands.y.window`）。属实验开关，不是用户手册。
 
 ## 环境要求
 
@@ -71,8 +72,8 @@ Minecraft 26.2 边境之地工具集：在**真实坐标**下探索到 2^63（�
    路径），或手动运行 `patcher-cli-<版本>.jar`——命令与路径注意事项见 [docs/USAGE.md](docs/USAGE.md) §1.1。
 3. **替换**：用 fork jar 作为该版本的 jar。
 4. **放模组**：把 `farlands-g1-mod-<版本>.jar` 放进 `mods/`。
-5. **启动**：横幅显示 `[FarLands-G1] <版本> epoch build` 即成功。
-6. **建世界**：在 FarLands 标签页设定纪元与地形选项。
+5. **启动**：横幅显示 `[FarLands-G1] <版本> no-epoch build (wide identity)` 即成功。
+6. **建世界**：在 FarLands 标签页选择 `mode` / 调试 / 流体 / 测试选项。
 
 完整流程见 [docs/USAGE.md](docs/USAGE.md)。
 
@@ -86,41 +87,22 @@ gradlew clean build
 
 ## 游戏内
 
-```
-/realtp <x> <y> <z>                用真实坐标传送自己
-/realtp <targets> <x> <y> <z>      传送实体（@p/@e/...；命令方块可用）
-```
+当前版本**没有传送命令**：`/realtp` 已随归档重定位一起移除，玩家无法到 int 范围之外。
+宽坐标传送属后续 P2 / 宽身份工作。
 
-超出窗口的目标会触发归档式重定位：当前纪元区块移到
-`world/farlands_epochs/`，目标纪元归档存在则恢复，中途从不生成。
-玩家落在新纪元的 local 原点——真实坐标不变，地形无缝。
+## 距离现象（历史记录）
 
-## 距离现象（直接去看，不用二分）
-
-游戏内 `/realtp <x> 100 0`（先把渲染距离降到 4–6）。以下坐标**与种子无关、可复现**：
-
-| 想看 | `/realtp <x> 100 0` |
-|---|---|
-| 量化起点 2⁵³ | `9007199254740992` |
-| 2⁵⁵ 规则条带 | `36028797018963968` |
-| 2⁵⁶ 平板 + 瓷砖 | `72057594037927936` |
-| 2⁶³ 均匀拼图 | `9223372036854775808` |
-| **边境之地「奶酪墙」（想看的那个）** | **`1808764368955220359643137`** |
-| 1e306 / double 极限 | `1e306` |
-
-（⚠️ 别去 k0 `1808764368955220493860864` 找墙——那里只有 256 平台；可见的奶酪墙在
-`1808764368955220359643137` = k0 − (2²⁷−1)。详见 `docs/EXPERIMENTS.md` §8.4。）
-
-（只有更早的弱层条带 ~2⁶⁰–2⁷⁵ 才随种子浮动，属研究用途。）
-
-测量过程、方法与实验条件见 [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md)。
-全部数值均为**特定实验条件下的特定结果**，不构成对外部记录的更正——
-红线见 [AGENTS.md](AGENTS.md)（R10）。
+2^53 起的远域阈值、k0 / 「奶酪墙」与 double 精度极限记录保留在
+[docs/EXPERIMENTS.md](docs/EXPERIMENTS.md) 与 [docs/PORT-26.3.md](docs/PORT-26.3.md)。
+它们是在已退役的 epoch 架构下取得的**特定实验条件下的特定结果**，不构成对外部记录的更正
+（R10）。当前版本无法传送到那里，不要把历史坐标当成当前可执行步骤。
 
 ## 文档
 
-- [docs/USAGE.md](docs/USAGE.md) / [docs/USAGE.en.md](docs/USAGE.en.md) - 玩家指南（安装、`/realtp`、配置入口、安全）
+- [docs/USAGE.md](docs/USAGE.md) / [docs/USAGE.en.md](docs/USAGE.en.md) - 玩家指南（安装、配置入口、安全）
 - [docs/CONFIG.md](docs/CONFIG.md) / [docs/CONFIG.en.md](docs/CONFIG.en.md) - 配置参考 + 预设组合
+- [docs/THREE-STATES.md](docs/THREE-STATES.md) - 三态（vanilla / native / aligned）
+- [docs/MIGRATION.md](docs/MIGRATION.md) - 迁移 / 换机 / 部署指南
 - [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md) - 实验协议、F0 结果、远域现象表
 - [docs/REVIEW.md](docs/REVIEW.md) - 架构复习（坐标域、机制）
 - [docs/ROADMAP.md](docs/ROADMAP.md) - 里程碑与教训
