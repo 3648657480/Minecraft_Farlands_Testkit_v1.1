@@ -156,6 +156,53 @@ public abstract class MinecraftServerTestGenMixin {
     private static void runTestGen(MinecraftServer self) {
         String spec = FarConfig.testgen();
         if (spec == null || spec.isEmpty()) return;
+        // P3/S4: 2560-bit section-key round-trip at 2^53 / 2^88 / 2^1016.
+        // Opt-in via -Dfarlands.testgen.sectionkey=1; needs the farlands.wide2560 patch set.
+        String sectionKeyProbe = System.getProperty("farlands.testgen.sectionkey");
+        if (sectionKeyProbe != null && !sectionKeyProbe.isEmpty()) {
+            for (int exp : new int[]{53, 88, 1016}) {
+                java.math.BigInteger v = java.math.BigInteger.ONE.shiftLeft(exp);
+                com.scalarwide.mc.integer.WideSectionKey2560 key =
+                    com.scalarwide.mc.integer.WideSectionKey2560.of(
+                        v, java.math.BigInteger.valueOf(4), v.negate());
+                com.scalarwide.mc.integer.WideSectionKey2560 back =
+                    com.scalarwide.mc.integer.WideSectionKey2560.fromByteArray(key.toByteArray());
+                boolean same = key.equals(back) && key.hashCode() == back.hashCode();
+                com.scalarwide.mc.integer.WideSectionKey2560 moved = key.neighbor(1, 0, -1);
+                com.scalarwide.mc.integer.WideSectionKey2560 expect =
+                    com.scalarwide.mc.integer.WideSectionKey2560.of(
+                        v.add(java.math.BigInteger.ONE), java.math.BigInteger.valueOf(4),
+                        v.negate().subtract(java.math.BigInteger.ONE));
+                boolean offset = moved.equals(expect);
+                System.out.println("[SECTIONKEY] exp=" + exp + " same=" + same
+                    + " offset=" + offset + " x=" + key.x());
+            }
+            // Patched-identity smoke test: the wide field/factory are added by the
+            // bytecode patches, so they are reached through reflection here.
+            try {
+                net.minecraft.core.SectionPos sp = net.minecraft.core.SectionPos.of(0, 0, 0);
+                Object wideSection = sp.getClass().getMethod("wideSection").invoke(sp);
+                net.minecraft.world.level.ChunkPos cp = new net.minecraft.world.level.ChunkPos(0, 0);
+                Object widePos = cp.getClass().getMethod("widePos").invoke(cp);
+                boolean spEq = sp.equals(net.minecraft.core.SectionPos.of(0, 0, 0))
+                    && sp.hashCode() == net.minecraft.core.SectionPos.of(0, 0, 0).hashCode();
+                boolean cpEq = cp.equals(new net.minecraft.world.level.ChunkPos(0, 0))
+                    && cp.hashCode() == new net.minecraft.world.level.ChunkPos(0, 0).hashCode();
+                java.math.BigInteger far = java.math.BigInteger.ONE.shiftLeft(53);
+                com.scalarwide.mc.integer.WideSectionKey2560 farKey =
+                    com.scalarwide.mc.integer.WideSectionKey2560.of(far, java.math.BigInteger.valueOf(4), far.negate());
+                net.minecraft.core.SectionPos farSp = (net.minecraft.core.SectionPos)
+                    net.minecraft.core.SectionPos.class
+                        .getMethod("of", com.scalarwide.mc.integer.WideSectionKey2560.class)
+                        .invoke(null, farKey);
+                Object backKey = farSp.getClass().getMethod("wideSection").invoke(farSp);
+                System.out.println("[SECTIONKEY] patched-identity sp=" + wideSection + " cp=" + widePos
+                    + " spEq=" + spEq + " cpEq=" + cpEq + " factorySame=" + farKey.equals(backKey));
+            } catch (Throwable t) {
+                System.out.println("[SECTIONKEY] patched-identity MISSING: " + t);
+            }
+            System.out.flush();
+        }
         ServerLevel level = farlands$testLevel(self);
         System.out.println("[FarLands-Test] dimension=" + level.dimension().identifier());
         System.out.flush();

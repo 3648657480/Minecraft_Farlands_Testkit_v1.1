@@ -41,7 +41,7 @@ public final class FarLandsPatcher {
      * to the patch set (not just the wide/continuity/epoch/unlock flags) must
      * bump it, otherwise dev runs silently reuse a stale patched jar.
      */
-    public static final int PATCH_REVISION = 10;
+    public static final int PATCH_REVISION = 11;
 
     private final List<ClassPatch> patches = new ArrayList<>();
     /** Skip tally (patch -> classes whose patch threw) for version-port mismatch reports. */
@@ -97,6 +97,13 @@ public final class FarLandsPatcher {
      */
     public static FarLandsPatcher createDefault(boolean wide, boolean continuity, boolean epoch,
             boolean unlock, boolean noiseDouble) {
+        return createDefault(wide, continuity, epoch, unlock, noiseDouble,
+            flag("farlands.wide2560", false));
+    }
+
+    /** Explicit variant that includes the 2560-bit identity gate (P3). */
+    public static FarLandsPatcher createDefault(boolean wide, boolean continuity, boolean epoch,
+            boolean unlock, boolean noiseDouble, boolean wide2560) {
         FarLandsPatcher p = new FarLandsPatcher();
         // 路线图隔离：每条线一个开关，只有通过交界点验收才并入默认构建。
         //   A 稳定线（默认）: 仅稳定性修复 + 访问器
@@ -107,6 +114,13 @@ public final class FarLandsPatcher {
         }
         if (epoch && !wide) {
             throw new IllegalArgumentException("farlands.epoch 依赖 farlands.wide（B 线容器宽化）");
+        }
+        // P3: 2560-bit identity (WideSectionKey2560 / WideChunkPos). Opt-in and NOT
+        // part of the default set: it replaces ChunkPos/SectionPos equals/hashCode
+        // with wide identity, which can reorder hash-based iteration (worldgen
+        // feature order), so it needs its own gate and its own oracle baseline.
+        if (wide2560 && !wide) {
+            throw new IllegalArgumentException("farlands.wide2560 依赖 farlands.wide（B 线容器宽化）");
         }
         p.register(continuity ? FunctionContextRealPatch.global() : FunctionContextRealPatch.noiseOnly());
         // 26.3: the density pipeline was rewritten; FunctionContextRealPatch's
@@ -123,6 +137,12 @@ public final class FarLandsPatcher {
             p.register(new ChunkPosPatch());
             p.register(new SectionPosPatch());
             p.register(new NoiseChunkPatch());
+            if (wide2560) {
+                // Identity layer runs AFTER the container widening: ChunkPosPatch
+                // adds the long fields / (JJ) constructor these patches rely on.
+                p.register(new ChunkPosWideIdentityPatch());
+                p.register(new SectionPosWideIdentityPatch());
+            }
         }
         if (epoch) {
             p.register(new ChunkPosEpochPatch());
