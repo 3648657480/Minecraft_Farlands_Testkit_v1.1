@@ -32,6 +32,23 @@ public class ClientPickProbeMixin {
         log("use");
     }
 
+    private static String chunkInfo(Minecraft mc, net.minecraft.core.BlockPos pp) {
+        var chunk = mc.level.getChunkSource().getChunk(pp.getX() >> 4, pp.getZ() >> 4,
+            net.minecraft.world.level.chunk.status.ChunkStatus.FULL, false);
+        if (chunk == null) {
+            return "null";
+        }
+        int nonEmpty = 0;
+        for (int i = 0; i < chunk.getSections().length; i++) {
+            var section = chunk.getSection(i);
+            if (section != null && !section.hasOnlyAir()) {
+                nonEmpty++;
+            }
+        }
+        return "pos=" + chunk.getPos().x() + "," + chunk.getPos().z()
+            + " secs=" + chunk.getSections().length + " nonEmpty=" + nonEmpty
+            + " direct=" + chunk.getBlockState(pp);
+    }
     private void log(String kind) {
         if (!Boolean.getBoolean("farlands.testgen.picklog")) {
             return;
@@ -48,7 +65,8 @@ public class ClientPickProbeMixin {
             detail += " playerChunk=" + mc.player.chunkPosition().x() + "," + mc.player.chunkPosition().z()
                 + " hasChunk=" + mc.level.getChunkSource().hasChunk(pp.getX() >> 4, pp.getZ() >> 4)
                 + " below=" + mc.level.getBlockState(pp.below())
-                + " y66=" + mc.level.getBlockState(new net.minecraft.core.BlockPos(pp.getX(), 66, pp.getZ()));
+                + " y66=" + mc.level.getBlockState(new net.minecraft.core.BlockPos(pp.getX(), 66, pp.getZ()))
+                + " chunkInfo=" + chunkInfo(mc, pp);
         }
         System.out.println("[PICK] " + kind + " hit=" + detail);
         System.out.flush();

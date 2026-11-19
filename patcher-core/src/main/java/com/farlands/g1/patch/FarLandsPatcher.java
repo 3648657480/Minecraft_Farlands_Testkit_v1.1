@@ -41,7 +41,7 @@ public final class FarLandsPatcher {
      * to the patch set (not just the wide/continuity/epoch/unlock flags) must
      * bump it, otherwise dev runs silently reuse a stale patched jar.
      */
-    public static final int PATCH_REVISION = 12;
+    public static final int PATCH_REVISION = 13;
 
     private final List<ClassPatch> patches = new ArrayList<>();
     /** Skip tally (patch -> classes whose patch threw) for version-port mismatch reports. */
@@ -125,6 +125,10 @@ public final class FarLandsPatcher {
             p.register(new BlockPosPatch());
             p.register(new ChunkPosPatch());
             p.register(new SectionPosPatch());
+            // Hard horizontal world bound (ChunkPos.isValid). Without this every
+            // block read beyond ~33.55M blocks returns VOID_AIR, which breaks ray
+            // tracing / interactions even though chunks render and collide.
+            p.register(new WorldBoundsPatch());
             if (wide2560) {
                 // Identity layer runs AFTER the container widening: ChunkPosPatch
                 // adds the long fields / (JJ) constructor these patches rely on.
