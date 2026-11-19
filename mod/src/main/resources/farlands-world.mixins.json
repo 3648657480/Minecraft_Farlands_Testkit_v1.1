@@ -6,6 +6,8 @@
     "mixins": [
         "MinecraftServerConfigMixin",
         "InteractProbeMixin",
+        "NeighborLogMixin",
+        "ChunkSetBlockLogMixin",
         "CommandsWideMixin",
         "NoiseBasedChunkGeneratorWideOriginMixin",
         "ChunkMapFarChunkLoadMixin",

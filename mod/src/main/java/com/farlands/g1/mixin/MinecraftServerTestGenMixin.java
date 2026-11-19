@@ -363,6 +363,47 @@ public abstract class MinecraftServerTestGenMixin {
                 t.printStackTrace(System.out);
             }
             System.out.flush();
+        }        if (System.getProperty("farlands.testgen.neighbor") != null && !farlands$payloadProbeRan) {
+            farlands$payloadProbeRan = true;
+            try {
+                for (int[] c : new int[][]{{6250000, 0}, {0, 0}}) {
+                    level.getChunk(c[0], c[1],
+                        net.minecraft.world.level.chunk.status.ChunkStatus.FULL, true);
+                    int bx = c[0] * 16 + 8;
+                    int bz = c[1] * 16 + 8;
+                    var base = new net.minecraft.core.BlockPos(bx, 70, bz);
+                    level.setBlock(base, net.minecraft.world.level.block.Blocks.STONE.defaultBlockState(), 3);
+                    level.setBlock(base.above(),
+                        net.minecraft.world.level.block.Blocks.TORCH.defaultBlockState(), 3);
+                    boolean before = level.getBlockState(base.above())
+                        .is(net.minecraft.world.level.block.Blocks.TORCH);
+                    level.removeBlock(base, false);
+                    boolean after = level.getBlockState(base.above())
+                        .is(net.minecraft.world.level.block.Blocks.TORCH);
+                    System.out.println("[NEIGHBOR] chunk=" + c[0] + "," + c[1]
+                        + " torchBefore=" + before + " torchAfterRemoveSupport=" + after
+                        + " (expect after=false)");
+                }
+            } catch (Throwable t) {
+                System.out.println("[NEIGHBOR] FAILED " + t);
+                t.printStackTrace(System.out);
+            }
+            System.out.flush();
+        }        if (System.getProperty("farlands.testgen.chunkposvalid") != null && !farlands$payloadProbeRan) {
+            farlands$payloadProbeRan = true;
+            try {
+                int max = net.minecraft.world.level.chunk.status.ChunkPyramid.MAX_CHUNK_COORDINATE_VALUE;
+                int[] cs = {1875000, 6250000, 33554431, 67108863};
+                StringBuilder sb = new StringBuilder("max=" + max);
+                for (int c : cs) {
+                    sb.append(" [").append(c).append(" valid=")
+                      .append(net.minecraft.world.level.ChunkPos.isValid(c, 0)).append(']');
+                }
+                System.out.println("[CHUNKPOSVALID] " + sb);
+            } catch (Throwable t) {
+                System.out.println("[CHUNKPOSVALID] FAILED " + t);
+            }
+            System.out.flush();
         }        if (System.getProperty("farlands.testgen.blockpospack") != null && !farlands$payloadProbeRan) {
             farlands$payloadProbeRan = true;
             try {
