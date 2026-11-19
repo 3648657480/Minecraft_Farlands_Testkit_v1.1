@@ -44,8 +44,7 @@ public class NeighborLogMixin {
     @Inject(method = "updateNeighborsAt", at = @At("HEAD"))
     private void farlands$logNeighbors(BlockPos pos, Block source, Orientation orientation,
             CallbackInfo ci) {
-        if (Boolean.getBoolean("farlands.testgen.nblog")
-                && NEIGHBOR_LOG_BUDGET.incrementAndGet() <= 40) {
+        if (far(pos)) {
             System.out.println("[NB] updateNeighborsAt pos=" + pos + " source=" + source);
             System.out.flush();
         }
@@ -60,9 +59,6 @@ public class NeighborLogMixin {
             System.out.flush();
         }
     }
-
-    private static final java.util.concurrent.atomic.AtomicInteger NEIGHBOR_LOG_BUDGET =
-        new java.util.concurrent.atomic.AtomicInteger();
 
     private static boolean far(BlockPos pos) {
         return Math.abs((long) pos.getX() - 100000008L) <= 8
