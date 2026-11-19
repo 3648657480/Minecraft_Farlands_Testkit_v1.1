@@ -363,6 +363,30 @@ public abstract class MinecraftServerTestGenMixin {
                 t.printStackTrace(System.out);
             }
             System.out.flush();
+        }        if (System.getProperty("farlands.testgen.blockpospack") != null && !farlands$payloadProbeRan) {
+            farlands$payloadProbeRan = true;
+            try {
+                long[] values = {
+                    33554431L, 33554432L, 67108863L, 67108864L, 100000000L
+                };
+                StringBuilder sb = new StringBuilder();
+                boolean ok = true;
+                for (long v : values) {
+                    int x = (int) v;
+                    var pos = new net.minecraft.core.BlockPos(x, 64, -x);
+                    long key = pos.asLong();
+                    int rx = net.minecraft.core.BlockPos.getX(key);
+                    int rz = net.minecraft.core.BlockPos.getZ(key);
+                    boolean same = rx == x && rz == -x;
+                    ok &= same;
+                    sb.append('[').append(x).append("->").append(rx).append(',').append(rz)
+                      .append(" ok=").append(same).append(']');
+                }
+                System.out.println("[BLOCKPOSPACK] all=" + ok + " " + sb);
+            } catch (Throwable t) {
+                System.out.println("[BLOCKPOSPACK] FAILED " + t);
+            }
+            System.out.flush();
         }        if (System.getProperty("farlands.testgen.sectionpack") != null && !farlands$payloadProbeRan) {
             farlands$payloadProbeRan = true;
             try {

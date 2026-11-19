@@ -4,15 +4,13 @@
     "package": "com.farlands.g1.mixin",
     "compatibilityLevel": "JAVA_21",
     "client": [
-        "CreateWorldScreenMixin",
-        "TitleScreenMixin",
-        "ScreenAccessor",
         "ClientPacketListenerWidePayloadMixin",
         "ClientScreenshotProbeMixin",
+        "DebugRendererWideGizmoMixin",
         "ClientDemoMixin",
         "CameraDemoMixin",
         "ClientTeleportProbeMixin",
-        "DebugRendererWideGizmoMixin"
+        "ClientPickProbeMixin"
     ],
     "injectors": { "defaultRequire": 1 }
 }
