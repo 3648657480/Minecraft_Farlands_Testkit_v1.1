@@ -24,7 +24,7 @@ public class NeighborLogMixin {
         if (far(pos) && Boolean.getBoolean("farlands.testgen.nblog")) {
             Level self = (Level) (Object) this;
             System.out.println("[NB] setBlock pos=" + pos + " state=" + state.getBlock()
-                + " flags=" + flags + " inValid=" + self.isInValidBounds(pos)
+                + " flags=" + flags + " recursion=" + recursion + " inValid=" + self.isInValidBounds(pos)
                 + " chunk=" + (self.getChunkAt(pos) == null ? "null" : "ok")
                 + " chunkPos=" + self.getChunkAt(pos).getPos().x() + "," + self.getChunkAt(pos).getPos().z());
             System.out.flush();

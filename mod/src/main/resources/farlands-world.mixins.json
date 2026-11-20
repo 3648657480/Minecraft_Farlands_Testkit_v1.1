@@ -9,6 +9,8 @@
         "NeighborLogMixin",
         "LevelAccessorNeighborLogMixin",
         "ServerLevelNeighborLogMixin",
+        "TorchShapeLogMixin",
+        "ShapeUpdateLogMixin",
         "ChunkSetBlockLogMixin",
         "CommandsWideMixin",
         "NoiseBasedChunkGeneratorWideOriginMixin",
