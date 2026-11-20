@@ -41,7 +41,7 @@ public final class FarLandsPatcher {
      * to the patch set (not just the wide/continuity/epoch/unlock flags) must
      * bump it, otherwise dev runs silently reuse a stale patched jar.
      */
-    public static final int PATCH_REVISION = 14;
+    public static final int PATCH_REVISION = 16;
 
     private final List<ClassPatch> patches = new ArrayList<>();
     /** Skip tally (patch -> classes whose patch threw) for version-port mismatch reports. */
@@ -123,6 +123,7 @@ public final class FarLandsPatcher {
         if (wide) {
             p.register(new Vec3iWidePatch());
             p.register(new BlockPosPatch());
+            p.register(new BlockPosPackingPatch());
             p.register(new ChunkPosPatch());
             p.register(new SectionPosPatch());
             // Hard horizontal world bound (ChunkPos.isValid). Without this every

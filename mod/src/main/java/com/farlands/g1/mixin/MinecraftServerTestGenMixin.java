@@ -378,6 +378,96 @@ public abstract class MinecraftServerTestGenMixin {
                 t.printStackTrace(System.out);
             }
             System.out.flush();
+        }        String edit = System.getProperty("farlands.testgen.editpersist");
+        if (edit != null && !edit.isEmpty() && !farlands$payloadProbeRan) {
+            farlands$payloadProbeRan = true;
+            try {
+                String[] p = edit.split(",");
+                int cx = Integer.parseInt(p[0].trim());
+                int cz = Integer.parseInt(p[1].trim());
+                boolean write = p.length > 2 && "write".equals(p[2].trim());
+                var chunk = level.getChunk(cx, cz,
+                    net.minecraft.world.level.chunk.status.ChunkStatus.FULL, true);
+                var pos = new net.minecraft.core.BlockPos(cx * 16 + 8, 100, cz * 16 + 8);
+                if (write) {
+                    chunk.setBlockState(pos,
+                        net.minecraft.world.level.block.Blocks.STONE.defaultBlockState(), 3);
+                    System.out.println("[EDIT] write pos=" + pos + " now="
+                        + level.getBlockState(pos).getBlock() + " unsaved=" + chunk.isUnsaved());
+                } else {
+                    System.out.println("[EDIT] read pos=" + pos + " now="
+                        + level.getBlockState(pos).getBlock());
+                }
+            } catch (Throwable t) {
+                System.out.println("[EDIT] FAILED " + t);
+                t.printStackTrace(System.out);
+            }
+            System.out.flush();
+        }        String scan = System.getProperty("farlands.testgen.scanarea");
+        if (scan != null && !scan.isEmpty() && !farlands$payloadProbeRan) {
+            farlands$payloadProbeRan = true;
+            try {
+                String[] p = scan.split(",");
+                int ccx = Integer.parseInt(p[0].trim());
+                int ccz = Integer.parseInt(p[1].trim());
+                int r = Integer.parseInt(p[2].trim());
+                int doors = 0;
+                int unpaired = 0;
+                int plants = 0;
+                int plantUnpaired = 0;
+                StringBuilder samples = new StringBuilder();
+                for (int dx = -r; dx <= r; dx++) {
+                    for (int dz = -r; dz <= r; dz++) {
+                        var chunk = level.getChunk(ccx + dx, ccz + dz,
+                            net.minecraft.world.level.chunk.status.ChunkStatus.FULL, true);
+                        int baseX = (ccx + dx) * 16;
+                        int baseZ = (ccz + dz) * 16;
+                        for (int lx = 0; lx < 16; lx++) {
+                            for (int lz = 0; lz < 16; lz++) {
+                                for (int y = level.getMinY(); y < level.getMaxY(); y++) {
+                                    var state = chunk.getBlockState(
+                                        new net.minecraft.core.BlockPos(baseX + lx, y, baseZ + lz));
+                                    var block = state.getBlock();
+                                    if (block instanceof net.minecraft.world.level.block.DoorBlock) {
+                                        doors++;
+                                        boolean lower = state.getValue(
+                                            net.minecraft.world.level.block.DoorBlock.HALF)
+                                            == net.minecraft.world.level.block.state.properties.DoubleBlockHalf.LOWER;
+                                        var partner = chunk.getBlockState(new net.minecraft.core.BlockPos(
+                                            baseX + lx, lower ? y + 1 : y - 1, baseZ + lz));
+                                        if (!(partner.getBlock() instanceof net.minecraft.world.level.block.DoorBlock)) {
+                                            unpaired++;
+                                            if (samples.length() < 400) {
+                                                samples.append('[').append(baseX + lx).append(',').append(y)
+                                                    .append(',').append(baseZ + lz).append(lower ? 'L' : 'U')
+                                                    .append(" partner=").append(partner.getBlock()).append(']');
+                                            }
+                                        }
+                                    } else if (block instanceof net.minecraft.world.level.block.DoublePlantBlock) {
+                                        plants++;
+                                        boolean lower = state.getValue(
+                                            net.minecraft.world.level.block.DoublePlantBlock.HALF)
+                                            == net.minecraft.world.level.block.state.properties.DoubleBlockHalf.LOWER;
+                                        var partner = chunk.getBlockState(new net.minecraft.core.BlockPos(
+                                            baseX + lx, lower ? y + 1 : y - 1, baseZ + lz));
+                                        if (!(partner.getBlock() instanceof net.minecraft.world.level.block.DoublePlantBlock)) {
+                                            plantUnpaired++;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                System.out.println("[SCAN] center=" + ccx + "," + ccz + " r=" + r
+                    + " doors=" + doors + " unpairedDoors=" + unpaired
+                    + " plants=" + plants + " unpairedPlants=" + plantUnpaired
+                    + " samples=" + samples);
+            } catch (Throwable t) {
+                System.out.println("[SCAN] FAILED " + t);
+                t.printStackTrace(System.out);
+            }
+            System.out.flush();
         }        if (System.getProperty("farlands.testgen.playerdoor") != null && !farlands$payloadProbeRan) {
             farlands$payloadProbeRan = true;
             try {
@@ -496,7 +586,7 @@ public abstract class MinecraftServerTestGenMixin {
                 boolean ok = true;
                 for (long v : values) {
                     int x = (int) v;
-                    var pos = new net.minecraft.core.BlockPos(x, 64, -x);
+                    var pos = new net.minecraft.core.BlockPos(x, 200, -x);
                     long key = pos.asLong();
                     int rx = net.minecraft.core.BlockPos.getX(key);
                     int rz = net.minecraft.core.BlockPos.getZ(key);
@@ -504,6 +594,14 @@ public abstract class MinecraftServerTestGenMixin {
                     ok &= same;
                     sb.append('[').append(x).append("->").append(rx).append(',').append(rz)
                       .append(" ok=").append(same).append(']');
+                }
+                try {
+                    var fh = net.minecraft.core.BlockPos.class.getDeclaredField("PACKED_HORIZONTAL_LENGTH");
+                    var fy = net.minecraft.core.BlockPos.class.getDeclaredField("PACKED_Y_LENGTH");
+                    fh.setAccessible(true); fy.setAccessible(true);
+                    System.out.println("[BLOCKPOSPACK] packedH=" + fh.getInt(null) + " packedY=" + fy.getInt(null));
+                } catch (Throwable rt) {
+                    System.out.println("[BLOCKPOSPACK] refl failed " + rt);
                 }
                 System.out.println("[BLOCKPOSPACK] all=" + ok + " " + sb);
             } catch (Throwable t) {

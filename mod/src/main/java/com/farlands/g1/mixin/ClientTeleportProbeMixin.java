@@ -53,6 +53,13 @@ public class ClientTeleportProbeMixin {
             int result = server.getCommands().getDispatcher().execute(command,
                 server.createCommandSourceStack());
             System.out.println("[CLIENTTP] result=" + result + " cmd=" + command);
+            var sl = server.overworld();
+            int tcx = ((int) Math.floor(Double.parseDouble(p[0].trim()))) >> 4;
+            int tcz = ((int) Math.floor(Double.parseDouble(p[2].trim()))) >> 4;
+            var tchunk = sl.getChunk(tcx, tcz);
+            System.out.println("[CLIENTTP] playerChunk=" + tcx + "," + tcz
+                + " fullStatus=" + (tchunk == null ? "null" : tchunk.getFullStatus())
+                + " loaded=" + (tchunk != null));
         } catch (Throwable t) {
             System.out.println("[CLIENTTP] FAILED " + t);
             t.printStackTrace(System.out);
