@@ -27,6 +27,11 @@ public abstract class MinecraftServerTestGenMixin {
     @Unique
     private static boolean farlands$testgenDone = false;
 
+    @Unique
+    private static net.minecraft.core.BlockPos farlands$pendingNeighborPos;
+    @Unique
+    private static int farlands$pendingNeighborTicks;
+
     @Inject(method = "tickServer", at = @At("HEAD"))
     private void farlands$testgen(BooleanSupplier hasTime, CallbackInfo ci) {
         MinecraftServer self = (MinecraftServer) (Object) this;
@@ -37,6 +42,16 @@ public abstract class MinecraftServerTestGenMixin {
         if (!farlands$spawnSearchDone) {
             farlands$spawnSearchDone = true;
             runSpawnSearch(self);
+        }
+        if (farlands$pendingNeighborPos != null) {
+            farlands$pendingNeighborTicks++;
+            if (farlands$pendingNeighborTicks >= 5) {
+                var lvl = self.overworld();
+                System.out.println("[NEIGHBOR] afterTicks=5 pos=" + farlands$pendingNeighborPos
+                    + " state=" + lvl.getBlockState(farlands$pendingNeighborPos).getBlock());
+                System.out.flush();
+                farlands$pendingNeighborPos = null;
+            }
         }
         if (farlands$saveCountdown > 0) {
             farlands$saveCountdown--;
@@ -380,8 +395,16 @@ public abstract class MinecraftServerTestGenMixin {
                     level.removeBlock(base, false);
                     boolean after = level.getBlockState(base.above())
                         .is(net.minecraft.world.level.block.Blocks.TORCH);
+                    if (c[0] != 0) {
+                        farlands$pendingNeighborPos = base.above();
+                        farlands$pendingNeighborTicks = 0;
+                    }
+                    var stateAfter = level.getBlockState(base);
                     System.out.println("[NEIGHBOR] chunk=" + c[0] + "," + c[1]
                         + " torchBefore=" + before + " torchAfterRemoveSupport=" + after
+                        + " stateAfter=" + stateAfter.getBlock()
+                        + " refEqAir=" + (stateAfter == net.minecraft.world.level.block.Blocks.AIR.defaultBlockState())
+                        + " status=" + level.getChunkAt(base).getFullStatus()
                         + " (expect after=false)");
                 }
             } catch (Throwable t) {

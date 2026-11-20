@@ -23,9 +23,16 @@ public class ChunkSetBlockLogMixin {
         }
         if (Math.abs((long) pos.getX() - 100000008L) <= 8
             && Math.abs((long) pos.getZ() - 8L) <= 8) {
+            var chunk = (net.minecraft.world.level.chunk.LevelChunk) (Object) this;
+            int sectionIndex = chunk.getSectionIndex(pos.getY());
+            int localY = pos.getY() & 15;
             System.out.println("[NB] chunkSetBlockState pos=" + pos + " to=" + state.getBlock()
                 + " flags=" + flags + " old=" + (cir.getReturnValue() == null ? "null"
-                    : cir.getReturnValue().getBlock()));
+                    : cir.getReturnValue().getBlock())
+                + " secIdx=" + sectionIndex
+                + " localY=" + localY
+                + " secState=" + chunk.getSection(sectionIndex)
+                    .getBlockState(pos.getX() & 15, localY, pos.getZ() & 15).getBlock());
             System.out.flush();
         }
     }

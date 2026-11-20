@@ -8,6 +8,7 @@
         "InteractProbeMixin",
         "NeighborLogMixin",
         "LevelAccessorNeighborLogMixin",
+        "ServerLevelNeighborLogMixin",
         "ChunkSetBlockLogMixin",
         "CommandsWideMixin",
         "NoiseBasedChunkGeneratorWideOriginMixin",
