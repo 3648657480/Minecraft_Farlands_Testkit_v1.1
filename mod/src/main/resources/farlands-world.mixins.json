@@ -12,6 +12,7 @@
         "TorchShapeLogMixin",
         "ShapeUpdateLogMixin",
         "ServerLevelFarShapePatchMixin",
+        "GameModeBreakLogMixin",
         "ChunkSetBlockLogMixin",
         "CommandsWideMixin",
         "NoiseBasedChunkGeneratorWideOriginMixin",

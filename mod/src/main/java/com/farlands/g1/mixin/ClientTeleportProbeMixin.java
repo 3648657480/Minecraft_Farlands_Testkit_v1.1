@@ -19,14 +19,23 @@ public class ClientTeleportProbeMixin {
 
     @Unique private int farlands$tpTicks;
     @Unique private boolean farlands$tpDone;
+    @Unique private Object farlands$lastLevel;
 
     @Inject(method = "tick", at = @At("TAIL"))
     private void farlands$teleport(CallbackInfo ci) {
         String spec = System.getProperty("farlands.testgen.clienttp");
-        if (spec == null || spec.isEmpty() || farlands$tpDone) {
+        if (spec == null || spec.isEmpty()) {
             return;
         }
         Minecraft mc = (Minecraft) (Object) this;
+        if (mc.level != farlands$lastLevel) {
+            farlands$lastLevel = mc.level;
+            farlands$tpTicks = 0;
+            farlands$tpDone = false;
+        }
+        if (farlands$tpDone) {
+            return;
+        }
         if (mc.level == null || mc.player == null || mc.getSingleplayerServer() == null) {
             return;
         }

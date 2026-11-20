@@ -378,6 +378,65 @@ public abstract class MinecraftServerTestGenMixin {
                 t.printStackTrace(System.out);
             }
             System.out.flush();
+        }        if (System.getProperty("farlands.testgen.playerdoor") != null && !farlands$payloadProbeRan) {
+            farlands$payloadProbeRan = true;
+            try {
+                var profile = new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "TestPlayer");
+                var sp = new net.minecraft.server.level.ServerPlayer(self, level, profile,
+                    net.minecraft.server.level.ClientInformation.createDefault());
+                sp.setGameMode(net.minecraft.world.level.GameType.CREATIVE);
+                int bx = 6250000 * 16 + 8;
+                int bz = 8;
+                sp.setPos(bx + 0.5, 70, bz + 0.5);
+                var base = new net.minecraft.core.BlockPos(bx, 70, bz);
+                var lower = net.minecraft.world.level.block.Blocks.OAK_DOOR.defaultBlockState()
+                    .setValue(net.minecraft.world.level.block.DoorBlock.HALF,
+                        net.minecraft.world.level.block.state.properties.DoubleBlockHalf.LOWER)
+                    .setValue(net.minecraft.world.level.block.DoorBlock.FACING,
+                        net.minecraft.core.Direction.NORTH);
+                var upper = lower.setValue(net.minecraft.world.level.block.DoorBlock.HALF,
+                    net.minecraft.world.level.block.state.properties.DoubleBlockHalf.UPPER);
+                level.setBlock(base, lower, 3);
+                level.setBlock(base.above(), upper, 3);
+                boolean removed = sp.gameMode.destroyBlock(base.above());
+                boolean lowerGone = !level.getBlockState(base).is(net.minecraft.world.level.block.Blocks.OAK_DOOR);
+                System.out.println("[PLAYERDOOR] destroyResult=" + removed + " lowerGone=" + lowerGone
+                    + " topState=" + level.getBlockState(base.above()).getBlock());
+            } catch (Throwable t) {
+                System.out.println("[PLAYERDOOR] FAILED " + t);
+                t.printStackTrace(System.out);
+            }
+            System.out.flush();
+        }        if (System.getProperty("farlands.testgen.door") != null && !farlands$payloadProbeRan) {
+            farlands$payloadProbeRan = true;
+            try {
+                for (int[] c : new int[][]{{6250000, 0}, {0, 0}}) {
+                    level.getChunk(c[0], c[1],
+                        net.minecraft.world.level.chunk.status.ChunkStatus.FULL, true);
+                    int bx = c[0] * 16 + 8;
+                    int bz = c[1] * 16 + 8;
+                    var base = new net.minecraft.core.BlockPos(bx, 70, bz);
+                    var lower = net.minecraft.world.level.block.Blocks.OAK_DOOR.defaultBlockState()
+                        .setValue(net.minecraft.world.level.block.DoorBlock.HALF,
+                            net.minecraft.world.level.block.state.properties.DoubleBlockHalf.LOWER)
+                        .setValue(net.minecraft.world.level.block.DoorBlock.FACING,
+                            net.minecraft.core.Direction.NORTH);
+                    var upper = lower.setValue(net.minecraft.world.level.block.DoorBlock.HALF,
+                        net.minecraft.world.level.block.state.properties.DoubleBlockHalf.UPPER);
+                    level.setBlock(base, lower, 3);
+                    level.setBlock(base.above(), upper, 3);
+                    boolean bothPlaced = level.getBlockState(base).is(net.minecraft.world.level.block.Blocks.OAK_DOOR)
+                        && level.getBlockState(base.above()).is(net.minecraft.world.level.block.Blocks.OAK_DOOR);
+                    level.destroyBlock(base.above(), false);
+                    boolean lowerGone = !level.getBlockState(base).is(net.minecraft.world.level.block.Blocks.OAK_DOOR);
+                    System.out.println("[DOOR] chunk=" + c[0] + " bothPlaced=" + bothPlaced
+                        + " lowerGoneAfterUpperBreak=" + lowerGone);
+                }
+            } catch (Throwable t) {
+                System.out.println("[DOOR] FAILED " + t);
+                t.printStackTrace(System.out);
+            }
+            System.out.flush();
         }        if (System.getProperty("farlands.testgen.neighbor") != null && !farlands$payloadProbeRan) {
             farlands$payloadProbeRan = true;
             try {

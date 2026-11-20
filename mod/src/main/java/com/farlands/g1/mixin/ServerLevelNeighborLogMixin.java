@@ -15,9 +15,8 @@ public class ServerLevelNeighborLogMixin {
     @Inject(method = "updateNeighborsAt(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/Block;)V",
         at = @At("HEAD"))
     private void farlands$logServerNeighbors(BlockPos pos, Block source, CallbackInfo ci) {
-        if (Boolean.getBoolean("farlands.testgen.nblog")
-            && Math.abs((long) pos.getX() - 100000008L) <= 8
-            && Math.abs((long) pos.getZ() - 8L) <= 8) {
+        if (com.farlands.g1.util.NeighborLogGate.take()
+            && (Math.abs((long) pos.getX()) > 30_000_000L || Math.abs((long) pos.getZ()) > 30_000_000L)) {
             System.out.println("[NB] serverLevelUpdateNeighbors pos=" + pos + " source=" + source);
             System.out.flush();
         }

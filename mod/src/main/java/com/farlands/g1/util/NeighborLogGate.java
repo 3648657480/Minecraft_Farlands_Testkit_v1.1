@@ -1,20 +1,20 @@
-package com.farlands.g1.mixin;
+package com.farlands.g1.util;
 
 import java.util.concurrent.atomic.AtomicInteger;
 
-/** Shared budget for neighbour-update diagnostic logging (plain class, not a mixin). */
-final class NeighborLogGate {
+/** Shared budget for far-coordinate diagnostic logging (plain class, not a mixin). */
+public final class NeighborLogGate {
 
     private static final AtomicInteger BUDGET = new AtomicInteger();
 
     private NeighborLogGate() {
     }
 
-    static boolean enabled() {
+    public static boolean enabled() {
         return Boolean.getBoolean("farlands.testgen.nblog");
     }
 
-    static boolean take() {
+    public static boolean take() {
         return enabled() && BUDGET.incrementAndGet() <= 60;
     }
 }

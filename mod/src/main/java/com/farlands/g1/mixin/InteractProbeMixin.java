@@ -40,6 +40,17 @@ public abstract class InteractProbeMixin {
         log("useItem", this.player.blockPosition());
     }
 
+    @Inject(method = "handleInteract", at = @At("HEAD"))
+    private void farlands$interact(net.minecraft.network.protocol.game.ServerboundInteractPacket packet, CallbackInfo ci) {
+        var entity = this.player.level().getEntity(packet.entityId());
+        System.out.println("[PLAYER] handleInteract id=" + packet.entityId()
+            + " action=" + packet.usingSecondaryAction()
+            + " playerPos=" + this.player.blockPosition()
+            + " entity=" + (entity == null ? "null" : entity.getType() + "@" + entity.blockPosition())
+            + " distance=" + (entity == null ? "-" : String.format("%.2f", this.player.distanceTo(entity))));
+        System.out.flush();
+    }
+
     private void log(String kind, BlockPos pos) {
         if (!Boolean.getBoolean("farlands.testgen.interactlog")) {
             return;
