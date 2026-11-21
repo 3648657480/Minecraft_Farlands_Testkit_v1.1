@@ -10,7 +10,8 @@
         "ClientDemoMixin",
         "CameraDemoMixin",
         "ClientTeleportProbeMixin",
-        "ClientPickProbeMixin"
+        "ClientPickProbeMixin",
+        "ClientBlockUpdateLogMixin"
     ],
     "injectors": { "defaultRequire": 1 }
 }
