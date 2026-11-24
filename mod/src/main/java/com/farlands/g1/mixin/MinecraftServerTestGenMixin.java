@@ -43,7 +43,6 @@ public abstract class MinecraftServerTestGenMixin {
             farlands$spawnSearchDone = true;
             runSpawnSearch(self);
         }
-        com.farlands.g1.util.FarEditProbe.tick(self.overworld());
         if (farlands$pendingNeighborPos != null) {
             farlands$pendingNeighborTicks++;
             if (farlands$pendingNeighborTicks >= 5) {

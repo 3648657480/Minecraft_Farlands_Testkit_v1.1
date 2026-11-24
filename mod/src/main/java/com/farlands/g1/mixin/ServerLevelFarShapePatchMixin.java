@@ -28,11 +28,6 @@ public class ServerLevelFarShapePatchMixin {
             && Math.abs((long) pos.getZ()) <= 30_000_000L) {
             return;
         }
-        if (com.farlands.g1.util.NeighborLogGate.take()) {
-            System.out.println("[PATCH] farShapeUpdate pos=" + pos
-                + " state=" + self.getBlockState(pos).getBlock());
-            System.out.flush();
-        }
         self.getBlockState(pos).updateNeighbourShapes(self, pos, 2, 511);
     }
 }
