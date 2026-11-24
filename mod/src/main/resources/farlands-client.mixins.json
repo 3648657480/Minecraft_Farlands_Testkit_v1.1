@@ -9,9 +9,6 @@
         "DebugRendererWideGizmoMixin",
         "ClientDemoMixin",
         "CameraDemoMixin",
-        "ClientTeleportProbeMixin",
-        "ClientPickProbeMixin",
-        "ClientBlockUpdateLogMixin"
-    ],
+        "ClientTeleportProbeMixin"],
     "injectors": { "defaultRequire": 1 }
 }
