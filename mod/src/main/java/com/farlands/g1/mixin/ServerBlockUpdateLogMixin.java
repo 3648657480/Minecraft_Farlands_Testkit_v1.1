@@ -12,6 +12,18 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(ServerLevel.class)
 public class ServerBlockUpdateLogMixin {
 
+    @Inject(method = "sendBlockUpdated", at = @At(
+        value = "INVOKE",
+        target = "Lnet/minecraft/server/level/ServerChunkCache;blockChanged(Lnet/minecraft/core/BlockPos;)V",
+        shift = At.Shift.AFTER))
+    private void farlands$afterBlockChanged(BlockPos pos, BlockState oldState,
+            BlockState newState, int flags, CallbackInfo ci) {
+        if (com.farlands.g1.util.NeighborLogGate.enabled()
+            && Math.abs((long) pos.getX()) > 30_000_000L) {
+            System.out.println("[SENDBLOCK] afterBlockChanged pos=" + pos);
+            System.out.flush();
+        }
+    }
     @Inject(method = "sendBlockUpdated", at = @At("HEAD"))
     private void farlands$logSendBlockUpdated(BlockPos pos, BlockState oldState,
             BlockState newState, int flags, CallbackInfo ci) {
