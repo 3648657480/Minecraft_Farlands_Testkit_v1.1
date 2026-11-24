@@ -24,6 +24,9 @@ public class GameModeBreakLogMixin {
 
     @Inject(method = "destroyBlock", at = @At("HEAD"))
     private void farlands$logDestroy(BlockPos pos, CallbackInfoReturnable<Boolean> cir) {
+        if (!com.farlands.g1.util.NeighborLogGate.enabled()) {
+            return;
+        }
         BlockState state = this.level.getBlockState(pos);
         farlands$partnerHalf = null;
         if (state.getBlock() instanceof DoorBlock) {
@@ -37,6 +40,9 @@ public class GameModeBreakLogMixin {
 
     @Inject(method = "destroyBlock", at = @At("RETURN"))
     private void farlands$logDestroyResult(BlockPos pos, CallbackInfoReturnable<Boolean> cir) {
+        if (!com.farlands.g1.util.NeighborLogGate.enabled()) {
+            return;
+        }
         System.out.println("[PLAYER] destroyBlockResult pos=" + pos + " result=" + cir.getReturnValue());
         System.out.flush();
         if (com.farlands.g1.util.NeighborLogGate.enabled()) {

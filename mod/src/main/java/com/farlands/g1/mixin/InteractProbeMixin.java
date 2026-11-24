@@ -42,6 +42,9 @@ public abstract class InteractProbeMixin {
 
     @Inject(method = "handleInteract", at = @At("HEAD"))
     private void farlands$interact(net.minecraft.network.protocol.game.ServerboundInteractPacket packet, CallbackInfo ci) {
+        if (!Boolean.getBoolean("farlands.testgen.interactlog")) {
+            return;
+        }
         var entity = this.player.level().getEntity(packet.entityId());
         System.out.println("[PLAYER] handleInteract id=" + packet.entityId()
             + " action=" + packet.usingSecondaryAction()
