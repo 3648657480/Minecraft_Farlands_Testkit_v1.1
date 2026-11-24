@@ -15,6 +15,7 @@
         "GameModeBreakLogMixin",
         "ServerBlockUpdateLogMixin",
         "ChunkBroadcastLogMixin",
+        "ServerChunkCacheLogMixin",
         "ChunkSetBlockLogMixin",
         "CommandsWideMixin",
         "NoiseBasedChunkGeneratorWideOriginMixin",
