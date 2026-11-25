@@ -68,7 +68,7 @@
 
 - 目标：2^31−1 方块（±2,147,483,647）。
 - 身份策略：对象键（`ChunkPos`/`SectionPos`/`BlockPos` 的 equals/hashCode），`pack()/asLong()` 仅保留给网络/NBT/旧 API 桥接。
-- **G-W1a 已实施**：`WorldBoundsPatch` 的 `MAX_CHUNK_COORDINATE_VALUE` 67,108,863 → **134,217,727**（=2^31−1 方块 / 16）。\n- **G-W1a 实测通过（2026-11-25，真实客户端，1e8）**：地形渲染、碰撞、走动正常。\n- **G-W1b 已实施**：`BlockPos.STREAM_CODEC`/`FriendlyByteBuf.writeBlockPos/readBlockPos` 改 3×int（幽灵方块、门半截、交互错位消失）；`BlockPos.asLong/of` 远坐标合成键（光照斑纹、红石间歇失效消失）。\n- 下一步：SectionPos 27 位键在 1.07e9 方块处到顶，需对象/合成键（W1c）；随后 2^31−1 seam 测试与重载一致性。
+- **G-W1a 已实施**：`WorldBoundsPatch` 的 `MAX_CHUNK_COORDINATE_VALUE` 67,108,863 → **134,217,727**（=2^31−1 方块 / 16）。\n- **G-W1a 实测通过（2026-11-25，真实客户端，1e8）**：地形渲染、碰撞、走动正常。\n- **G-W1b 已实施**：`BlockPos.STREAM_CODEC`/`FriendlyByteBuf.writeBlockPos/readBlockPos` 改 3×int（幽灵方块、门半截、交互错位消失）；`BlockPos.asLong/of` 远坐标合成键（光照斑纹、红石间歇失效消失）。\n- **G-W1c 已实施（2026-11-25）**：`SectionPos.asLong` 由 27+27+10 改为 **28+28+8**（覆盖 2^31−1 方块，不再需要合成键）；超远结构放置短路（`FarStructureSkipPatch`，避免 WorldGenRegion 越界卡死）；1.2e9 实测通过（渲染含低 Y、碰撞、方块、光照、红石）。\n- 已知限制：1.07e9 以外暂无结构/矿脉（结构放置未宽化）。\n- 下一步：存档退出重进一致性（sidecar/NBT 里的远坐标）、2^31−1 边界 seam、默认指纹回归。
   预期：1e8 可生成/渲染/走动；拆放方块与交互**可能仍坏**（BlockPos 打包仍是 27 位），这是 W1b 的范围。
 
 ## 6. 后续（W1b+）

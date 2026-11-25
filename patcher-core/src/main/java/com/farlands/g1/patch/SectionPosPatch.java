@@ -12,21 +12,18 @@ import org.objectweb.asm.tree.MethodNode;
 import org.objectweb.asm.tree.VarInsnNode;
 
 /**
- * Repacks {@code SectionPos.asLong} from 22+22+20 bits to 27+27+10 bits
- * (x: bits 37-63, z: bits 10-36, y: bits 0-9).
+ * Repacks {@code SectionPos.asLong} from 22+22+20 bits to 28+28+8 bits.
  *
- * <p>The packed key is only produced and consumed through the SectionPos
- * accessors, so the layout change is transparent to the whole game. It
- * extends the section-key addressing from 2^22 sections (67M blocks) to
- * 2^26 sections (1.07G blocks), and aligns the key wrap exactly with the
- * +/-2^31 block boundary of the int domain. Y keeps 10 bits (+/-512
- * sections, far beyond any world height).</p>
+ * <p>Layout: x in bits 36-63, z in bits 8-35, y in bits 0-7. A 28-bit signed
+ * coordinate reaches 134,217,727 sections = 2,147,483,632 blocks, which covers
+ * the whole int block domain (2^31-1) without any synthetic key table. Y keeps
+ * 8 bits (+/-128 sections), far beyond the 320-block world height.</p>
  */
 public final class SectionPosPatch implements ClassPatch {
 
     private static final String TARGET = "net/minecraft/core/SectionPos";
-    private static final long X_MASK = 0x7FFFFFFL; // 27 bits
-    private static final long Y_MASK = 0x3FFL;     // 10 bits
+    private static final long X_MASK = 0xFFFFFFFL; // 28 bits
+    private static final long Y_MASK = 0xFFL;      // 8 bits
 
     @Override
     public boolean matches(String internalName) {
@@ -38,42 +35,42 @@ public final class SectionPosPatch implements ClassPatch {
         ClassNode node = new ClassNode();
         new ClassReader(original).accept(node, 0);
 
-        // publish the widened wrap so the mod can adapt its epoch math
         if (node.fields.stream().noneMatch(f -> "farlands$wrap".equals(f.name))) {
             node.fields.add(new org.objectweb.asm.tree.FieldNode(
                 Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC | Opcodes.ACC_FINAL,
                 "farlands$wrap", "I", null, 134217728));
         }
 
-        rewrite(node, "asLong", "(III)J", pack());        rewrite(node, "x", "(J)I", new InsnList() {{
+        rewrite(node, "asLong", "(III)J", pack());
+        rewrite(node, "x", "(J)I", new InsnList() {{
             add(new VarInsnNode(Opcodes.LLOAD, 0));
-            add(new IntInsnNode(Opcodes.BIPUSH, 37));
+            add(new IntInsnNode(Opcodes.BIPUSH, 36));
             add(new InsnNode(Opcodes.LSHR));
             add(new InsnNode(Opcodes.L2I));
             add(new InsnNode(Opcodes.IRETURN));
         }});
         rewrite(node, "z", "(J)I", new InsnList() {{
             add(new VarInsnNode(Opcodes.LLOAD, 0));
-            add(new IntInsnNode(Opcodes.BIPUSH, 27));
+            add(new IntInsnNode(Opcodes.BIPUSH, 28));
             add(new InsnNode(Opcodes.LSHL));
-            add(new IntInsnNode(Opcodes.BIPUSH, 37));
+            add(new IntInsnNode(Opcodes.BIPUSH, 36));
             add(new InsnNode(Opcodes.LSHR));
             add(new InsnNode(Opcodes.L2I));
             add(new InsnNode(Opcodes.IRETURN));
         }});
         rewrite(node, "y", "(J)I", new InsnList() {{
             add(new VarInsnNode(Opcodes.LLOAD, 0));
-            add(new IntInsnNode(Opcodes.BIPUSH, 54));
+            add(new IntInsnNode(Opcodes.BIPUSH, 56));
             add(new InsnNode(Opcodes.LSHL));
-            add(new IntInsnNode(Opcodes.BIPUSH, 54));
+            add(new IntInsnNode(Opcodes.BIPUSH, 56));
             add(new InsnNode(Opcodes.LSHR));
             add(new InsnNode(Opcodes.L2I));
             add(new InsnNode(Opcodes.IRETURN));
         }});
-        // column key: zero the y bits (bits 0-9 in the widened layout)
+        // column key: zero the y bits (bits 0-7)
         rewrite(node, "getZeroNode", "(J)J", new InsnList() {{
             add(new VarInsnNode(Opcodes.LLOAD, 0));
-            add(new LdcInsnNode(-1024L));
+            add(new LdcInsnNode(-256L));
             add(new InsnNode(Opcodes.LAND));
             add(new InsnNode(Opcodes.LRETURN));
         }});
@@ -87,13 +84,13 @@ public final class SectionPosPatch implements ClassPatch {
         InsnList il = new InsnList();
         il.add(new InsnNode(Opcodes.LCONST_0));
         il.add(new VarInsnNode(Opcodes.LSTORE, 3));
-        // x << 37
+        // x << 36
         il.add(new VarInsnNode(Opcodes.LLOAD, 3));
         il.add(new VarInsnNode(Opcodes.ILOAD, 0));
         il.add(new InsnNode(Opcodes.I2L));
         il.add(new LdcInsnNode(X_MASK));
         il.add(new InsnNode(Opcodes.LAND));
-        il.add(new IntInsnNode(Opcodes.BIPUSH, 37));
+        il.add(new IntInsnNode(Opcodes.BIPUSH, 36));
         il.add(new InsnNode(Opcodes.LSHL));
         il.add(new InsnNode(Opcodes.LOR));
         il.add(new VarInsnNode(Opcodes.LSTORE, 3));
@@ -105,13 +102,13 @@ public final class SectionPosPatch implements ClassPatch {
         il.add(new InsnNode(Opcodes.LAND));
         il.add(new InsnNode(Opcodes.LOR));
         il.add(new VarInsnNode(Opcodes.LSTORE, 3));
-        // z << 10
+        // z << 8
         il.add(new VarInsnNode(Opcodes.LLOAD, 3));
         il.add(new VarInsnNode(Opcodes.ILOAD, 2));
         il.add(new InsnNode(Opcodes.I2L));
         il.add(new LdcInsnNode(X_MASK));
         il.add(new InsnNode(Opcodes.LAND));
-        il.add(new IntInsnNode(Opcodes.BIPUSH, 10));
+        il.add(new IntInsnNode(Opcodes.BIPUSH, 8));
         il.add(new InsnNode(Opcodes.LSHL));
         il.add(new InsnNode(Opcodes.LOR));
         il.add(new VarInsnNode(Opcodes.LSTORE, 3));

@@ -11,7 +11,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(BlockPos.class)
 public class BlockPosWideKeyMixin {
 
-    @Inject(method = "asLong", at = @At("HEAD"), cancellable = true)
+    @Inject(method = "asLong()J", at = @At("HEAD"), cancellable = true)
     private void farlands$asLong(CallbackInfoReturnable<Long> cir) {
         BlockPos self = (BlockPos) (Object) this;
         if (FarBlockKeys.far(self.getX(), self.getY(), self.getZ())) {

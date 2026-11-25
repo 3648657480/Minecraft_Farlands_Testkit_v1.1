@@ -136,6 +136,7 @@ public final class FarLandsPatcher {
             // tracing / interactions even though chunks render and collide.
             p.register(new WorldBoundsPatch());
             p.register(new BlockPosCodecPatch());
+            p.register(new FarStructureSkipPatch());
             p.register(new HorizontalLimitPatch());
             if (wide2560) {
                 // Identity layer runs AFTER the container widening: ChunkPosPatch
