@@ -68,7 +68,7 @@
 
 - 目标：2^31−1 方块（±2,147,483,647）。
 - 身份策略：对象键（`ChunkPos`/`SectionPos`/`BlockPos` 的 equals/hashCode），`pack()/asLong()` 仅保留给网络/NBT/旧 API 桥接。
-- **G-W1a 已实施**：`WorldBoundsPatch` 的 `MAX_CHUNK_COORDINATE_VALUE` 67,108,863 → **134,217,727**（=2^31−1 方块 / 16）。
+- **G-W1a 已实施**：`WorldBoundsPatch` 的 `MAX_CHUNK_COORDINATE_VALUE` 67,108,863 → **134,217,727**（=2^31−1 方块 / 16）。\n- **G-W1a 实测通过（2026-11-25，真实客户端，1e8）**：地形渲染、碰撞、走动正常。\n- **G-W1b 已实施**：`BlockPos.STREAM_CODEC`/`FriendlyByteBuf.writeBlockPos/readBlockPos` 改 3×int（幽灵方块、门半截、交互错位消失）；`BlockPos.asLong/of` 远坐标合成键（光照斑纹、红石间歇失效消失）。\n- 下一步：SectionPos 27 位键在 1.07e9 方块处到顶，需对象/合成键（W1c）；随后 2^31−1 seam 测试与重载一致性。
   预期：1e8 可生成/渲染/走动；拆放方块与交互**可能仍坏**（BlockPos 打包仍是 27 位），这是 W1b 的范围。
 
 ## 6. 后续（W1b+）

@@ -135,6 +135,7 @@ public final class FarLandsPatcher {
             // block read beyond ~33.55M blocks returns VOID_AIR, which breaks ray
             // tracing / interactions even though chunks render and collide.
             p.register(new WorldBoundsPatch());
+            p.register(new BlockPosCodecPatch());
             p.register(new HorizontalLimitPatch());
             if (wide2560) {
                 // Identity layer runs AFTER the container widening: ChunkPosPatch
