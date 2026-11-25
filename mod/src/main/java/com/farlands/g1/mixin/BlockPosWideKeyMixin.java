@@ -14,8 +14,11 @@ public class BlockPosWideKeyMixin {
     @Inject(method = "asLong()J", at = @At("HEAD"), cancellable = true)
     private void farlands$asLong(CallbackInfoReturnable<Long> cir) {
         BlockPos self = (BlockPos) (Object) this;
-        if (FarBlockKeys.far(self.getX(), self.getY(), self.getZ())) {
-            cir.setReturnValue(FarBlockKeys.keyFor(self.getX(), self.getY(), self.getZ()));
+        long lx = ((Vec3iLongAccessor) self).farlands$getLongX();
+        long ly = ((Vec3iLongAccessor) self).farlands$getLongY();
+        long lz = ((Vec3iLongAccessor) self).farlands$getLongZ();
+        if (FarBlockKeys.far(lx, ly, lz)) {
+            cir.setReturnValue(FarBlockKeys.keyFor(lx, ly, lz));
         }
     }
 
