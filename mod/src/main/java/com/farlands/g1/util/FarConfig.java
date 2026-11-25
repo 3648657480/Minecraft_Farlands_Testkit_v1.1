@@ -32,6 +32,16 @@ public final class FarConfig {
     private static volatile boolean wideChunkSave = false;
     private static volatile boolean f3Farlands = true;
     private static volatile boolean f3V264 = true;
+    private static volatile double f3Scale = 0.6;
+    private static volatile boolean f3HwInfo = true;
+    private static volatile String f3Lang = "auto";
+    private static volatile boolean f3Sidecar = true;
+    private static volatile boolean f3Bookmarks = true;
+    private static volatile boolean f3Copy = true;
+    private static volatile boolean f3Generator = true;
+    private static volatile boolean f3GroupEnvironment = false;
+    private static volatile boolean f3GroupOptions = false;
+    private static volatile boolean f3SplitXyz = true;
     private static volatile boolean f3ExactCoords = true;
     private static volatile boolean farBlockForward = true;
     private static volatile boolean farAttackFallback = true;
@@ -52,7 +62,9 @@ public final class FarConfig {
 
     /** Global keys: written to the global template only. */
     private static final String[] GLOBAL_KEYS = {
-        "debug", "f3_v264", "f3_farlands", "f3_exact_coords",
+        "debug", "f3_v264", "f3_scale", "f3_split_xyz", "f3_hw_info", "f3_lang",
+        "f3_sidecar", "f3_bookmarks", "f3_copy", "f3_generator",
+        "f3_group_environment", "f3_group_options", "f3_farlands", "f3_exact_coords",
         "far_block_forward", "far_attack_fallback", "far_item_pickup", "far_border_fix",
         "testgen", "testgen_stop", "testgen_settle", "testgen_spawn"
     };
@@ -80,6 +92,16 @@ public final class FarConfig {
         wideChunkSave = false;
         f3Farlands = true;
         f3V264 = true;
+        f3Scale = 0.6;
+        f3HwInfo = true;
+        f3Lang = "auto";
+        f3Sidecar = true;
+        f3Bookmarks = true;
+        f3Copy = true;
+        f3Generator = true;
+        f3GroupEnvironment = false;
+        f3GroupOptions = false;
+        f3SplitXyz = true;
         f3ExactCoords = true;
         farBlockForward = true;
         farAttackFallback = true;
@@ -149,6 +171,16 @@ public final class FarConfig {
         override(global, "farlands.testgen.settle", "testgen_settle");
         override(global, "farlands.testgen.spawn", "testgen_spawn");
         override(global, "farlands.f3_v264", "f3_v264");
+        override(global, "farlands.f3_scale", "f3_scale");
+        override(global, "farlands.f3_split_xyz", "f3_split_xyz");
+        override(global, "farlands.f3_hw_info", "f3_hw_info");
+        override(global, "farlands.f3_lang", "f3_lang");
+        override(global, "farlands.f3_sidecar", "f3_sidecar");
+        override(global, "farlands.f3_bookmarks", "f3_bookmarks");
+        override(global, "farlands.f3_copy", "f3_copy");
+        override(global, "farlands.f3_generator", "f3_generator");
+        override(global, "farlands.f3_group_environment", "f3_group_environment");
+        override(global, "farlands.f3_group_options", "f3_group_options");
         override(global, "farlands.f3_farlands", "f3_farlands");
         override(global, "farlands.f3_exact_coords", "f3_exact_coords");
         override(global, "farlands.far_block_forward", "far_block_forward");
@@ -178,6 +210,16 @@ public final class FarConfig {
             testgenSpawn = Boolean.parseBoolean(global.getProperty("testgen_spawn", "false"));
             wideChunkSave = Boolean.parseBoolean(world.getProperty("wide_chunk_save", "false"));
             f3V264 = Boolean.parseBoolean(global.getProperty("f3_v264", "true"));
+            f3Scale = Double.parseDouble(global.getProperty("f3_scale", "0.6"));
+            f3SplitXyz = Boolean.parseBoolean(global.getProperty("f3_split_xyz", "true"));
+            f3HwInfo = Boolean.parseBoolean(global.getProperty("f3_hw_info", "true"));
+            f3Lang = global.getProperty("f3_lang", "auto").trim();
+            f3Sidecar = Boolean.parseBoolean(global.getProperty("f3_sidecar", "true"));
+            f3Bookmarks = Boolean.parseBoolean(global.getProperty("f3_bookmarks", "true"));
+            f3Copy = Boolean.parseBoolean(global.getProperty("f3_copy", "true"));
+            f3Generator = Boolean.parseBoolean(global.getProperty("f3_generator", "true"));
+            f3GroupEnvironment = Boolean.parseBoolean(global.getProperty("f3_group_environment", "false"));
+            f3GroupOptions = Boolean.parseBoolean(global.getProperty("f3_group_options", "false"));
             f3Farlands = Boolean.parseBoolean(global.getProperty("f3_farlands", "true"));
             f3ExactCoords = Boolean.parseBoolean(global.getProperty("f3_exact_coords", "true"));
             farBlockForward = Boolean.parseBoolean(global.getProperty("far_block_forward", "true"));
@@ -254,6 +296,16 @@ public final class FarConfig {
         p.setProperty("debug", "0");
         p.setProperty("f3_farlands", "true");
         p.setProperty("f3_v264", "true");
+        p.setProperty("f3_scale", "0.6");
+        p.setProperty("f3_split_xyz", "true");
+        p.setProperty("f3_hw_info", "true");
+        p.setProperty("f3_lang", "auto");
+        p.setProperty("f3_sidecar", "true");
+        p.setProperty("f3_bookmarks", "true");
+        p.setProperty("f3_copy", "true");
+        p.setProperty("f3_generator", "true");
+        p.setProperty("f3_group_environment", "false");
+        p.setProperty("f3_group_options", "false");
         p.setProperty("f3_exact_coords", "true");
         p.setProperty("far_block_forward", "true");
         p.setProperty("far_attack_fallback", "true");
@@ -349,6 +401,22 @@ public final class FarConfig {
             sb.append("f3_farlands=").append(p.getProperty("f3_farlands", "true")).append('\n');
             sb.append("# 26.4-style two-column debug screen\n");
             sb.append("f3_v264=").append(p.getProperty("f3_v264", "true")).append('\n');
+            sb.append("# global scale of the 26.4-style screen (0.5 - 1.0)\n");
+            sb.append("f3_scale=").append(p.getProperty("f3_scale", "0.6")).append('\n');
+            sb.append("# show CPU/GPU/resolution instead of OS/Java\n");
+            sb.append("f3_hw_info=").append(p.getProperty("f3_hw_info", "true")).append('\n');
+            sb.append("# F3 language: auto | zh | en\n");
+            sb.append("f3_lang=").append(p.getProperty("f3_lang", "auto")).append('\n');
+            sb.append("# sidecar status / recent far bookmarks / F3+C copy\n");
+            sb.append("f3_sidecar=").append(p.getProperty("f3_sidecar", "true")).append('\n');
+            sb.append("f3_bookmarks=").append(p.getProperty("f3_bookmarks", "true")).append('\n');
+            sb.append("f3_copy=").append(p.getProperty("f3_copy", "true")).append('\n');
+            sb.append("f3_generator=").append(p.getProperty("f3_generator", "true")).append('\n');
+            sb.append("# optional groups (default off to save space)\n");
+            sb.append("f3_group_environment=").append(p.getProperty("f3_group_environment", "false")).append('\n');
+            sb.append("f3_group_options=").append(p.getProperty("f3_group_options", "false")).append('\n');
+            sb.append("# split X/Y/Z (and exact values) onto separate lines\n");
+            sb.append("f3_split_xyz=").append(p.getProperty("f3_split_xyz", "true")).append('\n');
             sb.append("# exact decimal coordinates + precision estimate in F3\n");
             sb.append("f3_exact_coords=").append(p.getProperty("f3_exact_coords", "true")).append('\n');
             sb.append('\n');
@@ -480,6 +548,104 @@ public final class FarConfig {
     /** Global: use the 26.4-style debug screen. */
     public static boolean f3V264() {
         return f3V264;
+    }
+
+    /** Global: show the environment group (rain/thunder). */
+    public static boolean f3GroupEnvironment() {
+        String v = System.getProperty("farlands.f3_group_environment");
+        if (v == null && globalTemplate != null) {
+            v = globalTemplate.getProperty("f3_group_environment");
+        }
+        return v == null ? f3GroupEnvironment : Boolean.parseBoolean(v.trim());
+    }
+
+    /** Global: show the FarLands options group. */
+    public static boolean f3GroupOptions() {
+        String v = System.getProperty("farlands.f3_group_options");
+        if (v == null && globalTemplate != null) {
+            v = globalTemplate.getProperty("f3_group_options");
+        }
+        return v == null ? f3GroupOptions : Boolean.parseBoolean(v.trim());
+    }
+
+    /** Global: show the worldgen (generator) group. */
+    public static boolean f3Generator() {
+        String v = System.getProperty("farlands.f3_generator");
+        if (v == null && globalTemplate != null) {
+            v = globalTemplate.getProperty("f3_generator");
+        }
+        return v == null ? f3Generator : Boolean.parseBoolean(v.trim());
+    }
+
+    /** Global: show sidecar status for the current chunk. */
+    public static boolean f3Sidecar() {
+        String v = System.getProperty("farlands.f3_sidecar");
+        if (v == null && globalTemplate != null) {
+            v = globalTemplate.getProperty("f3_sidecar");
+        }
+        return v == null ? f3Sidecar : Boolean.parseBoolean(v.trim());
+    }
+
+    /** Global: record and show recent far-coordinate bookmarks. */
+    public static boolean f3Bookmarks() {
+        String v = System.getProperty("farlands.f3_bookmarks");
+        if (v == null && globalTemplate != null) {
+            v = globalTemplate.getProperty("f3_bookmarks");
+        }
+        return v == null ? f3Bookmarks : Boolean.parseBoolean(v.trim());
+    }
+
+    /** Global: F3+C copies teleport command and identity keys. */
+    public static boolean f3Copy() {
+        String v = System.getProperty("farlands.f3_copy");
+        if (v == null && globalTemplate != null) {
+            v = globalTemplate.getProperty("f3_copy");
+        }
+        return v == null ? f3Copy : Boolean.parseBoolean(v.trim());
+    }
+
+    /** Global: language for the F3 screen: auto | zh | en. */
+    public static String f3Lang() {
+        String v = System.getProperty("farlands.f3_lang");
+        if (v == null && globalTemplate != null) {
+            v = globalTemplate.getProperty("f3_lang");
+        }
+        return v == null ? f3Lang : v.trim();
+    }
+
+    /** Global: show CPU/GPU/resolution instead of OS/Java. */
+    public static boolean f3HwInfo() {
+        String v = System.getProperty("farlands.f3_hw_info");
+        if (v == null && globalTemplate != null) {
+            v = globalTemplate.getProperty("f3_hw_info");
+        }
+        return v == null ? f3HwInfo : Boolean.parseBoolean(v.trim());
+    }
+
+    /** Global: split XYZ into one line per axis. */
+    public static boolean f3SplitXyz() {
+        String v = System.getProperty("farlands.f3_split_xyz");
+        if (v == null && globalTemplate != null) {
+            v = globalTemplate.getProperty("f3_split_xyz");
+        }
+        return v == null ? f3SplitXyz : Boolean.parseBoolean(v.trim());
+    }
+
+    /** Global: scale of the 26.4-style debug screen (clamped 0.5 - 1.0). */
+    public static double f3Scale() {
+        String v = System.getProperty("farlands.f3_scale");
+        if (v == null && globalTemplate != null) {
+            v = globalTemplate.getProperty("f3_scale");
+        }
+        double d = f3Scale;
+        if (v != null) {
+            try {
+                d = Double.parseDouble(v.trim());
+            } catch (NumberFormatException ignored) {
+                // keep last known value
+            }
+        }
+        return Math.max(0.5, Math.min(1.0, d));
     }
 
     /** Global: show exact decimal coordinates in F3. */

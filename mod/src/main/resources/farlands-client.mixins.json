@@ -15,7 +15,8 @@
         "ScreenAccessor",
         "ClientTeleportProbeMixin",
         "FarDebugLinesMixin",
-        "FarDebugScreenMixin"
+        "FarDebugScreenMixin",
+        "FarCopyKeyMixin"
     ],
     "injectors": { "defaultRequire": 1 }
 }

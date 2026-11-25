@@ -29,9 +29,50 @@ public class FarLandsSettingsScreen extends Screen {
 
     private static final String[][] CATEGORIES = {
         {"\u5e38\u89c4", "General"},
+        {"\u8c03\u8bd5\u5c4f\u5e55", "Debug screen"},
     };
 
     private static final java.util.List<FarLandsOption> OPTIONS = java.util.List.of(
+        new FarLandsOption("f3_lang", "F3 \u8bed\u8a00", "F3 language",
+            "auto \u8ddf\u968f\u6e38\u620f / zh \u4e2d\u6587 / en English",
+            "auto follows the game / zh Chinese / en English",
+            FarLandsOption.Type.ENUM, FarLandsOption.Scope.GLOBAL, "auto", "auto", "zh", "en"),
+        new FarLandsOption("f3_group_environment", "\u663e\u793a\u73af\u5883\u7ec4", "Show environment group",
+            "\u5728 F3 \u663e\u793a\u96e8/\u96f7\u884c\uff08\u9ed8\u8ba4\u5173\uff09",
+            "Show rain/thunder in F3 (default off)",
+            FarLandsOption.Type.BOOL, FarLandsOption.Scope.GLOBAL, "false"),
+        new FarLandsOption("f3_group_options", "\u663e\u793a\u8fdc\u57df\u9009\u9879\u7ec4", "Show options group",
+            "\u5728 F3 \u663e\u793a\u8fdc\u57df\u5f00\u5173\u72b6\u6001\uff08\u9ed8\u8ba4\u5173\uff09",
+            "Show the FarLands option states in F3 (default off)",
+            FarLandsOption.Type.BOOL, FarLandsOption.Scope.GLOBAL, "false"),
+        new FarLandsOption("f3_generator", "\u751f\u6210\u5668\u680f", "Generator group",
+            "\u5728 F3 \u663e\u793a\u751f\u6210\u5668\u7c7b\u578b\u3001\u79cd\u5b50\u3001\u9ad8\u5ea6\u8303\u56f4",
+            "Show generator type, seed and Y range in F3",
+            FarLandsOption.Type.BOOL, FarLandsOption.Scope.GLOBAL, "true"),
+        new FarLandsOption("f3_sidecar", "\u4fa7\u8f66\u72b6\u6001", "Sidecar status",
+            "\u5728 F3 \u663e\u793a\u5f53\u524d\u533a\u5757\u662f\u5426\u5df2\u6709\u4fa7\u8f66\u6570\u636e",
+            "Show whether the current chunk has sidecar data",
+            FarLandsOption.Type.BOOL, FarLandsOption.Scope.GLOBAL, "true"),
+        new FarLandsOption("f3_bookmarks", "\u8fdc\u57df\u4e66\u7b7e", "Far bookmarks",
+            "\u8bb0\u5f55\u6700\u8fd1 5 \u4e2a\u8fdc\u57df\u5750\u6807\u5e76\u5728 F3 \u663e\u793a",
+            "Record the last 5 far coordinates and show them in F3",
+            FarLandsOption.Type.BOOL, FarLandsOption.Scope.GLOBAL, "true"),
+        new FarLandsOption("f3_copy", "F3+C \u590d\u5236", "F3+C copy",
+            "F3+C \u590d\u5236 /\u200btp \u547d\u4ee4\u4e0e\u8eab\u4efd\u952e",
+            "F3+C copies a /tp command plus identity keys",
+            FarLandsOption.Type.BOOL, FarLandsOption.Scope.GLOBAL, "true"),
+        new FarLandsOption("f3_hw_info", "CPU/GPU/\u5206\u8fa8\u7387", "CPU/GPU/Resolution",
+            "System \u680f\u663e\u793a CPU / GPU / \u5206\u8fa8\u7387\uff08\u5426\u5219\u663e\u793a Java / OS\uff09",
+            "Show CPU / GPU / resolution in System (otherwise Java / OS)",
+            FarLandsOption.Type.BOOL, FarLandsOption.Scope.GLOBAL, "true"),
+        new FarLandsOption("f3_split_xyz", "XYZ \u5206\u884c", "Split XYZ",
+            "\u5c06 X / Y / Z \u548c Exact \u5404\u81ea\u5360\u4e00\u884c\uff0c\u907f\u514d\u88ab\u622a\u65ad",
+            "Put X/Y/Z and exact values on their own lines",
+            FarLandsOption.Type.BOOL, FarLandsOption.Scope.GLOBAL, "true"),
+        new FarLandsOption("f3_scale", "F3 \u7f29\u653e", "F3 scale",
+            "26.4 \u98ce\u683c\u8c03\u8bd5\u5c4f\u7684\u5168\u5c40\u7f29\u653e\uff080.5-1.0\uff09",
+            "Global scale of the 26.4-style screen (0.5-1.0)",
+            FarLandsOption.Type.TEXT, FarLandsOption.Scope.GLOBAL, "0.8"),
         new FarLandsOption("f3_farlands", "F3 FarLands \u5206\u7ec4", "F3 FarLands group",
                         "\u5728 F3 \u5de6\u680f\u663e\u793a FarLands \u5206\u7ec4",
                         "Show the FarLands group in F3",
@@ -225,7 +266,7 @@ public class FarLandsSettingsScreen extends Screen {
     }
 
     private static int family(String key) {
-        return 0;
+        return key.startsWith("f3_") ? 1 : 0;
     }
 
     private void saveAll() {

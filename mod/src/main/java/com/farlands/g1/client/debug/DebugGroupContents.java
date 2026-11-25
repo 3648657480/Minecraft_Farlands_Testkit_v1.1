@@ -69,7 +69,7 @@ public record DebugGroupContents(DebugGroup group, List<String> lines, List<Fact
             fullHeight += LINE_HEIGHT;
         }
 
-        int maxWidth = scaledScreenWidth / 2 - 8;
+        int maxWidth = (int) (scaledScreenWidth * 0.36);
         if (fullWidth > maxWidth) {
             fullWidth = maxWidth;
         }
