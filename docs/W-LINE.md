@@ -90,7 +90,7 @@
 - G-W2d：渲染相机相对（shader 里只放相对偏移）。
 - G-W2e：2^31 / 2^32 / 2^40 / 2^53 seam 与默认指纹。
 
-**风险**：int API 迁移面极大（BlockPos 引用点 1646），必须用编译错误驱动逐个改，不能半宽半窄混跑。
+**2^31 边界取证（2026-11-25，jstack）**：在 2,147,484,000（> int 上限 353）传送后卡死。Server thread 阻塞在 `ServerChunkCache.getChunk`（`BlockCollisions.getChunk` → `Level.getChunkForCollisions`），等待一个永远不完成的 chunk future；Render thread 在 `emergencySave` 等 server halt → 双线程死锁。根因：`BlockPos`/`Mth.floor` 的 int 转换在 2^31 处溢出，chunk 坐标落到非法域，ticket 加不上。\n\n**风险**：int API 迁移面极大（BlockPos 引用点 1646），必须用编译错误驱动逐个改，不能半宽半窄混跑。
 
 ## 7. 后续（W1b+）
 
