@@ -1,6 +1,6 @@
 # W 线：宽身份（ChunkPos 2048b / SectionPos 2560b）
 
-> 状态：W0 计划（未编码）。前置：C-real 已 closed（≤67,108,863）。
+> 状态：W1 进行中。决策（用户 2026-11-25）：**目标 2^31−1，彻底宽值（对象键，不走打包键）**。前置：C-real 已 closed（≤67,108,863）。
 > 原则：每闸门只认实测证据；默认构建与正常世界逐位不变。
 
 ## 0. 目标与边界
@@ -64,7 +64,21 @@
 - 方块实体/计划刻/结构引用可能各自持有 packed long，需要逐一清点；
 - 2048b/2560b 持久化格式的序列化成本（只在存档边界发生，可接受）。
 
-## 5. 立即下一步（W0）
+## 5. 决策与当前进度（W1）
+
+- 目标：2^31−1 方块（±2,147,483,647）。
+- 身份策略：对象键（`ChunkPos`/`SectionPos`/`BlockPos` 的 equals/hashCode），`pack()/asLong()` 仅保留给网络/NBT/旧 API 桥接。
+- **G-W1a 已实施**：`WorldBoundsPatch` 的 `MAX_CHUNK_COORDINATE_VALUE` 67,108,863 → **134,217,727**（=2^31−1 方块 / 16）。
+  预期：1e8 可生成/渲染/走动；拆放方块与交互**可能仍坏**（BlockPos 打包仍是 27 位），这是 W1b 的范围。
+
+## 6. 后续（W1b+）
+
+- W1b：方块身份离开 `asLong`——`LevelGetBlockState`/`LevelChunk` 走对象键，`BlockPos.STREAM_CODEC` 改宽载荷；
+- W1c：SectionPos 键 27 位不够（2^31 方块需要 2^27 个 section），改对象键/2560b；
+- W1d：客户端渲染相机相对偏移（渲染 section 原点用 long 差值）；
+- 每步先测 seam（2^31−1 / 2^31 / 2^31+1）与默认指纹。
+
+## 7. 旧的 W0 步骤
 
 1. 用 `ConstantAudit`/引用扫描列出所有 `asLong`/`pack`/`streamCodec` 消费点，产出清单；
 2. 选一条最小切片：先做 **G-W1a（区块域 int 放宽）**，用 1e8 实测渲染；
