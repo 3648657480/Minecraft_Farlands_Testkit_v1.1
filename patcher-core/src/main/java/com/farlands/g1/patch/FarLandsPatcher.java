@@ -137,6 +137,7 @@ public final class FarLandsPatcher {
             p.register(new WorldBoundsPatch());
             p.register(new BlockPosCodecPatch());
             p.register(new FarStructureSkipPatch());
+            p.register(new LongCoordLookupPatch());
             p.register(new HorizontalLimitPatch());
             if (wide2560) {
                 // Identity layer runs AFTER the container widening: ChunkPosPatch

@@ -26,6 +26,10 @@ public class WorldGenRegionProbeMixin {
             System.out.println("[WGR] out-of-region request chunk=(" + x + "," + z + ")"
                 + " center=(" + center.getPos().x() + "," + center.getPos().z() + ")"
                 + " dist=" + dist + " deps=" + deps + " status=" + status);
+            StackTraceElement[] st = new Throwable().getStackTrace();
+            for (int i = 1; i < Math.min(st.length, 9); i++) {
+                System.out.println("[WGR]   at " + st[i]);
+            }
             System.out.flush();
         }
     }

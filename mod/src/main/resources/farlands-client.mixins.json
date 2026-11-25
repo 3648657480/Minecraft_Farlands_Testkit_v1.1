@@ -16,6 +16,8 @@
         "ClientTeleportProbeMixin",
         "FarDebugLinesMixin",
         "FarDebugScreenMixin",
+        "PacketDecoderStatsMixin",
+        "PacketEncoderStatsMixin",
         "FarCopyKeyMixin"
     ],
     "injectors": { "defaultRequire": 1 }
