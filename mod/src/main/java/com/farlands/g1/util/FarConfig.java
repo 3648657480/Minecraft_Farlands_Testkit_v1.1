@@ -1,60 +1,68 @@
 package com.farlands.g1.util;
 
+import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Properties;
 
 /**
- * Per-world configuration ({@code farlands.properties} in the world directory).
- * JVM properties override the file, which overrides defaults.
+ * Configuration model, split into two disjoint scopes:
  *
- * <p>Epoch, relocation and the far-sampling policy were retired with the
- * local-domain architecture. A world config that still carries one of those
- * keys is rejected as a policy violation instead of being silently ignored.</p>
+ * <ul>
+ *   <li><b>world</b> ({@code <world>/farlands.properties}): settings that belong
+ *       to one world - {@code mode}, {@code fluid_tick_limit};</li>
+ *   <li><b>global</b> ({@code config/farlands-g1.properties}): machine-level
+ *       settings - logging level and the whole test harness, all of it under the
+ *       {@code testgen} family.</li>
+ * </ul>
  *
- * <p>See {@link #save()} for the annotated file layout.</p>
+ * <p>JVM properties override both files. A world file that still carries a
+ * global key is ignored with a warning (never silently honored), so the two
+ * sources cannot fight each other.</p>
  */
 public final class FarConfig {
 
-    // ---- mode: three-state switch (vanilla | native | aligned) ----
     private static volatile String mode = "aligned";
-    // ---- performance ----
     private static volatile int fluidTickLimit = 2000;
-    // ---- debug ----
     private static volatile int debug = 0;
-    // ---- test harness: headless distance-phenomenon experiments ----
     private static volatile String testgen = null;
     private static volatile boolean testgenStop = false;
     private static volatile int testgenSettle = 200;
-    private static volatile boolean testspawn = false;
+    private static volatile boolean testgenSpawn = false;
+    private static volatile boolean wideChunkSave = false;
+    private static volatile boolean f3Farlands = true;
+    private static volatile boolean f3V264 = true;
+    private static volatile boolean f3ExactCoords = true;
+    private static volatile boolean farBlockForward = true;
+    private static volatile boolean farAttackFallback = true;
+    private static volatile boolean farItemPickup = true;
+    private static volatile boolean farBorderFix = true;
 
     private static volatile Path file;
     private static volatile Path globalFile;
     private static volatile Properties globalTemplate;
     private static volatile Properties draft;
 
-    /**
-     * Canonical key order. Every config source (global template, world draft,
-     * per-world file) uses these names.
-     */
-    private static final String[] KEYS = {
+    /** Per-world keys: written to the world file only. */
+    private static final String[] WORLD_KEYS = {
         "mode",
         "fluid_tick_limit",
-        "debug",
-        "testgen", "testgen_stop", "testgen_settle", "testspawn"
+        "wide_chunk_save"
     };
 
-    /**
-     * Keys that belonged to the retired epoch / relocation / sampling-policy
-     * architecture. Their presence means the world predates the retirement:
-     * fail fast rather than run with a half-understood configuration.
-     */
+    /** Global keys: written to the global template only. */
+    private static final String[] GLOBAL_KEYS = {
+        "debug", "f3_v264", "f3_farlands", "f3_exact_coords",
+        "far_block_forward", "far_attack_fallback", "far_item_pickup", "far_border_fix",
+        "testgen", "testgen_stop", "testgen_settle", "testgen_spawn"
+    };
+
     private static final String[] RETIRED_KEYS = {
         "epoch_x", "epoch_z",
         "auto_relocate", "relocate_margin", "archive_dir",
         "worldgen_sample_mode", "worldgen_sample_clamp", "worldgen_far_threshold",
         "pro_sample_offset_x", "pro_sample_offset_z", "pro_sample_scale",
-        "spawnset"
+        "spawnset", "testspawn"
     };
 
     private FarConfig() {
@@ -62,64 +70,97 @@ public final class FarConfig {
 
     /** Loads the config for a world. */
     public static void load(Path worldDir) {
-        // reset cross-world static state first
         mode = "aligned";
         fluidTickLimit = 2000;
         debug = 0;
         testgen = null;
         testgenStop = false;
         testgenSettle = 200;
-        testspawn = false;
+        testgenSpawn = false;
+        wideChunkSave = false;
+        f3Farlands = true;
+        f3V264 = true;
+        f3ExactCoords = true;
+        farBlockForward = true;
+        farAttackFallback = true;
+        farItemPickup = true;
+        farBorderFix = true;
         file = worldDir.resolve("farlands.properties");
-        Properties p = new Properties();
+
+        Properties world = worldDefaults();
+        boolean staleGlobalKeys = false;
         boolean fresh = !Files.isRegularFile(file);
         if (fresh) {
-            // Brand-new world: seed from the world-creation draft (the FarLands
-            // tab on the create-world screen) or, failing that, the global
-            // template. Configuration is available BEFORE the world is generated.
-            Properties seed = draft != null ? draft : globalTemplate;
+            Properties seed = draft;
             if (seed != null) {
-                for (String k : KEYS) {
+                for (String k : WORLD_KEYS) {
                     String v = seed.getProperty(k);
                     if (v != null) {
-                        p.setProperty(k, v);
+                        world.setProperty(k, v);
                     }
                 }
             }
         } else {
-            try (var in = Files.newInputStream(file)) {
-                p.load(in);
+            try (InputStream in = Files.newInputStream(file)) {
+                Properties loaded = new Properties();
+                loaded.load(in);
+                for (String k : WORLD_KEYS) {
+                    String v = loaded.getProperty(k);
+                    if (v != null) {
+                        world.setProperty(k, v);
+                    }
+                }
+                for (String k : RETIRED_KEYS) {
+                    if (loaded.containsKey(k)) {
+                        policyViolation("configuration key '" + k
+                            + "' belongs to the retired architecture; remove it from "
+                            + file + " (old worlds are not migrated).");
+                    }
+                }
+                for (String k : GLOBAL_KEYS) {
+                    if (loaded.containsKey(k)) {
+                        staleGlobalKeys = true;
+                        System.out.println("[FarLands-G1] ignoring global-only key '" + k
+                            + "' in world config " + file
+                            + " (set it in config/farlands-g1.properties)");
+                    }
+                }
             } catch (Exception e) {
-                // the world exists and so does its configuration: falling back
-                // to defaults would silently change gen behavior - refuse instead
                 policyViolation("world config exists but cannot be read: " + file + " (" + e + ")");
             }
-            // retired keys: reject, never silently ignore
-            for (String retired : RETIRED_KEYS) {
-                if (p.containsKey(retired)) {
-                    policyViolation("configuration key '" + retired
-                        + "' belongs to the retired epoch architecture; remove it from "
-                        + file + " (old worlds are not migrated).");
+        }
+
+        override(world, "farlands.mode", "mode");
+        override(world, "farlands.fluid_tick_limit", "fluid_tick_limit");
+        override(world, "farlands.wide_chunk_save", "wide_chunk_save");
+
+        Properties global = globalDefaults();
+        if (globalTemplate != null) {
+            for (String k : GLOBAL_KEYS) {
+                String v = globalTemplate.getProperty(k);
+                if (v != null) {
+                    global.setProperty(k, v);
                 }
             }
         }
-        override(p, "farlands.mode", "mode");
-        override(p, "farlands.fluid_tick_limit", "fluid_tick_limit");
-        override(p, "farlands.debug", "debug");
-        override(p, "farlands.testgen", "testgen");
-        override(p, "farlands.testgen.stop", "testgen_stop");
-        override(p, "farlands.testgen.settle", "testgen_settle");
-        override(p, "farlands.testspawn", "testspawn");
+        override(global, "farlands.debug", "debug");
+        override(global, "farlands.testgen", "testgen");
+        override(global, "farlands.testgen.stop", "testgen_stop");
+        override(global, "farlands.testgen.settle", "testgen_settle");
+        override(global, "farlands.testgen.spawn", "testgen_spawn");
+        override(global, "farlands.f3_v264", "f3_v264");
+        override(global, "farlands.f3_farlands", "f3_farlands");
+        override(global, "farlands.f3_exact_coords", "f3_exact_coords");
+        override(global, "farlands.far_block_forward", "far_block_forward");
+        override(global, "farlands.far_attack_fallback", "far_attack_fallback");
+        override(global, "farlands.far_item_pickup", "far_item_pickup");
+        override(global, "farlands.far_border_fix", "far_border_fix");
 
         try {
-            mode = p.getProperty("mode", "aligned").trim();
+            mode = world.getProperty("mode", "aligned").trim();
             if (!"vanilla".equals(mode) && !"native".equals(mode) && !"aligned".equals(mode)) {
                 policyViolation("mode must be vanilla/native/aligned, got '" + mode + "'");
             }
-            // official debug flags vs. mod mode: never mix silently (R8/R9).
-            // MC_DEBUG_ENABLE_FARLANDS (master-gated) makes vanilla skip the
-            // coordinate fold; combining it with a non-native world mode would
-            // contaminate attribution, so fail fast instead of overriding.
             if (net.minecraft.SharedConstants.DEBUG_ENABLE_FARLANDS && !"native".equals(mode)) {
                 policyViolation("official JVM flags are ON (MC_DEBUG_ENABLED + "
                     + "MC_DEBUG_ENABLE_FARLANDS) but this world's mode='" + mode + "'. The official "
@@ -129,12 +170,20 @@ public final class FarConfig {
             if (net.minecraft.SharedConstants.DEBUG_ENABLE_FARLANDS && "native".equals(mode)) {
                 log(1, "official far-lands JVM flags are ON; mode=native agrees (no halt)");
             }
-            fluidTickLimit = Integer.parseInt(p.getProperty("fluid_tick_limit", "2000"));
-            debug = Integer.parseInt(p.getProperty("debug", "0"));
-            testgen = trimOrNull(p.getProperty("testgen"));
-            testgenStop = Boolean.parseBoolean(p.getProperty("testgen_stop", "false"));
-            testgenSettle = Integer.parseInt(p.getProperty("testgen_settle", "200"));
-            testspawn = Boolean.parseBoolean(p.getProperty("testspawn", "false"));
+            fluidTickLimit = Integer.parseInt(world.getProperty("fluid_tick_limit", "2000"));
+            debug = Integer.parseInt(global.getProperty("debug", "0"));
+            testgen = trimOrNull(global.getProperty("testgen"));
+            testgenStop = Boolean.parseBoolean(global.getProperty("testgen_stop", "false"));
+            testgenSettle = Integer.parseInt(global.getProperty("testgen_settle", "200"));
+            testgenSpawn = Boolean.parseBoolean(global.getProperty("testgen_spawn", "false"));
+            wideChunkSave = Boolean.parseBoolean(world.getProperty("wide_chunk_save", "false"));
+            f3V264 = Boolean.parseBoolean(global.getProperty("f3_v264", "true"));
+            f3Farlands = Boolean.parseBoolean(global.getProperty("f3_farlands", "true"));
+            f3ExactCoords = Boolean.parseBoolean(global.getProperty("f3_exact_coords", "true"));
+            farBlockForward = Boolean.parseBoolean(global.getProperty("far_block_forward", "true"));
+            farAttackFallback = Boolean.parseBoolean(global.getProperty("far_attack_fallback", "true"));
+            farItemPickup = Boolean.parseBoolean(global.getProperty("far_item_pickup", "true"));
+            farBorderFix = Boolean.parseBoolean(global.getProperty("far_border_fix", "true"));
             if (fluidTickLimit < 0) {
                 policyViolation("fluid_tick_limit must be >= 0 (0 = unlimited), got " + fluidTickLimit);
             }
@@ -147,15 +196,12 @@ public final class FarConfig {
         } catch (NumberFormatException e) {
             policyViolation("config parse failed: " + e.getMessage());
         }
-        // Materialize <world>/farlands.properties so it exists on disk from the
-        // first load - covers worlds created without the client mixin (e.g.
-        // dedicated servers) or any world whose file was never written.
+
         if (fresh) {
-            writeWorldConfig(p);
-        }
-        if (fresh) {
-            save();
+            writeWorldConfig(world);
             draft = null;
+        } else if (staleGlobalKeys) {
+            save();
         }
     }
 
@@ -163,8 +209,9 @@ public final class FarConfig {
         try {
             StringBuilder sb = new StringBuilder();
             sb.append("# FarLands G1 - world configuration\n");
-            sb.append("# Edit this file and re-enter the world; see docs/CONFIG.md.\n");
-            for (String k : KEYS) {
+            sb.append("# Only per-world settings live here; logging and the test\n");
+            sb.append("# harness are global: config/farlands-g1.properties.\n");
+            for (String k : WORLD_KEYS) {
                 String v = p.getProperty(k);
                 if (v != null) {
                     sb.append(k).append('=').append(v).append('\n');
@@ -192,46 +239,65 @@ public final class FarConfig {
         }
     }
 
-    /** Default value for every key (the seed for the global template). */
-    private static Properties defaultsProperties() {
+    /** World-scope defaults (also used by the create-world UI). */
+    public static Properties worldDefaults() {
         Properties p = new Properties();
         p.setProperty("mode", "aligned");
         p.setProperty("fluid_tick_limit", "2000");
-        p.setProperty("debug", "0");
-        p.setProperty("testgen", "");
-        p.setProperty("testgen_stop", "false");
-        p.setProperty("testgen_settle", "200");
-        p.setProperty("testspawn", "false");
+        p.setProperty("wide_chunk_save", "false");
         return p;
     }
 
-    /**
-     * Loads (or creates) the global template at
-     * {@code config/farlands-g1.properties}. Called at mod init, before any
-     * world exists: this is how configuration becomes available BEFORE world
-     * creation. New worlds are seeded from it (or from the create-world UI).
-     */
+    /** Global-scope defaults (seed for the global template). */
+    private static Properties globalDefaults() {
+        Properties p = new Properties();
+        p.setProperty("debug", "0");
+        p.setProperty("f3_farlands", "true");
+        p.setProperty("f3_v264", "true");
+        p.setProperty("f3_exact_coords", "true");
+        p.setProperty("far_block_forward", "true");
+        p.setProperty("far_attack_fallback", "true");
+        p.setProperty("far_item_pickup", "true");
+        p.setProperty("far_border_fix", "true");
+        p.setProperty("testgen", "");
+        p.setProperty("testgen_stop", "false");
+        p.setProperty("testgen_settle", "200");
+        p.setProperty("testgen_spawn", "false");
+        return p;
+    }
+
     public static void loadGlobalTemplate(Path configDir) {
         try {
             Files.createDirectories(configDir);
             globalFile = configDir.resolve("farlands-g1.properties");
-            Properties p = defaultsProperties();
+            Properties p = globalDefaults();
             boolean created = false;
             if (Files.isRegularFile(globalFile)) {
-                try (var in = Files.newInputStream(globalFile)) {
-                    p.load(in);
+                Properties loaded = new Properties();
+                try (InputStream in = Files.newInputStream(globalFile)) {
+                    loaded.load(in);
                 } catch (Exception e) {
                     System.out.println("[FarLands-G1] global template read FAILED: " + e);
+                }
+                for (String k : GLOBAL_KEYS) {
+                    String v = loaded.getProperty(k);
+                    if (v != null) {
+                        p.setProperty(k, v);
+                    }
+                }
+                for (String k : WORLD_KEYS) {
+                    if (loaded.containsKey(k)) {
+                        System.out.println("[FarLands-G1] ignoring world-only key '" + k
+                            + "' in global template (set it per world)");
+                    }
                 }
             } else {
                 saveGlobalTemplate(p);
                 created = true;
             }
-            // keep the annotated file complete: if a newer version added keys,
-            // rewrite so the user can see and edit them
             if (!created) {
                 boolean missing = false;
-                for (String k : KEYS) {
+                for (String k : GLOBAL_KEYS) {
                     if (!p.containsKey(k)) {
                         missing = true;
                         break;
@@ -244,27 +310,23 @@ public final class FarConfig {
             globalTemplate = p;
             System.out.println("[FarLands-G1] global template loaded: " + globalFile);
         } catch (Exception e) {
-            globalTemplate = defaultsProperties();
+            globalTemplate = globalDefaults();
             System.out.println("[FarLands-G1] global template FAILED: " + e);
         }
     }
 
-    /** The global template (defaults for new worlds); never null after init. */
     public static Properties globalTemplate() {
         return globalTemplate;
     }
 
-    /** The pending create-world draft (client UI); null when none. */
     public static Properties draft() {
         return draft;
     }
 
-    /** Sets the pending create-world draft; consumed by the next fresh load. */
     public static void setDraft(Properties p) {
         draft = p;
     }
 
-    /** Writes a Properties as the global template (annotated). */
     public static void saveGlobalTemplate(Properties p) {
         Path f = globalFile;
         if (f == null) {
@@ -273,30 +335,43 @@ public final class FarConfig {
         try {
             StringBuilder sb = new StringBuilder();
             sb.append("# ============================================================\n");
-            sb.append("#  FarLands G1 - GLOBAL TEMPLATE\n");
-            sb.append("#  Defaults for NEW worlds. Edit this file before creating a\n");
-            sb.append("#  world (or use the FarLands tab on the create-world screen).\n");
-            sb.append("#  Per-world farlands.properties overrides this once created.\n");
+            sb.append("#  FarLands G1 - GLOBAL SETTINGS\n");
+            sb.append("#  Machine-level settings: logging and the test harness.\n");
+            sb.append("#  Per-world settings (mode, fluid_tick_limit) live in\n");
+            sb.append("#  <world>/farlands.properties instead.\n");
             sb.append("#  JVM flags override this file: -Dfarlands.<key>=<value>\n");
             sb.append("# ============================================================\n");
             sb.append('\n');
-            for (String k : KEYS) {
-                String v = p.getProperty(k);
-                if (v != null) {
-                    sb.append(k).append('=').append(v).append('\n');
-                }
-            }
+            sb.append("# ---- debug ----\n");
+            sb.append("# 0 = off, 1 = basic events, 2 = detailed, 3 = EVERYTHING\n");
+            sb.append("debug=").append(p.getProperty("debug", "0")).append('\n');
+            sb.append("# show the FarLands group in F3\n");
+            sb.append("f3_farlands=").append(p.getProperty("f3_farlands", "true")).append('\n');
+            sb.append("# 26.4-style two-column debug screen\n");
+            sb.append("f3_v264=").append(p.getProperty("f3_v264", "true")).append('\n');
+            sb.append("# exact decimal coordinates + precision estimate in F3\n");
+            sb.append("f3_exact_coords=").append(p.getProperty("f3_exact_coords", "true")).append('\n');
+            sb.append('\n');
+            sb.append("# ---- far-domain workarounds (set false to reproduce vanilla breakage) ----\n");
+            sb.append("far_block_forward=").append(p.getProperty("far_block_forward", "true")).append('\n');
+            sb.append("far_attack_fallback=").append(p.getProperty("far_attack_fallback", "true")).append('\n');
+            sb.append("far_item_pickup=").append(p.getProperty("far_item_pickup", "true")).append('\n');
+            sb.append("far_border_fix=").append(p.getProperty("far_border_fix", "true")).append('\n');
+            sb.append('\n');
+            sb.append("# ---- test harness ----\n");
+            sb.append("# testgen: cx,cz,n;cx,cz,n forces generation and prints a\n");
+            sb.append("# deterministic fingerprint. testgen_stop settles, saves and\n");
+            sb.append("# halts. testgen_spawn runs the spawn-search path.\n");
+            sb.append("testgen=").append(p.getProperty("testgen", "")).append('\n');
+            sb.append("testgen_stop=").append(p.getProperty("testgen_stop", "false")).append('\n');
+            sb.append("testgen_settle=").append(p.getProperty("testgen_settle", "200")).append('\n');
+            sb.append("testgen_spawn=").append(p.getProperty("testgen_spawn", "false")).append('\n');
             Files.writeString(f, sb.toString());
         } catch (Exception e) {
             System.out.println("[FarLands-G1] global template write FAILED: " + e);
         }
     }
 
-    /**
-     * The single build version, read from the mod metadata (which the build
-     * fills from the repo-root {@code VERSION} file). Every banner and doc
-     * must agree with this - it is the authoritative version source.
-     */
     public static String buildVersion() {
         try {
             return net.fabricmc.loader.api.FabricLoader.getInstance()
@@ -308,19 +383,12 @@ public final class FarConfig {
         }
     }
 
-    /** Thrown when the configuration is invalid or unreadable. */
     public static final class ConfigException extends RuntimeException {
         public ConfigException(String message) {
             super(message);
         }
     }
 
-    /**
-     * Policy violation: the configuration is invalid or unreadable. Reject it
-     * by throwing (fail-fast) instead of silently running with defaults. The
-     * world-load path propagates this exception into a normal crash report, so
-     * the JVM's shutdown sequence (hooks included) runs.
-     */
     private static void policyViolation(String message) {
         System.out.println("[FarLands-G1] POLICY VIOLATION: " + message);
         System.out.println("[FarLands-G1] configuration rejected; world load aborted.");
@@ -328,7 +396,6 @@ public final class FarConfig {
         throw new ConfigException("FarLands-G1 policy violation: " + message);
     }
 
-    /** Leveled logging: prints when {@code level <= debug} (debug: 0-3). */
     public static void log(int level, String message) {
         if (level <= debug) {
             System.out.println("[FarLands-G1] " + message);
@@ -336,7 +403,7 @@ public final class FarConfig {
         }
     }
 
-    /** Persists the current values (annotated, grouped, human-readable). */
+    /** Persists the per-world values (annotated). */
     public static void save() {
         Path f = file;
         if (f == null) {
@@ -346,58 +413,32 @@ public final class FarConfig {
             StringBuilder sb = new StringBuilder();
             sb.append("# ============================================================\n");
             sb.append("#  FarLands G1 - world configuration\n");
-            sb.append("#  Edit values, then re-enter the world (some need a restart).\n");
-            sb.append("#  JVM flags override this file: -Dfarlands.<key>=<value>\n");
-            sb.append("#  Epoch keys are retired: a world carrying epoch_x/epoch_z/\n");
-            sb.append("#  auto_relocate/archive_dir/spawnset is rejected at load.\n");
+            sb.append("#  Per-world settings only; logging and test harness are\n");
+            sb.append("#  global (config/farlands-g1.properties).\n");
+            sb.append("#  Epoch keys are retired and rejected at load.\n");
             sb.append("# ============================================================\n");
             sb.append('\n');
-            sb.append("# ---- mode: three-state switch (see docs/THREE-STATES.md) ----\n");
-            sb.append("#   vanilla = plain 26.3 terrain generator (no far lands)\n");
-            sb.append("#   native  = official debug 'far-lands-like': the coordinate\n");
-            sb.append("#             fold (wrap) is skipped and fluids are disabled\n");
-            sb.append("#   aligned = our engine (wide identity; delivery target)\n");
+            sb.append("# ---- mode: vanilla | native | aligned ----\n");
             sb.append("mode=").append(mode).append('\n');
             sb.append('\n');
-            sb.append("# ---- performance ----\n");
-            sb.append("# max fluid ticks per game tick (0 = unlimited; 2000 is safe\n");
-            sb.append("# for anomalous terrain)\n");
+            sb.append("# ---- performance: max fluid ticks per game tick ----\n");
             sb.append("fluid_tick_limit=").append(fluidTickLimit).append('\n');
-            sb.append('\n');
-            sb.append("# ---- debug ----\n");
-            sb.append("# 0 = off, 1 = basic events, 2 = detailed, 3 = EVERYTHING\n");
-            sb.append("# WARNING: level 3 produces an ENORMOUS amount of log\n");
-            sb.append("# output (per-chunk / per-tick traces). Use only for\n");
-            sb.append("# short diagnostic sessions.\n");
-            sb.append("debug=").append(debug).append('\n');
-            sb.append('\n');
-            sb.append("# ---- test harness: headless distance-phenomenon experiments ----\n");
-            sb.append("# testgen forces generation of chunk regions and prints a\n");
-            sb.append("# deterministic fingerprint (wgHash / topY / biome / blocks).\n");
-            sb.append("# Format: cx,cz,n;cx,cz,n  (n = n x n region, default 1).\n");
-            sb.append("# testgen_stop=true settles, saves and halts the game after.\n");
-            sb.append("# testspawn runs the spawn-search path headlessly.\n");
-            sb.append("testgen=").append(testgen == null ? "" : testgen).append('\n');
-            sb.append("testgen_stop=").append(testgenStop).append('\n');
-            sb.append("testgen_settle=").append(testgenSettle).append('\n');
-            sb.append("testspawn=").append(testspawn).append('\n');
+            sb.append("# auto-save far chunk sidecars when they reach FULL\n");
+            sb.append("wide_chunk_save=").append(wideChunkSave).append('\n');
             Files.writeString(f, sb.toString());
         } catch (Exception e) {
             System.out.println("[FarLands-G1] config write FAILED: " + e);
         }
     }
 
-    /** Three-state switch: vanilla | native | aligned. */
     public static String mode() {
         return mode;
     }
 
-    /** B state: official debug far-lands-like (fold skipped, fluids off). */
     public static boolean nativeMode() {
         return "native".equals(mode);
     }
 
-    /** A state: plain 26.3 generator behavior (all hooks inert). */
     public static boolean vanillaMode() {
         return "vanilla".equals(mode);
     }
@@ -406,28 +447,63 @@ public final class FarConfig {
         return fluidTickLimit;
     }
 
-    /** Debug level 0-3 (3 = enormous log output). */
     public static int debug() {
         return debug;
     }
 
-    /** testgen spec "cx,cz,n;cx,cz,n", or null when disabled. */
     public static String testgen() {
         return testgen;
     }
 
-    /** After testgen: settle, save and halt the game. */
     public static boolean testgenStop() {
         return testgenStop;
     }
 
-    /** Settle ticks before save/halt (default 200). */
     public static int testgenSettle() {
         return testgenSettle;
     }
 
-    /** Run the headless spawn-search path. */
-    public static boolean testspawn() {
-        return testspawn;
+    public static boolean testgenSpawn() {
+        return testgenSpawn;
+    }
+
+    /** World: auto-save far chunk sidecars when they reach FULL. */
+    public static boolean wideChunkSave() {
+        return wideChunkSave;
+    }
+
+    /** Global: show the FarLands F3 group. */
+    public static boolean f3Farlands() {
+        return f3Farlands;
+    }
+
+    /** Global: use the 26.4-style debug screen. */
+    public static boolean f3V264() {
+        return f3V264;
+    }
+
+    /** Global: show exact decimal coordinates in F3. */
+    public static boolean f3ExactCoords() {
+        return f3ExactCoords;
+    }
+
+    /** Global: forward far block updates to nearby players. */
+    public static boolean farBlockForward() {
+        return farBlockForward;
+    }
+
+    /** Global: client-side far entity attack fallback. */
+    public static boolean farAttackFallback() {
+        return farAttackFallback;
+    }
+
+    /** Global: far item pickup fallback. */
+    public static boolean farItemPickup() {
+        return farItemPickup;
+    }
+
+    /** Global: treat far positions as inside the world border. */
+    public static boolean farBorderFix() {
+        return farBorderFix;
     }
 }

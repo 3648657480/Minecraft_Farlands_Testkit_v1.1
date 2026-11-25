@@ -39,14 +39,14 @@ public abstract class ChunkMapFarChunkLoadMixin implements com.farlands.g1.y.Wid
 
     @Override
     public boolean farlands$hasSidecar(ChunkPos pos) {
-        return Boolean.getBoolean("farlands.wide_chunk_save") && FarChunkStore.exists(this.level, pos);
+        return com.farlands.g1.util.FarConfig.wideChunkSave() && FarChunkStore.exists(this.level, pos);
     }
 
     @Inject(method = "applyStep", at = @At("RETURN"), cancellable = true)
     private void farlands$applySidecarAtFull(GenerationChunkHolder holder, ChunkStep step,
             StaticCache2D<GenerationChunkHolder> cache,
             CallbackInfoReturnable<CompletableFuture<ChunkAccess>> cir) {
-        if (!Boolean.getBoolean("farlands.wide_chunk_save")) {
+        if (!com.farlands.g1.util.FarConfig.wideChunkSave()) {
             return;
         }
         if (step.targetStatus() != ChunkStatus.FULL) {
@@ -80,7 +80,7 @@ public abstract class ChunkMapFarChunkLoadMixin implements com.farlands.g1.y.Wid
     @Inject(method = "scheduleChunkLoad", at = @At("HEAD"), cancellable = true)
     private void farlands$loadWideSidecar(ChunkPos pos,
             CallbackInfoReturnable<CompletableFuture<ChunkAccess>> cir) {
-        if (!Boolean.getBoolean("farlands.wide_chunk_save")) {
+        if (!com.farlands.g1.util.FarConfig.wideChunkSave()) {
             return;
         }
         if (!WideChunkKeys.aliasActive() || !WideIdentity.available()) {

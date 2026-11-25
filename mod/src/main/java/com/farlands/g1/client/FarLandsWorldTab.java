@@ -4,7 +4,6 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.components.AbstractWidget;
-import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Checkbox;
 import net.minecraft.client.gui.components.CycleButton;
 import net.minecraft.client.gui.components.EditBox;
@@ -19,11 +18,9 @@ import java.util.List;
 import java.util.Properties;
 
 /**
- * FarLands tab on the create-world screen: terrain mode and engine options.
- *
- * <p>Inputs are disabled until the user explicitly acknowledges the manual.
- * Layout is 2 fields per row (label + field), tooltips carry the full config
- * key - the tab content area is small, so it must stay compact.</p>
+ * The single FarLands page on the create-world screen: every per-world setting
+ * lives here (mode, fluid ticks, sidecar auto-save). Global settings (logging,
+ * test harness) are on the title-screen settings page instead.
  */
 public class FarLandsWorldTab extends GridLayoutTab {
 
@@ -35,8 +32,8 @@ public class FarLandsWorldTab extends GridLayoutTab {
         List<AbstractWidget> inputs = new ArrayList<>();
 
         h.addChild(warn(font,
-            "\u26a0 \u8bf7\u5148\u9605\u8bfb\u624b\u518c docs/CONFIG.md \u518d\u586b\u5199\uff1b",
-            "\u26a0 Read the manual docs/CONFIG.md before filling;"), 4);
+            "\u26a0 \u8bf7\u5148\u9605\u8bfb\u624b\u518c docs/CONFIG.md\uff1b\u8fd9\u4e9b\u662f\u4e16\u754c\u7ea7\u8bbe\u7f6e\u3002",
+            "\u26a0 Read docs/CONFIG.md first; these are per-world settings."), 4);
         h.addChild(warn(font,
             "\u9519\u8bef\u7684\u503c\u4f1a\u8ba9\u6e38\u620f\u7acb\u5373\u4e2d\u65ad\u3002",
             "a wrong value aborts the game."), 4);
@@ -55,20 +52,33 @@ public class FarLandsWorldTab extends GridLayoutTab {
             .build();
         h.addChild(ack, 4);
 
-        pair(h, font, "\u8c03\u8bd5", "Debug",
-            "debug\uff1a0-3\uff083 \u4f1a\u4ea7\u751f\u5de8\u91cf\u65e5\u5fd7\uff09\u3002",
-            "debug: 0-3 (3 = enormous logs).",
-            text(font, d, "debug", "0-3", inputs));
+        CycleButton<String> farMode = CycleButton.builder(s -> Component.literal(s),
+                d.getProperty("mode", "aligned"))
+            .withValues("vanilla", "native", "aligned")
+            .create(Component.literal("mode"),
+                (btn, val) -> WorldDraft.put("mode", val));
+        inputs.add(farMode);
+        pair(h, font, "\u6a21\u5f0f", "Mode",
+            "mode\uff1avanilla / native / aligned\u3002",
+            "mode: vanilla / native / aligned.",
+            farMode);
+
         pair(h, font, "\u6d41\u4f53 tick \u9650\u5236", "Fluid ticks",
             "fluid_tick_limit\uff1a\u6bcf tick \u6d41\u4f53 tick \u4e0a\u9650\uff080 = \u4e0d\u9650\uff09\u3002",
             "fluid_tick_limit: max fluid ticks per game tick (0 = unlimited).",
             text(font, d, "fluid_tick_limit", "2000", inputs));
 
-        Button save = Button.builder(
-                FarLandsI18n.t("\u4fdd\u5b58\u4e3a\u5168\u5c40\u9ed8\u8ba4", "Save as global default"),
-                b -> com.farlands.g1.util.FarConfig.saveGlobalTemplate(WorldDraft.get())).build();
-        inputs.add(save);
-        h.addChild(save, 4);
+        Checkbox wideSave = Checkbox.builder(
+                FarLandsI18n.t("\u8fdc\u533a\u5757\u4fa7\u8f66\u81ea\u52a8\u4fdd\u5b58", "Auto-save far chunk sidecars"),
+                font)
+            .selected(Boolean.parseBoolean(d.getProperty("wide_chunk_save", "false")))
+            .onValueChange((cb, val) -> WorldDraft.put("wide_chunk_save", Boolean.toString(val)))
+            .tooltip(Tooltip.create(FarLandsI18n.t(
+                "wide_chunk_save\uff1a\u5143\u6570\u636e\u8fbe\u5230 FULL \u65f6\u5199\u5165\u4fa7\u8f66\u6587\u4ef6\u3002",
+                "wide_chunk_save: write the sidecar once a chunk reaches FULL.")))
+            .build();
+        inputs.add(wideSave);
+        h.addChild(wideSave, 4);
 
         for (AbstractWidget w : inputs) {
             w.active = false;

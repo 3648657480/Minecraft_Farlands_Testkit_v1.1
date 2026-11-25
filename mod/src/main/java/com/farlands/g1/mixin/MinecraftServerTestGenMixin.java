@@ -90,7 +90,7 @@ public abstract class MinecraftServerTestGenMixin {
      */
     @Unique
     private static void runSpawnSearch(MinecraftServer self) {
-        if (!FarConfig.testspawn()) return;
+        if (!FarConfig.testgenSpawn()) return;
         try {
             net.minecraft.server.level.ServerLevel level = self.overworld();
             net.minecraft.core.BlockPos pos = self.getWorldData().overworldData().getRespawnData().pos();

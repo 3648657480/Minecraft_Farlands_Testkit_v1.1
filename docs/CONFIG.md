@@ -1,24 +1,27 @@
-﻿# FarLands G1 配置文件指南
+# FarLands G1 配置文件指南
 
 > 版本：见仓库根目录 `VERSION`（唯一权威）
 > 文体：严格尊重体。本文档是配置的唯一参考：全局模板、创建世界标签页、世界文件与逐项详解。
 > 每条后果均标注验证状态。未验证项按红线对待。
 > 文中的红线编号（R1-R6）见 [USAGE.md](USAGE.md)。
 >
-> **当前阶段**：epoch 架构（本地域 / 真实原点 / 归档重定位）已整体退役。配置只剩 7 个键；
+> **当前阶段**：epoch 架构（本地域 / 真实原点 / 归档重定位）已整体退役。配置分成两套**互不重叠**的键：
+> - **世界键**（写入 `<世界>\farlands.properties`）：`mode`、`fluid_tick_limit`
+> - **全局键**（只写入 `config\farlands-g1.properties`）：`debug`、`testgen`、`testgen_stop`、`testgen_settle`、`testgen_spawn`
+>
 > **世界文件里出现任何一个旧 epoch 键 → `POLICY VIOLATION` → 世界加载中止**（fail-fast，不静默忽略）。
-> 旧世界不迁移。
+> 世界文件里出现全局键 → **忽略并提示**（不会生效）。旧世界不迁移。
 
 ---
 
 ## 0. 文件基础
 
-配置有三个来源，优先级（高 → 低）：
+配置有三个来源，两套键各自独立：
 
 ```
-JVM 覆盖   -Dfarlands.<key>=<value>             进程启动时
-  > 世界文件   <世界目录>\farlands.properties      世界加载时
-    > 全局模板   config\farlands-g1.properties     模组初始化时创建
+JVM 覆盖    -Dfarlands.<key>=<value>              进程启动时
+  > 世界文件  <世界目录>\farlands.properties        世界加载时（只读世界键）
+  > 全局模板  config\farlands-g1.properties         模组初始化时创建（只读全局键）
 ```
 
 ### 0.1 全局模板
@@ -27,35 +30,38 @@ JVM 覆盖   -Dfarlands.<key>=<value>             进程启动时
 
 生成时机：**模组初始化时**（任何世界存在之前）自动创建，带注释的默认值。
 
-作用：新世界的默认值。你可以在**创建世界之前**先改好它；之后创建的世界继承这些值。
-专用服务器没有创建界面，直接使用全局模板。
+作用：存放**机器级**设置——日志级别与整个测试工具（`testgen*`）。**不包含任何世界键**：
+新世界的 `mode` / `fluid_tick_limit` 由世界默认值或创建世界页签决定。
 
 | 状态 | 行为 |
 |---|---|
 | 文件不存在 | 自动创建（带默认值） |
 | 文件存在但缺键 | 启动时补写缺失键（保留已有值） |
+| 文件含世界键 | 忽略并提示（世界键按世界存放） |
 
 ### 0.2 创建世界标签页
 
-创建世界界面有三个 FarLands 标签页（通过 CreateWorldScreen 的 mixin 注入）：
+创建世界界面的 FarLands 页签只编辑**世界键**：
 
 | 标签页 | 字段 |
 |---|---|
-| **FarLands** | `debug`、`fluid_tick_limit`；另有 **"Save as global default"** 按钮 |
-| **地形 / Terrain** | `mode` |
-| **测试 / Test** | `testgen`、`testgen_stop`、`testgen_settle`、`testspawn` |
+| **FarLands** | 世界名称/目录等世界信息 |
+| **地形 / Terrain** | `mode`、`fluid_tick_limit` |
 
 **执行**：世界创建时，这些值在**地形生成之前**写入 `<世界>\farlands.properties`。
-若标签页从未改动，世界文件在**世界加载时**从全局模板播种。
+若页签从未改动，世界文件使用**世界默认值**（`mode=aligned`、`fluid_tick_limit=2000`）。
+
+测试工具不在这里：全部 `testgen*` 选项位于标题页的**全局设置**界面（写入全局模板）。
 
 ### 0.3 世界文件
 
-文件位置：`<世界目录>\farlands.properties`。这是该世界的配置。
+文件位置：`<世界目录>\farlands.properties`。只存放世界键。
 
 | 状态 | 行为 |
 |---|---|
-| 文件不存在 | 世界加载时从全局模板播种（新世界） |
+| 文件不存在 | 世界加载时使用世界默认值（新世界） |
 | 文件存在但缺键 | 缺失键取默认值 |
+| 文件含全局键 | **忽略并提示**（全局设置见 §0.1） |
 | 文件存在但读取失败 | **`POLICY VIOLATION` → 世界加载中止**（不回落默认值）|
 | 文件存在且格式错误 | **`POLICY VIOLATION` → 世界加载中止**（见 USAGE R2） |
 | 文件含旧 epoch 键 | **`POLICY VIOLATION` → 世界加载中止**（见 §0.6） |
@@ -68,7 +74,7 @@ JVM 覆盖   -Dfarlands.<key>=<value>             进程启动时
 |---|---|
 | 创建世界标签页 | 世界创建时（地形生成前写入世界文件） |
 | 世界文件 | 世界加载时（退出到主菜单再进入即可，不必重启进程） |
-| 全局模板 | 作为**新世界**的播种值；对已存在的世界无效 |
+| 全局模板 | 只控制日志与测试工具；不影响世界地形/流体 |
 | JVM 覆盖 | 进程启动时（不落盘） |
 
 ### 0.5 备份
@@ -180,7 +186,7 @@ pro_sample_offset_x  pro_sample_offset_z  pro_sample_scale  spawnset
 
 ### 1.4 测试工具键（实验 / headless）
 
-> **警告**：下列键是**实验 / 无头（headless）控制**，不是普通游玩选项。
+> **作用域**：下列键全部是**全局键**，只写在 `config\farlands-g1.properties`（标题页"全局设置"界面）。\n> 世界文件里出现这些键会被忽略并提示。\n>\n> **警告**：下列键是**实验 / 无头（headless）控制**，不是普通游玩选项。
 > `testgen_stop` 会在测试后**保存并 halt 整合服务器**；只用于**测试世界**。后果自负。
 
 | 键 | 默认 | 含义 | 后果 |
@@ -188,17 +194,17 @@ pro_sample_offset_x  pro_sample_offset_z  pro_sample_scale  spawnset
 | `testgen` | `""` | 强制生成的区块区域，格式 `cx,cz,n;cx,cz,n`（`n` = n×n 区域，默认 1） | 生成后打印确定性指纹：`wgHash` = WORLD_SURFACE_WG + OCEAN_FLOOR_WG 高度图 + quart 生物群系网格的 SHA-256，另附 topY、biome 与方块探针。这是 A/B 对照仪器 |
 | `testgen_stop` | `false` | testgen 后等待 `testgen_settle` tick，再保存并 halt 整合服务器 | 脚本化运行；**会保存并终止游戏** |
 | `testgen_settle` | `200` | 保存前的沉降 tick 数 | 越大越慢；过小可能区块未完成沉降 |
-| `testspawn` | `false` | 无头运行出生点搜索路径 | 复现进入世界失败（出生点搜索异常） |
+| `testgen_spawn` | `false` | 无头运行出生点搜索路径 | 复现进入世界失败（出生点搜索异常） |
 
 **怎么用**：
 
 - A/B 对照：只改 `mode`，比较两次 `wgHash`——哈希相同即地形一致。
-- 崩溃复现：`testspawn=true` 无头跑出生点搜索；日志出现堆栈即复现。
+- 崩溃复现：`testgen_spawn=true` 无头跑出生点搜索；日志出现堆栈即复现。
 - 这些键同样可作为 JVM `-D` 标志：`-Dfarlands.testgen=…`（JVM 覆盖文件，见 §3）。
 
 **错误后果**：`testgen_settle` 为负 → **`POLICY VIOLATION` → 世界加载中止**。
 `testgen` 的**格式**目前**不在加载时校验**：坏格式会在 testgen 阶段失败并打印 `gen FAILED`（不中断 JVM）；
-`testgen_stop` / `testspawn` 的非布尔文本按 `Boolean.parseBoolean` 解析为 `false`（不中止）。
+`testgen_stop` / `testgen_spawn` 的非布尔文本按 `Boolean.parseBoolean` 解析为 `false`（不中止）。
 
 ---
 
@@ -210,10 +216,9 @@ pro_sample_offset_x  pro_sample_offset_z  pro_sample_scale  spawnset
 
 适用：正常游玩。
 
-```properties
+世界文件：\n```properties
 mode=aligned
 fluid_tick_limit=2000
-debug=0
 ```
 
 ### P2 安全保守
@@ -222,7 +227,6 @@ debug=0
 
 ```properties
 fluid_tick_limit=1000
-debug=0
 ```
 
 （其余默认。只降低流体限流；不涉及旧 epoch 键。）
@@ -233,7 +237,6 @@ debug=0
 
 ```properties
 fluid_tick_limit=500
-debug=0
 ```
 
 （配合：游戏内渲染距离降至 8-10。现象区仍然吃力——见 R6。）
@@ -242,7 +245,7 @@ debug=0
 
 适用：只用于**测试世界**的确定性生成对照。
 
-```properties
+全局文件（`config/farlands-g1.properties`）：\n```properties
 testgen=0,0
 testgen_stop=true
 testgen_settle=200
@@ -272,7 +275,7 @@ java -Dfarlands.mode=aligned -Dfarlands.debug=1 -jar <游戏启动器>
 
 规则：
 
-- 键名：`-Dfarlands.<配置键>=<值>`（与文件键一一对应：`mode`、`fluid_tick_limit`、`debug`、`testgen`、`testgen_stop`、`testgen_settle`、`testspawn`）。
+- 键名：`-Dfarlands.<配置键>=<值>`（与文件键一一对应：`mode`、`fluid_tick_limit`、`debug`、`testgen`、`testgen_stop`、`testgen_settle`、`testgen_spawn`）。
 - 注意 `testgen` 的 JVM 键名是 `-Dfarlands.testgen`，停表键是 `-Dfarlands.testgen.stop`，沉降键是 `-Dfarlands.testgen.settle`。
 - 优先级：JVM 覆盖世界文件，世界文件覆盖全局模板（JVM 不落盘）。
 - 用途：临时测试，不想改文件。
@@ -331,7 +334,7 @@ java -Dfarlands.mode=aligned -Dfarlands.debug=1 -jar <游戏启动器>
 
 - **FarLands**：`debug`、`fluid_tick_limit`
 - **地形 / Terrain**：`mode`
-- **测试 / Test**：`testgen`、`testgen_stop`、`testgen_settle`、`testspawn`
+- **全局设置（标题页）**：`debug`、`testgen`、`testgen_stop`、`testgen_settle`、`testgen_spawn`
 
 **"Save as global default"** 把当前标签页的值写回全局模板。
 

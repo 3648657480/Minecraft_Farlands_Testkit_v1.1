@@ -26,6 +26,9 @@ public class FarBlockUpdateForwardMixin {
     @Inject(method = "sendBlockUpdated", at = @At("HEAD"))
     private void farlands$forwardUpdate(BlockPos pos, BlockState oldState, BlockState newState,
             int flags, CallbackInfo ci) {
+        if (!com.farlands.g1.util.FarConfig.farBlockForward()) {
+            return;
+        }
         if (Math.abs((long) pos.getX()) <= 30_000_000L
             && Math.abs((long) pos.getZ()) <= 30_000_000L) {
             return;

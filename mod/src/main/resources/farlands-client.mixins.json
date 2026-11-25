@@ -10,7 +10,12 @@
         "DebugRendererWideGizmoMixin",
         "ClientDemoMixin",
         "CameraDemoMixin",
-        "ClientTeleportProbeMixin"
+        "CreateWorldScreenMixin",
+        "TitleScreenMixin",
+        "ScreenAccessor",
+        "ClientTeleportProbeMixin",
+        "FarDebugLinesMixin",
+        "FarDebugScreenMixin"
     ],
     "injectors": { "defaultRequire": 1 }
 }

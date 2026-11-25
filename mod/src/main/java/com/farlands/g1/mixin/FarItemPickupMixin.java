@@ -21,6 +21,9 @@ public class FarItemPickupMixin {
     @Inject(method = "tick", at = @At("TAIL"))
     private void farlands$pickup(CallbackInfo ci) {
         ItemEntity self = (ItemEntity) (Object) this;
+        if (!com.farlands.g1.util.FarConfig.farItemPickup()) {
+            return;
+        }
         if (self.level().isClientSide() || self.hasPickUpDelay() || self.isRemoved()) {
             return;
         }

@@ -27,6 +27,9 @@ public class FarEntityAttackMixin {
 
     @Inject(method = "startAttack", at = @At("HEAD"), cancellable = true)
     private void farlands$attackFarEntity(CallbackInfoReturnable<Boolean> cir) {
+        if (!com.farlands.g1.util.FarConfig.farAttackFallback()) {
+            return;
+        }
         Minecraft mc = (Minecraft) (Object) this;
         if (mc.player == null || mc.level == null || mc.gameMode == null) {
             return;

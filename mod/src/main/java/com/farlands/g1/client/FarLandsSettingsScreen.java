@@ -12,6 +12,7 @@ import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.StringWidget;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 
 /**
@@ -27,47 +28,42 @@ import net.minecraft.network.chat.Component;
 public class FarLandsSettingsScreen extends Screen {
 
     private static final String[][] CATEGORIES = {
-        {"\u4e16\u754c\u4e0e\u6a21\u5f0f", "World"},
-        {"\u884c\u4e3a", "Behavior"},
-        {"\u6d4b\u8bd5", "Test"},
+        {"\u5e38\u89c4", "General"},
     };
 
     private static final java.util.List<FarLandsOption> OPTIONS = java.util.List.of(
-        new FarLandsOption("mode", "\u5730\u5f62\u6a21\u5f0f", "Terrain mode",
-            "vanilla \u539f\u7248 / native \u5b98\u65b9\u8c03\u8bd5\u53c2\u7167 / aligned \u672c\u5f15\u64ce",
-            "vanilla / native (official debug reference) / aligned (this engine)",
-            FarLandsOption.Type.ENUM, FarLandsOption.Scope.GLOBAL, "aligned",
-            "vanilla", "native", "aligned"),
-        new FarLandsOption("fluid_tick_limit", "\u6d41\u4f53 tick \u4e0a\u9650", "Fluid tick limit",
-            "\u6bcf\u6e38\u620f tick \u6d41\u4f53\u66f4\u65b0\u4e0a\u9650\uff080 = \u65e0\u9650\uff09",
-            "Fluid updates per tick (0 = unlimited)",
-            FarLandsOption.Type.TEXT, FarLandsOption.Scope.GLOBAL, "2000"),
-
+        new FarLandsOption("f3_farlands", "F3 FarLands \u5206\u7ec4", "F3 FarLands group",
+                        "\u5728 F3 \u5de6\u680f\u663e\u793a FarLands \u5206\u7ec4",
+                        "Show the FarLands group in F3",
+                        FarLandsOption.Type.BOOL, FarLandsOption.Scope.GLOBAL, "true"),
+                    new FarLandsOption("f3_exact_coords", "\u7cbe\u786e\u5750\u6807", "Exact coordinates",
+            "\u5728 F3 \u663e\u793a BigDecimal \u7cbe\u786e\u5750\u6807\u4e0e double \u7cbe\u5ea6",
+            "Show exact decimal coordinates and double precision in F3",
+            FarLandsOption.Type.BOOL, FarLandsOption.Scope.GLOBAL, "true"),
+        new FarLandsOption("far_block_forward", "\u8fdc\u57df\u65b9\u5757\u66f4\u65b0\u76f4\u53d1", "Far block forwarding",
+            "\u8fdc\u5750\u6807\u65b9\u5757\u66f4\u65b0\u76f4\u63a5\u53d1\u7ed9\u9644\u8fd1\u73a9\u5bb6",
+            "Send far block updates directly to nearby players",
+            FarLandsOption.Type.BOOL, FarLandsOption.Scope.GLOBAL, "true"),
+        new FarLandsOption("far_attack_fallback", "\u8fdc\u57df\u653b\u51fb\u56de\u9000", "Far attack fallback",
+            "\u8fdc\u5750\u6807\u5b9e\u4f53\u62fe\u53d6\u5931\u6548\u65f6\u81ea\u5efa\u5c04\u7ebf\u653b\u51fb",
+            "Client-side entity attack fallback at far coordinates",
+            FarLandsOption.Type.BOOL, FarLandsOption.Scope.GLOBAL, "true"),
+        new FarLandsOption("far_item_pickup", "\u8fdc\u57df\u62fe\u53d6\u56de\u9000", "Far pickup fallback",
+            "\u8fdc\u5750\u6807 AABB \u5b9e\u4f53\u67e5\u8be2\u5931\u6548\u65f6\u76f4\u63a5\u626b\u63cf\u73a9\u5bb6",
+            "Direct player scan fallback for far item pickup",
+            FarLandsOption.Type.BOOL, FarLandsOption.Scope.GLOBAL, "true"),
+        new FarLandsOption("far_border_fix", "\u8fdc\u57df\u8fb9\u754c\u4fee\u6b63", "Far border fix",
+            "\u8fdc\u5750\u6807\u89c6\u4e3a\u4e16\u754c\u8fb9\u754c\u5185\uff08\u5173\u6389\u53ef\u590d\u73b0\u7269\u54c1\u6296\u52a8\uff09",
+            "Treat far positions as inside the world border",
+            FarLandsOption.Type.BOOL, FarLandsOption.Scope.GLOBAL, "true"),
         new FarLandsOption("debug", "\u8c03\u8bd5\u7ea7\u522b", "Debug level",
             "\u65e5\u5fd7\u7ea7\u522b 0-3\uff1b3 = \u9010 sample \u65e5\u5fd7\uff08\u786c\u9876 2000 \u884c\uff09",
             "Log level 0-3; 3 = per-sample log (2000-line cap)",
-            FarLandsOption.Type.ENUM, FarLandsOption.Scope.GLOBAL, "0", "0", "1", "2", "3"),
-        new FarLandsOption("testspawn", "\u51fa\u751f\u70b9\u641c\u7d22\u63a2\u9488", "Spawn-search probe",
-            "\u65e0\u5934\u8dd1\u51fa\u751f\u70b9\u641c\u7d22\u8def\u5f84\uff08\u8bca\u65ad\u7528\uff09",
-            "Run the spawn-search path headlessly (diagnostic)",
-            FarLandsOption.Type.BOOL, FarLandsOption.Scope.GLOBAL, "false"),
-
-        new FarLandsOption("testgen", "testgen", "testgen",
-            "\u65e0\u5934\u751f\u6210\u533a\u57df\u5e76\u6253\u5370\u6307\u7eb9\uff1acx,cz,n;cx,cz,n",
-            "Headless region generation + fingerprint: cx,cz,n;cx,cz,n",
-            FarLandsOption.Type.TEXT, FarLandsOption.Scope.GLOBAL, ""),
-        new FarLandsOption("testgen_stop", "testgen \u540e\u505c\u673a", "testgen stop",
-            "\u5b89\u9759\u7b49\u5f85\u3001\u4fdd\u5b58\u540e\u505c\u673a",
-            "Settle, save and halt after testgen",
-            FarLandsOption.Type.BOOL, FarLandsOption.Scope.GLOBAL, "false"),
-        new FarLandsOption("testgen_settle", "\u4fdd\u5b58\u524d settle ticks", "Settle ticks",
-            "\u4fdd\u5b58\u524d\u7684 settle tick \u6570\uff08\u9ed8\u8ba4 200\uff09",
-            "Settle ticks before save/halt (default 200)",
-            FarLandsOption.Type.TEXT, FarLandsOption.Scope.GLOBAL, "200")
+            FarLandsOption.Type.ENUM, FarLandsOption.Scope.GLOBAL, "0", "0", "1", "2", "3")
     );
 
     private static final String[] PRESETS = {"P1", "P2", "P3", "P4", "P5", "P6", "P7"};
-    private static final int ROW_HEIGHT = 34;
+    private static final int ROW_HEIGHT = 46;
 
     private final Screen parent;
     private int category;
@@ -119,6 +115,11 @@ public class FarLandsSettingsScreen extends Screen {
         addRenderableWidget(source);
 
         java.util.List<FarLandsOption> rows = optionsFor(category);
+        System.out.println("[FarLands-G1] settings init: category=" + category
+            + " rows=" + rows.size() + " height=" + height
+            + " options=" + OPTIONS.size()
+            + " keys=" + OPTIONS.stream().map(o -> o.key() + ":" + family(o.key())).toList());
+        System.out.flush();
         int rowsPerPage = Math.max(2, (height - 64 - 52) / ROW_HEIGHT);
         int pages = Math.max(1, (rows.size() + rowsPerPage - 1) / rowsPerPage);
         if (page >= pages) {
@@ -168,6 +169,12 @@ public class FarLandsSettingsScreen extends Screen {
                     addRenderableWidget(box);
                 }
             }
+            String descText = FarLandsI18n.t(option.descCn(), option.descEn()).getString();
+            StringWidget descWidget = new StringWidget(
+                Component.literal(descText).withStyle(ChatFormatting.GRAY), font);
+            descWidget.setX(x + 6);
+            descWidget.setY(option.type() == FarLandsOption.Type.TEXT ? y + 34 : y + 26);
+            addRenderableWidget(descWidget);
             y += ROW_HEIGHT;
         }
 
@@ -218,13 +225,7 @@ public class FarLandsSettingsScreen extends Screen {
     }
 
     private static int family(String key) {
-        if (key.equals("mode") || key.equals("fluid_tick_limit")) {
-            return 0;
-        }
-        if (key.equals("debug") || key.equals("testspawn")) {
-            return 1;
-        }
-        return 2;
+        return 0;
     }
 
     private void saveAll() {

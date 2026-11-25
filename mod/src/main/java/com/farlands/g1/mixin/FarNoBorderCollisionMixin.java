@@ -21,6 +21,9 @@ public interface FarNoBorderCollisionMixin {
     @Inject(method = "noBorderCollision(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/phys/AABB;)Z",
         at = @At("HEAD"), cancellable = true)
     default void farlands$noBorder(Entity entity, AABB box, CallbackInfoReturnable<Boolean> cir) {
+        if (!com.farlands.g1.util.FarConfig.farBorderFix()) {
+            return;
+        }
         if (Math.abs(box.minX) > 30_000_000.0 || Math.abs(box.minZ) > 30_000_000.0
             || Math.abs(box.maxX) > 30_000_000.0 || Math.abs(box.maxZ) > 30_000_000.0) {
             cir.setReturnValue(true);

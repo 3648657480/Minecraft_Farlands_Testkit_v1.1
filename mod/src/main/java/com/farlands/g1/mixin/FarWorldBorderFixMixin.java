@@ -48,7 +48,8 @@ public class FarWorldBorderFixMixin {
             cir.setReturnValue(true);
         }
     }    private static boolean far(double x, double z) {
-        return Math.abs(x) > 30_000_000.0 || Math.abs(z) > 30_000_000.0;
+        return com.farlands.g1.util.FarConfig.farBorderFix()
+            && (Math.abs(x) > 30_000_000.0 || Math.abs(z) > 30_000_000.0);
     }
 
     @Inject(method = "isWithinBounds(Lnet/minecraft/core/BlockPos;)Z", at = @At("HEAD"), cancellable = true)
