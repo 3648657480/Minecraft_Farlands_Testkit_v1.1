@@ -265,12 +265,12 @@ public final class FarDebugScreen264 {
         fact(c, "FPS", mc.getFps());
         fact(c, F3Text.t("实体", "Entities"), mc.level == null ? 0
             : com.google.common.collect.Iterables.size(mc.level.entitiesForRendering()));
-        fact(c, "TX", String.format(Locale.ROOT, "%.1f KB/s  %.1f MB",
-            com.farlands.g1.util.FarNetStats.txRateKbps(),
-            com.farlands.g1.util.FarNetStats.txBytes() / 1048576.0));
-        fact(c, "RX", String.format(Locale.ROOT, "%.1f KB/s  %.1f MB",
-            com.farlands.g1.util.FarNetStats.rxRateKbps(),
-            com.farlands.g1.util.FarNetStats.rxBytes() / 1048576.0));
+        fact(c, "TX", String.format(Locale.ROOT, "%.1f pkt/s  %.1f KB/s",
+            com.farlands.g1.util.FarNetStats.txPacketRate(),
+            com.farlands.g1.util.FarNetStats.txRateKbps()));
+        fact(c, "RX", String.format(Locale.ROOT, "%.1f pkt/s  %.1f KB/s",
+            com.farlands.g1.util.FarNetStats.rxPacketRate(),
+            com.farlands.g1.util.FarNetStats.rxRateKbps()));
         return c;
     }
 

@@ -6,6 +6,7 @@
     "mixins": [
         "Vec3iLongAccessor",
         "BlockPosWideKeyMixin",
+        "SectionPosWideKeyMixin",
         "WorldGenRegionProbeMixin",
         "WorldGenRegionClampMixin",
         "BlockPosMixin",

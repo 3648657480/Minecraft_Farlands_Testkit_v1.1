@@ -15,6 +15,7 @@
         "ScreenAccessor",
         "ClientTeleportProbeMixin",
         "FarDebugLinesMixin",
+        "ConnectionChannelAccessor",
         "FarDebugScreenMixin",
         "PacketDecoderStatsMixin",
         "PacketEncoderStatsMixin",

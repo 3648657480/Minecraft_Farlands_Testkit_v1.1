@@ -18,6 +18,8 @@ public class PacketDecoderStatsMixin {
     @Inject(method = "decode(Lio/netty/channel/ChannelHandlerContext;Lio/netty/buffer/ByteBuf;Ljava/util/List;)V",
         at = @At("HEAD"))
     private void farlands$countRx(ChannelHandlerContext ctx, ByteBuf in, List<Object> out, CallbackInfo ci) {
-        FarNetStats.addRx(in.readableBytes());
+        if (FarNetStats.isClientChannel(ctx.channel())) {
+            FarNetStats.addRx(in.readableBytes());
+        }
     }
 }
