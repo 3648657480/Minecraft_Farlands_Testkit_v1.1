@@ -5,10 +5,14 @@
     "compatibilityLevel": "JAVA_21",
     "client": [
         "ClientPacketListenerWidePayloadMixin",
+        "ClientAttackProbeMixin",
+        "FarEntityAttackMixin",
+        "ClientBlockUpdateProbeMixin",
         "ClientScreenshotProbeMixin",
         "DebugRendererWideGizmoMixin",
         "ClientDemoMixin",
         "CameraDemoMixin",
-        "ClientTeleportProbeMixin"],
+        "ClientTeleportProbeMixin"
+    ],
     "injectors": { "defaultRequire": 1 }
 }

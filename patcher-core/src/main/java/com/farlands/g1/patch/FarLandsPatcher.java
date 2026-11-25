@@ -41,7 +41,7 @@ public final class FarLandsPatcher {
      * to the patch set (not just the wide/continuity/epoch/unlock flags) must
      * bump it, otherwise dev runs silently reuse a stale patched jar.
      */
-    public static final int PATCH_REVISION = 16;
+    public static final int PATCH_REVISION = 17;
 
     private final List<ClassPatch> patches = new ArrayList<>();
     /** Skip tally (patch -> classes whose patch threw) for version-port mismatch reports. */
@@ -119,13 +119,18 @@ public final class FarLandsPatcher {
         if (sampleWide && !wide) {
             throw new IllegalArgumentException("farlands.sample_wide 依赖 farlands.wide（B 线容器宽化）");
         }
-        p.register(new Vec3iPatch());
+        if (!flag("farlands.no_vec3i", false)) {
+            p.register(new Vec3iPatch());
+        }
         if (wide) {
             p.register(new Vec3iWidePatch());
             p.register(new BlockPosPatch());
             p.register(new BlockPosPackingPatch());
             p.register(new ChunkPosPatch());
-            p.register(new SectionPosPatch());
+            // Escape hatch for bisection: -Dfarlands.no_section_repack=true
+            if (!flag("farlands.no_section_repack", false)) {
+                p.register(new SectionPosPatch());
+            }
             // Hard horizontal world bound (ChunkPos.isValid). Without this every
             // block read beyond ~33.55M blocks returns VOID_AIR, which breaks ray
             // tracing / interactions even though chunks render and collide.
@@ -146,9 +151,18 @@ public final class FarLandsPatcher {
             p.register(new WideSamplerPatch());
         }
         p.register(new GsuPatch());
-        p.register(new AabbClipPatch());
-        p.register(new BlockCollisionsPatch());
-        p.register(new BoundingBoxPatch());
+        if (!flag("farlands.no_aabb", false)) {
+            p.register(new AabbClipPatch());
+        }
+        if (!flag("farlands.no_collisions", false)) {
+            p.register(new BlockCollisionsPatch());
+        }
+        // Disabled by default: its COMPUTE_FRAMES rewrite produced striped
+        // missing chunk sections even at normal coordinates. Opt in only for
+        // far-structure experiments with -Dfarlands.bbox_patch=true.
+        if (flag("farlands.bbox_patch", false)) {
+            p.register(new BoundingBoxPatch());
+        }
         // 26.3: the client renderer/cache was rewritten and the client-side
         // patch group is not ported yet - default OFF (enable with
         // -Dfarlands.client_patches=true once the client side is ported).
@@ -161,8 +175,12 @@ public final class FarLandsPatcher {
         // F3 real-coordinate display: standalone client patch (rewrites only
         // DebugEntryPosition#display) that loads fine on 26.3 - kept outside
         // the unported client-render group.
-        p.register(new DebugEntryPositionPatch());
-        p.register(new WgrPatch());
+        if (!flag("farlands.no_debugentry", false)) {
+            p.register(new DebugEntryPositionPatch());
+        }
+        if (!flag("farlands.no_wgr", false)) {
+            p.register(new WgrPatch());
+        }
         if (unlock) {
             // UNLOCK: opt-in lab tool, never registered by default (see docs/UNLOCK-DESIGN.md)
             p.register(new OptionsUnlockPatch());
@@ -175,6 +193,10 @@ public final class FarLandsPatcher {
     }
 
     public byte[] patchClass(String internalName, byte[] original) {
+        // Temporary escape hatch for A/B testing: run with -Dfarlands.patch_none=true.
+        if (Boolean.getBoolean("farlands.patch_none")) {
+            return original;
+        }
         byte[][] holder = new byte[1][];
         patchClassAndDescribe(internalName, original, holder);
         return holder[0];
