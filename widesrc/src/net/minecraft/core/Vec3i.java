@@ -125,17 +125,17 @@ public class Vec3i implements Comparable<Vec3i> {
       return this;
    }
 
-   protected Vec3i setLongX(final long x) {
+   public Vec3i setLongX(final long x) {
       this.x = x;
       return this;
    }
 
-   protected Vec3i setLongY(final long y) {
+   public Vec3i setLongY(final long y) {
       this.y = y;
       return this;
    }
 
-   protected Vec3i setLongZ(final long z) {
+   public Vec3i setLongZ(final long z) {
       this.z = z;
       return this;
    }
