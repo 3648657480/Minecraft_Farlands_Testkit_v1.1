@@ -46,7 +46,8 @@ public final class LongCoordLookupPatch implements ClassPatch {
         new ClassReader(original).accept(node, 0);
         boolean changed = false;
 
-        if ("net/minecraft/world/level/Level".equals(node.name) || SP.equals(node.name)) {
+        if ("net/minecraft/world/level/Level".equals(node.name) || SP.equals(node.name)
+            || CP.equals(node.name) || "net/minecraft/server/level/WorldGenRegion".equals(node.name)) {
             for (MethodNode m : node.methods) {
                 changed |= rewritePairs(m);
             }

@@ -9,6 +9,7 @@
         "SectionPosWideKeyMixin",
         "WorldGenRegionProbeMixin",
         "WorldGenRegionClampMixin",
+        "WgrDifficultyFixMixin",
         "BlockPosMixin",
         "MthFloorMixin",
         "ClientboundCustomPayloadPacketWideMixin",
