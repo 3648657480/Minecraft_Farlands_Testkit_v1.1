@@ -1,65 +1,86 @@
 # 上游回馈：MixinTypeAnalysis 返回类型迁移
 
 来源：`https://github.com/AxorBisInfinitive/MixinTypeAnalysis`（MIT）。
-我们在 W2（跨 int 坐标）中使用了这个项目，并把缺失的**原始类型返回类型迁移**补成了可直接合并的补丁。
+我们在 W2（跨 int 坐标）中使用该项目，并把缺失的**原始类型返回类型迁移**补成可直接合并的补丁。
 
-## 1. 补丁内容（`return-type-migration.patch`）
+## 0. 规模
 
-两个库文件 + 一个 JUnit 测试：
+补丁只动 3 个文件、64 行，不含我们的构建工具与权宜实现：
 
-- `TypedOverwriteAnalyzer.validateMigration`：返回类型不一致时，如果新→旧是受支持的数值转换（如 `long → int`），不再报 `RETURN_TYPE_NOT_IMPLEMENTED`；
-- `TransformationPlan.adaptCall`：改调用点描述符后，在调用后插入**新返回值→旧返回值**的转换指令，未迁移的调用点安全截断；
-- `src/test/java/.../ReturnTypeMigrationTest.java`：`int getX()` → `long getX()`，验证调用点改写成 `()J`、插入 `L2I`、执行结果正确。
+| 文件 | 行数 |
+|---|---|
+| `analysis/TypedOverwriteAnalyzer.java` | +4 / -1 |
+| `analysis/TransformationPlan.java` | +9 |
+| `analysis/ReturnTypeMigrationTest.java`（新增） | +52 |
 
-已在本地用 JUnit 5 跑通：
+已在提交前的干净树上验证：`git apply --check` 通过、`git am` 通过。
+
+## 1. 本地操作（你的 fork）
+
+```powershell
+git clone https://github.com/3648657480/MixinTypeAnalysis C:\MTA-PR
+cd C:\MTA-PR
+git checkout -b feat/return-type-migration
+git am "C:\Project-G1.1\docs\upstream\return-type-migration.patch"
+git push -u origin feat/return-type-migration
+```
+
+打开：
+`https://github.com/AxorBisInfinitive/MixinTypeAnalysis/compare/master...3648657480:feat/return-type-migration?expand=1`
+
+## 2. PR（中文，可直接粘）
+
+**标题**
 
 ```
-gradlew -p third_party/mixinta test --tests love.crysh.mixinta.analysis.ReturnTypeMigrationTest
-BUILD SUCCESSFUL
+feat: 支持原始类型返回值迁移（@TypedOverwrite）
 ```
 
-## 2. PR 标题与描述（英文，可直接用）
+**正文**
 
-**Title:** `feat: primitive return-type migration for @TypedOverwrite`
+```
+目前 @TypedOverwrite 只支持参数迁移，返回值类型不同会直接报
+RETURN_TYPE_NOT_IMPLEMENTED。这个 PR 补上最小可用的一层：
 
-**Body:**
+- TypedOverwriteAnalyzer.validateMigration：返回值不同时，若
+  PrimitiveConversions.isSupported(newReturn, oldReturn)（如 long -> int）
+  则放行；
+- TransformationPlan.adaptCall：改写调用点描述符后，在调用之后插入
+  新返回值→旧返回值的转换；未迁移的调用点保持旧静态类型，仍能通过校验；
+- 新增 ReturnTypeMigrationTest：int getX() -> long getX()，验证旧 ()I 消失、
+  调用点变成 ()J、并插入一个 L2I。
 
-> `@TypedOverwrite` currently only supports parameter migrations; a different
-> return type is rejected with `RETURN_TYPE_NOT_IMPLEMENTED`.
->
-> This patch adds primitive return widening/narrowing:
-> - the analyzer accepts a return change when
->   `PrimitiveConversions.isSupported(newReturn, oldReturn)`;
-> - `TransformationPlan.adaptCall` rewrites the call-site descriptor and
->   inserts the narrowing/widening instructions after the invocation, so
->   untouched call sites keep the old static type and still verify.
->
-> `ReturnTypeMigrationTest` covers `int getX()` → `long getX()`:
-> the old `()I` method disappears, the call site invokes `()J` and a single
-> `L2I` restores the caller's expectation.
->
-> This is the minimal, behaviour-preserving slice: call sites are not yet
-> propagated to the new representation — that is the bigger feature.
+不是纸面改动：我在真实客户端（26.3 + Fabric）上做了构建期离线分析，
+整 jar 11383 个类、888 个调用点，客户端可以正常启动。
 
-## 3. 另外两个 Issue（我们没放进 PR，属于设计层）
+测试：
+gradlew test --tests love.crysh.mixinta.analysis.ReturnTypeMigrationTest
+通过。
 
-**Issue A — method handles are not migrated**
+另外两个点我暂时在自己的构建工具里绕过了，可能值得上游考虑（不阻塞本 PR）：
+1. 方法句柄未迁移：Vec3i::getX 这类 method handle 会报
+   METHOD_HANDLE_NOT_IMPLEMENTED，我用静态桥绕过了；
+2. 继承 owner 未解析：BlockPos.getX()（声明在 Vec3i）不会被识别为调用点，
+   我在分析前把 owner 归一化到声明类。
 
-> When a migrated method is referenced as a method handle (e.g.
-> `Vec3i::getX` in a `Codec`/`StreamCodec` constant), analysis fails with
-> `METHOD_HANDLE_NOT_IMPLEMENTED`. We currently work around it by rewriting
-> the handle to a synthetic static bridge with the old descriptor. Upstream
-> support (rewrite handle + bridge generation) would make this transparent.
+如果方向合适，我可以继续把这两块也做成上游实现。
+```
 
-**Issue B — inherited call owners are not resolved**
+## 3. 两个 Issue（可选，不混进 PR）
 
-> Calls through a subclass owner (`BlockPos.getX()` where `getX` is declared
-> in `Vec3i`) are not recognised as target call sites; after migration they
-> fail with `NoSuchMethodError` on the old descriptor. Our build-time tool
-> normalises owners to the declaring class before analysis. Doing this in
-> `CallSite` resolution would remove a sharp edge.
+**Issue A — method handles 未迁移**
 
-## 4. 我们这边的署名
+> 被迁移的方法作为方法引用（如 `Vec3i::getX` 出现在 Codec/StreamCodec）时会报
+> `METHOD_HANDLE_NOT_IMPLEMENTED`。我目前把它改写成同签名的静态桥。
+> 如果分析器能自动生成桥并重写句柄，会更完整。
 
-在 `docs/W2-SOURCE-FORK.md` 与 `docs/STATUS.md` 中注明：构建期类型迁移基于
+**Issue B — 继承 owner 未被识别为调用点**
+
+> `BlockPos.getX()`（方法声明在 `Vec3i`）不会被识别为目标调用点，迁移后旧描述符
+> 调用会 `NoSuchMethodError`。我在分析前把 owner 归一化到声明类；
+> 放进 `CallSite` 解析会更稳。
+
+## 4. 署名
+
+`docs/W2-SOURCE-FORK.md` 与 `docs/STATUS.md` 注明：构建期类型迁移基于
 AxorBisInfinitive 的 MixinTypeAnalysis（MIT），并回链上游仓库。
