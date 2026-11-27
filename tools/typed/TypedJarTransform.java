@@ -90,18 +90,20 @@ public final class TypedJarTransform {
         AnnotationNode mixinAnnotation = new AnnotationNode(MIXIN);
         mixinAnnotation.values = List.of("value", List.of(org.objectweb.asm.Type.getType("L" + TARGET + ";")));
         mixin.visibleAnnotations = new ArrayList<>(List.of(mixinAnnotation));
-        MethodNode getter = new MethodNode(Opcodes.ACC_PUBLIC, "getX", "()J", null, null);
-        AnnotationNode typed = new AnnotationNode(TYPED);
-        typed.values = List.of("method", "getX()I");
-        getter.visibleAnnotations = new ArrayList<>(List.of(typed));
-        InsnList body = getter.instructions;
-        body.add(new VarInsnNode(Opcodes.ALOAD, 0));
-        body.add(new org.objectweb.asm.tree.MethodInsnNode(Opcodes.INVOKEVIRTUAL, TARGET,
-                "getLongX", "()J", false));
-        body.add(new InsnNode(Opcodes.LRETURN));
-        getter.maxStack = 2;
-        getter.maxLocals = 1;
-        mixin.methods.add(getter);
+        for (String axis : List.of("X", "Y", "Z")) {
+            MethodNode getter = new MethodNode(Opcodes.ACC_PUBLIC, "get" + axis, "()J", null, null);
+            AnnotationNode typed = new AnnotationNode(TYPED);
+            typed.values = List.of("method", "get" + axis + "()I");
+            getter.visibleAnnotations = new ArrayList<>(List.of(typed));
+            InsnList body = getter.instructions;
+            body.add(new VarInsnNode(Opcodes.ALOAD, 0));
+            body.add(new org.objectweb.asm.tree.MethodInsnNode(Opcodes.INVOKEVIRTUAL, TARGET,
+                    "getLong" + axis, "()J", false));
+            body.add(new InsnNode(Opcodes.LRETURN));
+            getter.maxStack = 2;
+            getter.maxLocals = 1;
+            mixin.methods.add(getter);
+        }
         byte[] mixinBytes = write(mixin);
 
         // Scope: classes that reference Vec3i.getX()J? no, ()I call sites.
@@ -159,7 +161,7 @@ public final class TypedJarTransform {
         for (MethodNode method : node.methods) {
             for (var insn : method.instructions) {
                 if (insn instanceof org.objectweb.asm.tree.MethodInsnNode call
-                        && "getX".equals(call.name) && "()I".equals(call.desc)
+                        && isGetter(call.name) && "()I".equals(call.desc)
                         && subclasses.contains(call.owner) && !TARGET.equals(call.owner)) {
                     call.owner = TARGET;
                     changed[0] = true;
@@ -169,25 +171,41 @@ public final class TypedJarTransform {
         return changed[0] ? write(node) : bytes;
     }
 
-    private static final org.objectweb.asm.Handle BRIDGE = new org.objectweb.asm.Handle(
-            Opcodes.H_INVOKESTATIC, TARGET, "farlands$getXInt", "(L" + TARGET + ";)I", false);
+    private static boolean isGetter(String name) {
+        return "getX".equals(name) || "getY".equals(name) || "getZ".equals(name);
+    }
 
-    /** Rewrites Vec3i::getX method handles to the int-returning bridge. */
+    private static org.objectweb.asm.Handle bridgeFor(org.objectweb.asm.Handle handle) {
+        if (!TARGET.equals(handle.getOwner()) || !isGetter(handle.getName())
+                || !"()I".equals(handle.getDesc())) {
+            return null;
+        }
+        String axis = handle.getName().substring(3);
+        return new org.objectweb.asm.Handle(Opcodes.H_INVOKESTATIC, TARGET,
+                "farlands$get" + axis + "Int", "(L" + TARGET + ";)I", false);
+    }
+
+    /** Rewrites Vec3i::getX/getY/getZ method handles to the int-returning bridges. */
     private static byte[] rewriteHandles(byte[] bytes) {
         ClassNode node = read(bytes);
         boolean[] changed = {false};
         for (MethodNode method : node.methods) {
             for (var insn : method.instructions) {
                 if (insn instanceof org.objectweb.asm.tree.LdcInsnNode ldc
-                        && ldc.cst instanceof org.objectweb.asm.Handle handle
-                        && isGetX(handle)) {
-                    ldc.cst = BRIDGE;
-                    changed[0] = true;
+                        && ldc.cst instanceof org.objectweb.asm.Handle handle) {
+                    org.objectweb.asm.Handle replacement = bridgeFor(handle);
+                    if (replacement != null) {
+                        ldc.cst = replacement;
+                        changed[0] = true;
+                    }
                 } else if (insn instanceof org.objectweb.asm.tree.InvokeDynamicInsnNode indy) {
                     for (int i = 0; i < indy.bsmArgs.length; i++) {
-                        if (indy.bsmArgs[i] instanceof org.objectweb.asm.Handle handle && isGetX(handle)) {
-                            indy.bsmArgs[i] = BRIDGE;
-                            changed[0] = true;
+                        if (indy.bsmArgs[i] instanceof org.objectweb.asm.Handle handle) {
+                            org.objectweb.asm.Handle replacement = bridgeFor(handle);
+                            if (replacement != null) {
+                                indy.bsmArgs[i] = replacement;
+                                changed[0] = true;
+                            }
                         }
                     }
                 }
@@ -196,26 +214,24 @@ public final class TypedJarTransform {
         return changed[0] ? write(node) : bytes;
     }
 
-    private static boolean isGetX(org.objectweb.asm.Handle handle) {
-        return TARGET.equals(handle.getOwner()) && "getX".equals(handle.getName())
-                && "()I".equals(handle.getDesc());
-    }
-
     private static byte[] addBridge(byte[] targetBytes) {
         ClassNode node = read(targetBytes);
-        if (node.methods.stream().anyMatch(m -> "farlands$getXInt".equals(m.name))) {
-            return targetBytes;
+        for (String axis : List.of("X", "Y", "Z")) {
+            String name = "farlands$get" + axis + "Int";
+            if (node.methods.stream().anyMatch(m -> name.equals(m.name))) {
+                continue;
+            }
+            MethodNode bridge = new MethodNode(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC,
+                    name, "(L" + TARGET + ";)I", null, null);
+            bridge.instructions.add(new VarInsnNode(Opcodes.ALOAD, 0));
+            bridge.instructions.add(new org.objectweb.asm.tree.MethodInsnNode(Opcodes.INVOKEVIRTUAL,
+                    TARGET, "getLong" + axis, "()J", false));
+            bridge.instructions.add(new InsnNode(Opcodes.L2I));
+            bridge.instructions.add(new InsnNode(Opcodes.IRETURN));
+            bridge.maxStack = 2;
+            bridge.maxLocals = 1;
+            node.methods.add(bridge);
         }
-        MethodNode bridge = new MethodNode(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC,
-                "farlands$getXInt", "(L" + TARGET + ";)I", null, null);
-        bridge.instructions.add(new VarInsnNode(Opcodes.ALOAD, 0));
-        bridge.instructions.add(new org.objectweb.asm.tree.MethodInsnNode(Opcodes.INVOKEVIRTUAL,
-                TARGET, "getLongX", "()J", false));
-        bridge.instructions.add(new InsnNode(Opcodes.L2I));
-        bridge.instructions.add(new InsnNode(Opcodes.IRETURN));
-        bridge.maxStack = 2;
-        bridge.maxLocals = 1;
-        node.methods.add(bridge);
         return write(node);
     }
 
@@ -247,13 +263,14 @@ public final class TypedJarTransform {
     private static byte[] merge(byte[] targetBytes, byte[] mixinBytes) {
         ClassNode target = read(targetBytes);
         ClassNode mixin = read(mixinBytes);
-        MethodNode implementation = mixin.methods.stream()
-                .filter(method -> hasTyped(method)).findFirst().orElseThrow();
-        MethodNode copy = new MethodNode(Opcodes.ACC_PUBLIC, implementation.name,
-                implementation.desc, null, null);
-        implementation.accept(copy);
-        copy.access = Opcodes.ACC_PUBLIC;
-        target.methods.add(copy);
+        for (MethodNode implementation : mixin.methods.stream()
+                .filter(TypedJarTransform::hasTyped).toList()) {
+            MethodNode copy = new MethodNode(Opcodes.ACC_PUBLIC, implementation.name,
+                    implementation.desc, null, null);
+            implementation.accept(copy);
+            copy.access = Opcodes.ACC_PUBLIC;
+            target.methods.add(copy);
+        }
         ClassWriter writer = new SafeWriter(ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS);
         target.accept(writer);
         return writer.toByteArray();

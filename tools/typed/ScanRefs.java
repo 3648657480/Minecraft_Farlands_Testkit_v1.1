@@ -33,10 +33,10 @@ public final class ScanRefs {
                     @Override
                     public MethodVisitor visitMethod(int access, String methodName, String descriptor,
                             String signature, String[] exceptions) {
-                        if (methodName.equals("getX") && descriptor.equals("()I") && name[0].contains("core")) {
+                        if (methodName.startsWith("get") && descriptor.equals("()I") && name[0].contains("core")) {
                             counts[2]++;
                         }
-                        if (methodName.equals("getX") && descriptor.equals("()J") && name[0].contains("core")) {
+                        if (methodName.startsWith("get") && descriptor.equals("()J") && name[0].contains("core")) {
                             counts[3]++;
                         }
                         if (methodName.equals("farlands$getXInt")) {
@@ -47,9 +47,9 @@ public final class ScanRefs {
                             public void visitMethodInsn(int opcode, String owner, String n, String d,
                                     boolean isInterface) {
                                 boolean vec = owner.equals("net/minecraft/core/Vec3i") || owner.equals("net/minecraft/core/BlockPos") || owner.equals("net/minecraft/core/BlockPos$MutableBlockPos") || owner.equals("net/minecraft/core/SectionPos");
-                                if (vec && n.equals("getX") && d.equals("()I")) {
+                                if (vec && (n.equals("getX") || n.equals("getY") || n.equals("getZ")) && d.equals("()I")) {
                                     counts[0]++;
-                                } else if (vec && n.equals("getX") && d.equals("()J")) {
+                                } else if (vec && (n.equals("getX") || n.equals("getY") || n.equals("getZ")) && d.equals("()J")) {
                                     counts[1]++;
                                 }
                             }
