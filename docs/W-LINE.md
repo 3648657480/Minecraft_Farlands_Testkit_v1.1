@@ -104,3 +104,14 @@
 1. 用 `ConstantAudit`/引用扫描列出所有 `asLong`/`pack`/`streamCodec` 消费点，产出清单；
 2. 选一条最小切片：先做 **G-W1a（区块域 int 放宽）**，用 1e8 实测渲染；
 3. 再决定方块身份是走合成键表还是改协议为宽载荷。
+
+## W2 实测记录（2026-11-27）
+
+- 机制：构建期离线类型迁移（`tools/typed/TypedJarTransform`，基于 MixinTA，已提上游 PR #1）。
+- 已迁移：`Vec3i.getX/Y/Z`、`ChunkPos.x()/z()` → long；整 jar 11383 类、**2989 个调用点**、
+  残留旧描述符调用 **0**；客户端启动成功（四次迭代）。
+- 语义边界：未迁移调用点自动插 `L2I`，因此**行为仍等价于 int 截断**；这一步证明的是
+  类型迁移机制可用，不是远域可达。
+- 下一步（未开始）：用 typed jar 作为 widesrc 编译基座，源码级迁移消费方
+  （Level/ServerChunkCache/Entity → ChunkMap/距离管理 → 碰撞/渲染），
+  以编译错误为向导，逐类消除 int 截断。
