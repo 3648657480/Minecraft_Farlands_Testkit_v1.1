@@ -74,15 +74,15 @@ public class Vec3i implements Comparable<Vec3i> {
       }
    }
 
-   public int getX() {
+   public final int getX() {
       return (int)this.x;
    }
 
-   public int getY() {
+   public final int getY() {
       return (int)this.y;
    }
 
-   public int getZ() {
+   public final int getZ() {
       return (int)this.z;
    }
 
