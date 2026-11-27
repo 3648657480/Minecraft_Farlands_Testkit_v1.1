@@ -20,27 +20,44 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 
 /**
- * Build-time typed migration: runs MixinTA analysis over a jar and writes the
- * rewritten classes back. No runtime agent or Mixin plugin involved.
+ * Build-time typed migration over a jar: widens the listed getters to long and
+ * rewrites every call site, adding narrowing conversions where the caller still
+ * expects an int. No runtime agent or Mixin plugin is involved.
  *
  * <p>Usage: TypedJarTransform in.jar out.jar</p>
  */
 public final class TypedJarTransform {
 
-    private static final String TARGET = "net/minecraft/core/Vec3i";
+    /** owner, method, long accessor on the owner, int bridge added for method handles */
+    private record Spec(String owner, String method, String accessor, String bridge) {
+    }
+
+    private static final List<Spec> SPECS = List.of(
+            new Spec("net/minecraft/core/Vec3i", "getX", "getLongX", "farlands$getXInt"),
+            new Spec("net/minecraft/core/Vec3i", "getY", "getLongY", "farlands$getYInt"),
+            new Spec("net/minecraft/core/Vec3i", "getZ", "getLongZ", "farlands$getZInt"),
+            new Spec("net/minecraft/world/level/ChunkPos", "x", "xLong", "farlands$xInt"),
+            new Spec("net/minecraft/world/level/ChunkPos", "z", "zLong", "farlands$zInt"));
+
     private static final String TYPED = "Llove/crysh/mixinta/anno/TypedOverwrite;";
     private static final String MIXIN = "Lorg/spongepowered/asm/mixin/Mixin;";
+
+    private static ClassLoader resources;
 
     public static void main(String[] args) throws Exception {
         Path input = Path.of(args[0]);
         Path output = Path.of(args[1]);
+        resources = resourcesLoader();
+
         Map<String, byte[]> entries = readJar(input);
         Map<String, byte[]> classes = new LinkedHashMap<>();
         for (var entry : entries.entrySet()) {
@@ -49,78 +66,39 @@ public final class TypedJarTransform {
                 classes.put(name, rewriteHandles(entry.getValue()));
             }
         }
-        RESOURCES = resourcesLoader();
         System.out.println("classes=" + classes.size());
 
-        java.util.Set<String> subclasses = new java.util.HashSet<>();
-        subclasses.add(TARGET);
-        boolean grew = true;
-        while (grew) {
-            grew = false;
-            for (var entry : classes.entrySet()) {
-                if (subclasses.contains(entry.getKey())) {
-                    continue;
-                }
-                org.objectweb.asm.tree.ClassNode node = read(entry.getValue());
-                if (node.superName != null && subclasses.contains(node.superName)) {
-                    subclasses.add(entry.getKey());
-                    grew = true;
-                }
-            }
+        Map<String, Set<String>> owners = new LinkedHashMap<>();
+        for (Spec spec : SPECS) {
+            owners.computeIfAbsent(spec.owner(), ignored -> new LinkedHashSet<>()).add(spec.owner());
         }
-        System.out.println("subclasses=" + subclasses);
+        Map<String, Set<String>> callOwners = new LinkedHashMap<>();
+        for (Spec spec : SPECS) {
+            callOwners.put(spec.owner(), subclasses(classes, spec.owner()));
+        }
         for (var entry : classes.entrySet()) {
-            byte[] normalized = normalizeOwners(entry.getValue(), subclasses);
+            byte[] normalized = normalizeOwners(entry.getValue(), callOwners);
             if (normalized != entry.getValue()) {
                 classes.put(entry.getKey(), normalized);
             }
         }
 
-        byte[] targetBytes = classes.get(TARGET);
-        if (targetBytes == null) {
-            throw new IllegalStateException("target class missing: " + TARGET);
+        Map<String, byte[]> mixins = new LinkedHashMap<>();
+        for (String owner : owners.keySet()) {
+            byte[] mixin = syntheticMixin(owner);
+            mixins.put(mixinName(owner), mixin);
         }
+        PreparedOverwrites prepared = new love.crysh.mixinta.analysis.TypedOverwriteAnalyzer(resources)
+                .prepare(classes, mixins);
 
-        // Synthetic typed mixin: long getX() { return this.getLongX(); }
-        ClassNode mixin = new ClassNode();
-        mixin.version = Opcodes.V25;
-        mixin.access = Opcodes.ACC_PUBLIC;
-        mixin.name = "typed/Vec3iGetterMixin";
-        mixin.superName = "java/lang/Object";
-        AnnotationNode mixinAnnotation = new AnnotationNode(MIXIN);
-        mixinAnnotation.values = List.of("value", List.of(org.objectweb.asm.Type.getType("L" + TARGET + ";")));
-        mixin.visibleAnnotations = new ArrayList<>(List.of(mixinAnnotation));
-        for (String axis : List.of("X", "Y", "Z")) {
-            MethodNode getter = new MethodNode(Opcodes.ACC_PUBLIC, "get" + axis, "()J", null, null);
-            AnnotationNode typed = new AnnotationNode(TYPED);
-            typed.values = List.of("method", "get" + axis + "()I");
-            getter.visibleAnnotations = new ArrayList<>(List.of(typed));
-            InsnList body = getter.instructions;
-            body.add(new VarInsnNode(Opcodes.ALOAD, 0));
-            body.add(new org.objectweb.asm.tree.MethodInsnNode(Opcodes.INVOKEVIRTUAL, TARGET,
-                    "getLong" + axis, "()J", false));
-            body.add(new InsnNode(Opcodes.LRETURN));
-            getter.maxStack = 2;
-            getter.maxLocals = 1;
-            mixin.methods.add(getter);
+        Map<String, byte[]> merged = new LinkedHashMap<>(classes);
+        for (String owner : owners.keySet()) {
+            byte[] bytes = merged.get(owner);
+            if (bytes == null) {
+                throw new IllegalStateException("missing target class: " + owner);
+            }
+            merged.put(owner, addBridges(merge(bytes, mixins.get(mixinName(owner))), owner));
         }
-        byte[] mixinBytes = write(mixin);
-
-        // Scope: classes that reference Vec3i.getX()J? no, ()I call sites.
-        Map<String, byte[]> originals = new LinkedHashMap<>();
-        for (var entry : classes.entrySet()) {
-            originals.put(entry.getKey(), entry.getValue());
-        }
-        System.out.println("scope=" + originals.size());
-
-        classes.put(TARGET, addBridge(classes.get(TARGET)));
-
-        PreparedOverwrites prepared = new love.crysh.mixinta.analysis.TypedOverwriteAnalyzer(
-                resourcesLoader())
-                .prepare(originals, Map.of(mixin.name, mixinBytes));
-
-        Map<String, byte[]> merged = new LinkedHashMap<>(originals);
-        merged.put(TARGET, merge(classes.get(TARGET), mixinBytes));
         TransformationPlan plan = prepared.analyze(merged);
         System.out.println("callSites=" + plan.callSiteCount());
         Map<String, byte[]> transformed = plan.apply();
@@ -134,58 +112,103 @@ public final class TypedJarTransform {
         System.out.println("written " + output);
     }
 
-    /** Class loader over every Gradle-cached jar, for hierarchy queries. */
-    private static ClassLoader resourcesLoader() throws Exception {
-        java.util.List<java.net.URL> urls = new java.util.ArrayList<>();
-        String home = System.getProperty("user.home");
-        java.nio.file.Path root = java.nio.file.Path.of(home, ".gradle", "caches", "modules-2", "files-2.1");
-        if (java.nio.file.Files.isDirectory(root)) {
-            try (var stream = java.nio.file.Files.walk(root)) {
-                stream.filter(path -> path.toString().endsWith(".jar"))
-                        .forEach(path -> {
-                            try {
-                                urls.add(path.toUri().toURL());
-                            } catch (Exception ignored) {
-                            }
-                        });
-            }
-        }
-        System.out.println("resourceJars=" + urls.size());
-        return new java.net.URLClassLoader(urls.toArray(java.net.URL[]::new),
-                ClassLoader.getPlatformClassLoader());
+    private static String simpleName(String owner) {
+        return owner.substring(owner.lastIndexOf('/') + 1).replace('$', '_');
     }
 
-    private static byte[] normalizeOwners(byte[] bytes, java.util.Set<String> subclasses) {
+    private static String mixinName(String owner) {
+        return "typed/" + simpleName(owner) + "GetterMixin";
+    }
+
+    private static byte[] syntheticMixin(String owner) {
+        ClassNode mixin = new ClassNode();
+        mixin.version = Opcodes.V25;
+        mixin.access = Opcodes.ACC_PUBLIC;
+        mixin.name = mixinName(owner);
+        mixin.superName = "java/lang/Object";
+        AnnotationNode mixinAnnotation = new AnnotationNode(MIXIN);
+        mixinAnnotation.values = List.of("value",
+                List.of(org.objectweb.asm.Type.getType("L" + owner + ";")));
+        mixin.visibleAnnotations = new ArrayList<>(List.of(mixinAnnotation));
+        for (Spec spec : SPECS) {
+            if (!spec.owner().equals(owner)) {
+                continue;
+            }
+            MethodNode getter = new MethodNode(Opcodes.ACC_PUBLIC, spec.method(), "()J", null, null);
+            AnnotationNode typed = new AnnotationNode(TYPED);
+            typed.values = List.of("method", spec.method() + "()I");
+            getter.visibleAnnotations = new ArrayList<>(List.of(typed));
+            InsnList body = getter.instructions;
+            body.add(new VarInsnNode(Opcodes.ALOAD, 0));
+            body.add(new org.objectweb.asm.tree.MethodInsnNode(Opcodes.INVOKEVIRTUAL, owner,
+                    spec.accessor(), "()J", false));
+            body.add(new InsnNode(Opcodes.LRETURN));
+            getter.maxStack = 2;
+            getter.maxLocals = 1;
+            mixin.methods.add(getter);
+        }
+        return write(mixin);
+    }
+
+    private static Set<String> subclasses(Map<String, byte[]> classes, String root) {
+        Set<String> result = new LinkedHashSet<>();
+        result.add(root);
+        boolean grew = true;
+        while (grew) {
+            grew = false;
+            for (var entry : classes.entrySet()) {
+                if (result.contains(entry.getKey())) {
+                    continue;
+                }
+                ClassNode node = read(entry.getValue());
+                if (node.superName != null && result.contains(node.superName)) {
+                    result.add(entry.getKey());
+                    grew = true;
+                }
+            }
+        }
+        return result;
+    }
+
+    private static byte[] normalizeOwners(byte[] bytes, Map<String, Set<String>> callOwners) {
         ClassNode node = read(bytes);
         boolean[] changed = {false};
         for (MethodNode method : node.methods) {
             for (var insn : method.instructions) {
-                if (insn instanceof org.objectweb.asm.tree.MethodInsnNode call
-                        && isGetter(call.name) && "()I".equals(call.desc)
-                        && subclasses.contains(call.owner) && !TARGET.equals(call.owner)) {
-                    call.owner = TARGET;
-                    changed[0] = true;
+                if (!(insn instanceof org.objectweb.asm.tree.MethodInsnNode call)
+                        || !"()I".equals(call.desc)) {
+                    continue;
+                }
+                for (var entry : callOwners.entrySet()) {
+                    if (!entry.getValue().contains(call.owner)) {
+                        continue;
+                    }
+                    for (Spec spec : SPECS) {
+                        if (spec.owner().equals(entry.getKey()) && spec.method().equals(call.name)
+                                && !spec.owner().equals(call.owner)) {
+                            call.owner = spec.owner();
+                            changed[0] = true;
+                        }
+                    }
                 }
             }
         }
         return changed[0] ? write(node) : bytes;
     }
 
-    private static boolean isGetter(String name) {
-        return "getX".equals(name) || "getY".equals(name) || "getZ".equals(name);
-    }
-
     private static org.objectweb.asm.Handle bridgeFor(org.objectweb.asm.Handle handle) {
-        if (!TARGET.equals(handle.getOwner()) || !isGetter(handle.getName())
-                || !"()I".equals(handle.getDesc())) {
+        if (!"()I".equals(handle.getDesc())) {
             return null;
         }
-        String axis = handle.getName().substring(3);
-        return new org.objectweb.asm.Handle(Opcodes.H_INVOKESTATIC, TARGET,
-                "farlands$get" + axis + "Int", "(L" + TARGET + ";)I", false);
+        for (Spec spec : SPECS) {
+            if (spec.owner().equals(handle.getOwner()) && spec.method().equals(handle.getName())) {
+                return new org.objectweb.asm.Handle(Opcodes.H_INVOKESTATIC, spec.owner(), spec.bridge(),
+                        "(L" + spec.owner() + ";)I", false);
+            }
+        }
+        return null;
     }
 
-    /** Rewrites Vec3i::getX/getY/getZ method handles to the int-returning bridges. */
     private static byte[] rewriteHandles(byte[] bytes) {
         ClassNode node = read(bytes);
         boolean[] changed = {false};
@@ -214,52 +237,6 @@ public final class TypedJarTransform {
         return changed[0] ? write(node) : bytes;
     }
 
-    private static byte[] addBridge(byte[] targetBytes) {
-        ClassNode node = read(targetBytes);
-        for (String axis : List.of("X", "Y", "Z")) {
-            String name = "farlands$get" + axis + "Int";
-            if (node.methods.stream().anyMatch(m -> name.equals(m.name))) {
-                continue;
-            }
-            MethodNode bridge = new MethodNode(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC,
-                    name, "(L" + TARGET + ";)I", null, null);
-            bridge.instructions.add(new VarInsnNode(Opcodes.ALOAD, 0));
-            bridge.instructions.add(new org.objectweb.asm.tree.MethodInsnNode(Opcodes.INVOKEVIRTUAL,
-                    TARGET, "getLong" + axis, "()J", false));
-            bridge.instructions.add(new InsnNode(Opcodes.L2I));
-            bridge.instructions.add(new InsnNode(Opcodes.IRETURN));
-            bridge.maxStack = 2;
-            bridge.maxLocals = 1;
-            node.methods.add(bridge);
-        }
-        return write(node);
-    }
-
-    private static boolean referencesGetX(byte[] bytes) {
-        try {
-            ClassReader reader = new ClassReader(bytes);
-            boolean[] found = {false};
-            reader.accept(new org.objectweb.asm.ClassVisitor(Opcodes.ASM9) {
-                @Override
-                public org.objectweb.asm.MethodVisitor visitMethod(int access, String name, String descriptor,
-                        String signature, String[] exceptions) {
-                    return new org.objectweb.asm.MethodVisitor(Opcodes.ASM9) {
-                        @Override
-                        public void visitMethodInsn(int opcode, String owner, String name, String descriptor,
-                                boolean isInterface) {
-                            if (TARGET.equals(owner) && name.equals("getX") && descriptor.equals("()I")) {
-                                found[0] = true;
-                            }
-                        }
-                    };
-                }
-            }, ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
-            return found[0];
-        } catch (RuntimeException failure) {
-            return false;
-        }
-    }
-
     private static byte[] merge(byte[] targetBytes, byte[] mixinBytes) {
         ClassNode target = read(targetBytes);
         ClassNode mixin = read(mixinBytes);
@@ -271,9 +248,30 @@ public final class TypedJarTransform {
             copy.access = Opcodes.ACC_PUBLIC;
             target.methods.add(copy);
         }
-        ClassWriter writer = new SafeWriter(ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS);
-        target.accept(writer);
-        return writer.toByteArray();
+        return write(target);
+    }
+
+    private static byte[] addBridges(byte[] targetBytes, String owner) {
+        ClassNode node = read(targetBytes);
+        for (Spec spec : SPECS) {
+            if (!spec.owner().equals(owner)) {
+                continue;
+            }
+            if (node.methods.stream().anyMatch(m -> spec.bridge().equals(m.name))) {
+                continue;
+            }
+            MethodNode bridge = new MethodNode(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC,
+                    spec.bridge(), "(L" + owner + ";)I", null, null);
+            bridge.instructions.add(new VarInsnNode(Opcodes.ALOAD, 0));
+            bridge.instructions.add(new org.objectweb.asm.tree.MethodInsnNode(Opcodes.INVOKEVIRTUAL,
+                    owner, spec.accessor(), "()J", false));
+            bridge.instructions.add(new InsnNode(Opcodes.L2I));
+            bridge.instructions.add(new InsnNode(Opcodes.IRETURN));
+            bridge.maxStack = 2;
+            bridge.maxLocals = 1;
+            node.methods.add(bridge);
+        }
+        return write(node);
     }
 
     private static boolean hasTyped(MethodNode method) {
@@ -294,8 +292,6 @@ public final class TypedJarTransform {
         return node;
     }
 
-    private static ClassLoader RESOURCES;
-
     private static final class SafeWriter extends ClassWriter {
         SafeWriter(int flags) {
             super(flags);
@@ -304,8 +300,8 @@ public final class TypedJarTransform {
         @Override
         protected String getCommonSuperClass(String first, String second) {
             try {
-                Class<?> a = Class.forName(first.replace('/', '.'), false, RESOURCES);
-                Class<?> b = Class.forName(second.replace('/', '.'), false, RESOURCES);
+                Class<?> a = Class.forName(first.replace('/', '.'), false, resources);
+                Class<?> b = Class.forName(second.replace('/', '.'), false, resources);
                 if (a.isAssignableFrom(b)) {
                     return first;
                 }
@@ -331,15 +327,33 @@ public final class TypedJarTransform {
         return writer.toByteArray();
     }
 
+    private static ClassLoader resourcesLoader() throws Exception {
+        List<java.net.URL> urls = new ArrayList<>();
+        String home = System.getProperty("user.home");
+        Path root = Path.of(home, ".gradle", "caches", "modules-2", "files-2.1");
+        if (Files.isDirectory(root)) {
+            try (var stream = Files.walk(root)) {
+                stream.filter(path -> path.toString().endsWith(".jar")).forEach(path -> {
+                    try {
+                        urls.add(path.toUri().toURL());
+                    } catch (Exception ignored) {
+                    }
+                });
+            }
+        }
+        System.out.println("resourceJars=" + urls.size());
+        return new java.net.URLClassLoader(urls.toArray(java.net.URL[]::new),
+                ClassLoader.getPlatformClassLoader());
+    }
+
     private static Map<String, byte[]> readJar(Path jar) throws IOException {
         Map<String, byte[]> entries = new LinkedHashMap<>();
         try (ZipInputStream in = new ZipInputStream(Files.newInputStream(jar))) {
             ZipEntry entry;
             while ((entry = in.getNextEntry()) != null) {
-                if (entry.isDirectory()) {
-                    continue;
+                if (!entry.isDirectory()) {
+                    entries.put(entry.getName(), readAll(in));
                 }
-                entries.put(entry.getName(), readAll(in));
             }
         }
         return entries;

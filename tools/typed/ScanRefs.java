@@ -47,9 +47,10 @@ public final class ScanRefs {
                             public void visitMethodInsn(int opcode, String owner, String n, String d,
                                     boolean isInterface) {
                                 boolean vec = owner.equals("net/minecraft/core/Vec3i") || owner.equals("net/minecraft/core/BlockPos") || owner.equals("net/minecraft/core/BlockPos$MutableBlockPos") || owner.equals("net/minecraft/core/SectionPos");
-                                if (vec && (n.equals("getX") || n.equals("getY") || n.equals("getZ")) && d.equals("()I")) {
+                                boolean chunk = owner.equals("net/minecraft/world/level/ChunkPos") && (n.equals("x") || n.equals("z"));
+                                if ((vec && (n.equals("getX") || n.equals("getY") || n.equals("getZ")) || chunk) && d.equals("()I")) {
                                     counts[0]++;
-                                } else if (vec && (n.equals("getX") || n.equals("getY") || n.equals("getZ")) && d.equals("()J")) {
+                                } else if ((vec && (n.equals("getX") || n.equals("getY") || n.equals("getZ")) || chunk) && d.equals("()J")) {
                                     counts[1]++;
                                 }
                             }
