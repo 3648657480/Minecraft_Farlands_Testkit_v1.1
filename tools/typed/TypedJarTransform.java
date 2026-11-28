@@ -66,7 +66,17 @@ public final class TypedJarTransform {
                 classes.put(name, rewriteHandles(entry.getValue()));
             }
         }
-        System.out.println("classes=" + classes.size());
+        Set<String> writable = new LinkedHashSet<>(classes.keySet());
+        if (args.length > 2) {
+            Map<String, byte[]> reference = readJar(Path.of(args[2]));
+            for (var entry : reference.entrySet()) {
+                if (entry.getKey().endsWith(".class")) {
+                    String name = entry.getKey().substring(0, entry.getKey().length() - 6);
+                    classes.putIfAbsent(name, entry.getValue());
+                }
+            }
+        }
+        System.out.println("classes=" + classes.size() + " writable=" + writable.size());
 
         Map<String, Set<String>> owners = new LinkedHashMap<>();
         for (Spec spec : SPECS) {
@@ -106,7 +116,9 @@ public final class TypedJarTransform {
 
         Map<String, byte[]> replaced = new LinkedHashMap<>(entries);
         for (var entry : transformed.entrySet()) {
-            replaced.put(entry.getKey() + ".class", entry.getValue());
+            if (writable.contains(entry.getKey())) {
+                replaced.put(entry.getKey() + ".class", entry.getValue());
+            }
         }
         writeJar(output, replaced);
         System.out.println("written " + output);

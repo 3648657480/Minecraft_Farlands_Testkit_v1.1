@@ -56,6 +56,8 @@ Get-ChildItem "$env:USERPROFILE\.gradle\caches\modules-2\files-2.1" -Recurse -Fi
 }
 $gameJar = Join-Path $libs 'game.jar'
 Copy-Item $Jar $gameJar -Force
+$modJar = 'D:\Minecraft\.minecraft\versions\26.3-A FarLands\mods\farlands-g1-mod-1.0.3.jar'
+if (Test-Path $modJar) { Copy-Item $modJar (Join-Path $libs 'farlands-mod.jar') -Force }
 
 $sources = Get-ChildItem $src -Recurse -Filter '*.java'
 if (-not $sources) { throw "no sources under $src" }
