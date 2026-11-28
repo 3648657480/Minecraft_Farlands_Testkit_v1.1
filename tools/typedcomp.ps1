@@ -31,16 +31,17 @@ New-Item -ItemType Directory -Force $src, $stage, $classesOut, $libs | Out-Null
 
 if (-not $CompileOnly -and $Classes.Count -gt 0) {
     Get-ChildItem $stage -Recurse -File -ErrorAction SilentlyContinue | Remove-Item -Force
-    $patterns = foreach ($c in $Classes) {
-        $c.Replace('.', '/') + '.class'
-        $c.Replace('.', '/') + '$*.class'
+    $entries = & $jarTool tf $Jar
+    $wanted = foreach ($c in $Classes) {
+        $base = $c.Replace('.', '/')
+        $entries | Where-Object { $_ -eq ($base + '.class') -or $_.StartsWith($base + '$') }
+    }
+    if (-not $wanted) {
+        throw "no classes found for: $($Classes -join ', ')"
     }
     Push-Location $stage
-    & $jarTool xf $Jar @patterns
+    & $jarTool xf $Jar @wanted
     Pop-Location
-    if (-not (Get-ChildItem $stage -Recurse -File -ErrorAction SilentlyContinue)) {
-        throw "no classes extracted for: $($Classes -join ', ')"
-    }
     & $java -jar $vineflower $stage $src | Out-Null
     Write-Host "decompiled: $($Classes -join ', ')"
 }
