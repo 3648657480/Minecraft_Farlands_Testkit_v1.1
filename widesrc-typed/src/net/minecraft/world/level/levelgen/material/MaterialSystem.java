@@ -152,7 +152,7 @@ public class MaterialSystem {
             int height = protoChunk.getHeight(Types.WORLD_SURFACE_WG, x, z) + 1;
             int gradientX = getSurfaceGradientX(protoChunk, x, z);
             int gradientZ = getSurfaceGradientZ(protoChunk, x, z);
-            context.updateXZ(sampleX, sampleZ, gradientX, gradientZ);
+            context.updateXZ(blockX, blockZ, gradientX, gradientZ);
             int stoneAboveDepth = 0;
             int waterHeight = Integer.MIN_VALUE;
             int nextCeilingStoneY = Integer.MAX_VALUE;

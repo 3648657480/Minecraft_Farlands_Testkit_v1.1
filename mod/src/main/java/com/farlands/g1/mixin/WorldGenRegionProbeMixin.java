@@ -57,6 +57,10 @@ public abstract class WorldGenRegionProbeMixin {
                 + " blockOrigin=(" + ((long)x << 4) + "," + ((long)z << 4) + ")"
                 + " centerChunk=(" + centerX + "," + centerZ + ")"
                 + " dist=" + distance + " radius=" + radius + " status=" + status);
+            StackTraceElement[] trace = new Throwable().getStackTrace();
+            for (int i = 1; i < Math.min(trace.length, 14); i++) {
+                System.out.println("[WGR]   at " + trace[i]);
+            }
             System.out.flush();
         }
         cir.setReturnValue(null);
