@@ -157,7 +157,7 @@ public interface Aquifer {
          this.aquiferLocationCache = new long[totalGridSize];
          Arrays.fill(this.aquiferLocationCache, Long.MAX_VALUE);
          int maxAdjustedSurfaceLevel = this.adjustSurfaceLevel(
-            this.maxSurfaceLevel(fromGridX(this.minGridX, 0), fromGridZ(this.minGridZ, 0), fromGridX(maxGridX, 9), fromGridZ(maxGridZ, 9))
+            this.maxSurfaceLevel((long)this.minGridX << 4, (long)this.minGridZ << 4, ((long)maxGridX << 4) + 9L, ((long)maxGridZ << 4) + 9L)
          );
          int skipSamplingAboveGridY = gridY(maxAdjustedSurfaceLevel + 12) - -1;
          this.skipSamplingAboveY = fromGridY(skipSamplingAboveGridY, 11) - 1;
@@ -170,23 +170,28 @@ public interface Aquifer {
             .computeIfAbsent(ChunkPos.pack(quantizedX, quantizedZ), k -> Mth.floor(this.surfaceLevel.sampleValue(quantizedX, 0, quantizedZ)));
       }
 
-      private int maxSurfaceLevel(final int minBlockX, final int minBlockZ, final int maxBlockX, final int maxBlockZ) {
-         int minQuartX = QuartPos.fromBlock(minBlockX);
-         int maxQuartX = QuartPos.fromBlock(maxBlockX);
-         int minQuartZ = QuartPos.fromBlock(minBlockZ);
-         int maxQuartZ = QuartPos.fromBlock(maxBlockZ);
-         // W2: the grid expressions overflow near 2^31; keep the sampling window
-         // sane instead of allocating a negative/huge volume.
-         long quartSizeX = (long)maxQuartX - minQuartX + 1L;
-         long quartSizeZ = (long)maxQuartZ - minQuartZ + 1L;
+      private int maxSurfaceLevel(final long minBlockX, final long minBlockZ, final long maxBlockX, final long maxBlockZ) {
+         long minQuartX = Math.floorDiv(minBlockX, 4L);
+         long maxQuartX = Math.floorDiv(maxBlockX, 4L);
+         long minQuartZ = Math.floorDiv(minBlockZ, 4L);
+         long maxQuartZ = Math.floorDiv(maxBlockZ, 4L);
+         // W2: grid math stays in long so the window stays ordered across 2^31.
+         // DensityVolume still takes an int origin, so the origin is clamped into
+         // the representable range; crossing the boundary is not yet correct.
+         long quartSizeX = maxQuartX - minQuartX + 1L;
+         long quartSizeZ = maxQuartZ - minQuartZ + 1L;
          if (quartSizeX <= 0L || quartSizeX > 1024L) {
             quartSizeX = 1L;
          }
          if (quartSizeZ <= 0L || quartSizeZ > 1024L) {
             quartSizeZ = 1L;
          }
-         int quartOriginX = (int)Math.max(Integer.MIN_VALUE, Math.min(Integer.MAX_VALUE, (long)minQuartX * 4L));
-         int quartOriginZ = (int)Math.max(Integer.MIN_VALUE, Math.min(Integer.MAX_VALUE, (long)minQuartZ * 4L));
+         long originX = minQuartX * 4L;
+         long originZ = minQuartZ * 4L;
+         long maxOriginX = (long)Integer.MAX_VALUE - 4L * (quartSizeX - 1L);
+         long maxOriginZ = (long)Integer.MAX_VALUE - 4L * (quartSizeZ - 1L);
+         int quartOriginX = (int)Math.max((long)Integer.MIN_VALUE, Math.min(maxOriginX, originX));
+         int quartOriginZ = (int)Math.max((long)Integer.MIN_VALUE, Math.min(maxOriginZ, originZ));
          DensityVolume volume = new DensityVolume(
             (int)quartSizeX, 1, (int)quartSizeZ, quartOriginX, 0, quartOriginZ, 4, 1, 4
          );
