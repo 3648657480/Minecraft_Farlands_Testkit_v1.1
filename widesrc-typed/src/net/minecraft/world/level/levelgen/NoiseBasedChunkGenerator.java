@@ -111,7 +111,7 @@ public final class NoiseBasedChunkGenerator extends ChunkGenerator {
 
    private static DensityVolume chunkVolume(final ChunkAccess chunk, final NoiseSettings noiseSettings) {
       ChunkPos pos = chunk.getPos();
-      return new DensityVolume(16, noiseSettings.height(), 16, pos.getMinBlockX(), noiseSettings.minY(), pos.getMinBlockZ());
+      return new DensityVolume(16, noiseSettings.height(), 16, (int)pos.getMinBlockX(), noiseSettings.minY(), (int)pos.getMinBlockZ());
    }
 
    @Override
@@ -402,8 +402,8 @@ public final class NoiseBasedChunkGenerator extends ChunkGenerator {
    }
 
    private BiomeGenerationSettings getBiomeGenerationSettingsForCarver(final BiomeResolver biomeResolver, final ChunkPos sourcePos) {
-      int quartX = QuartPos.fromBlock(sourcePos.getMinBlockX());
-      int quartZ = QuartPos.fromBlock(sourcePos.getMinBlockZ());
+      int quartX = QuartPos.fromBlock((int)sourcePos.getMinBlockX());
+      int quartZ = QuartPos.fromBlock((int)sourcePos.getMinBlockZ());
       return this.getBiomeGenerationSettings(biomeResolver.getNoiseBiome(quartX, 0, quartZ));
    }
 
@@ -600,7 +600,7 @@ public final class NoiseBasedChunkGenerator extends ChunkGenerator {
          ChunkPos center = worldGenRegion.getCenter();
          BlockPos sourcePos = center.getWorldPosition().atY(worldGenRegion.getMaxY());
          WorldgenRandom random = new WorldgenRandom(new LegacyRandomSource(RandomSupport.generateUniqueSeed()));
-         random.setDecorationSeed(worldGenRegion.getSeed(), center.getMinBlockX(), center.getMinBlockZ());
+         random.setDecorationSeed(worldGenRegion.getSeed(), (int)center.getMinBlockX(), (int)center.getMinBlockZ());
          NaturalSpawner.spawnMobsForChunkGeneration(worldGenRegion, sourcePos, center, random);
       }
    }

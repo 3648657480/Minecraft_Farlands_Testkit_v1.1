@@ -37,6 +37,8 @@ public final class AdaptModJar {
             "net/minecraft/core/BlockPos$MutableBlockPos");
     private static final Set<String> VEC_GETTERS = Set.of("getX", "getY", "getZ");
     private static final String CHUNK_POS = "net/minecraft/world/level/ChunkPos";
+    private static final java.util.Set<String> CHUNK_BLOCK_GETTERS = java.util.Set.of(
+            "getMinBlockX", "getMaxBlockX", "getMinBlockZ", "getMaxBlockZ");
 
     public static void main(String[] args) throws Exception {
         Path input = Path.of(args[0]);
@@ -87,7 +89,8 @@ public final class AdaptModJar {
                         method.instructions.insert(call, new InsnNode(Opcodes.L2I));
                         changed[0] = true;
                     } else if (CHUNK_POS.equals(call.owner)
-                            && (call.name.equals("x") || call.name.equals("z"))) {
+                            && (call.name.equals("x") || call.name.equals("z")
+                                || CHUNK_BLOCK_GETTERS.contains(call.name))) {
                         call.desc = "()J";
                         method.instructions.insert(call, new InsnNode(Opcodes.L2I));
                         changed[0] = true;
@@ -116,7 +119,9 @@ public final class AdaptModJar {
             return new org.objectweb.asm.Handle(Opcodes.H_INVOKESTATIC, "net/minecraft/core/Vec3i",
                     "farlands$" + handle.getName() + "Int", "(Lnet/minecraft/core/Vec3i;)I", false);
         }
-        if (CHUNK_POS.equals(handle.getOwner()) && (handle.getName().equals("x") || handle.getName().equals("z"))) {
+        if (CHUNK_POS.equals(handle.getOwner())
+                && (handle.getName().equals("x") || handle.getName().equals("z")
+                    || CHUNK_BLOCK_GETTERS.contains(handle.getName()))) {
             return new org.objectweb.asm.Handle(Opcodes.H_INVOKESTATIC, CHUNK_POS,
                     "farlands$" + handle.getName() + "Int", "(L" + CHUNK_POS + ";)I", false);
         }

@@ -37,8 +37,15 @@ import java.util.zip.ZipOutputStream;
  */
 public final class TypedJarTransform {
 
-    /** owner, method, long accessor on the owner, int bridge added for method handles */
-    private record Spec(String owner, String method, String accessor, String bridge) {
+    /**
+     * owner, method, long accessor on the owner, int bridge added for method handles.
+     * {@code shift < 0} means "return accessor()" unchanged; otherwise the accessor
+     * result is shifted left by {@code shift} and {@code addend} is added.
+     */
+    private record Spec(String owner, String method, String accessor, String bridge, int shift, long addend) {
+        Spec(String owner, String method, String accessor, String bridge) {
+            this(owner, method, accessor, bridge, -1, 0L);
+        }
     }
 
     private static final List<Spec> SPECS = List.of(
@@ -46,7 +53,11 @@ public final class TypedJarTransform {
             new Spec("net/minecraft/core/Vec3i", "getY", "getLongY", "farlands$getYInt"),
             new Spec("net/minecraft/core/Vec3i", "getZ", "getLongZ", "farlands$getZInt"),
             new Spec("net/minecraft/world/level/ChunkPos", "x", "xLong", "farlands$xInt"),
-            new Spec("net/minecraft/world/level/ChunkPos", "z", "zLong", "farlands$zInt"));
+            new Spec("net/minecraft/world/level/ChunkPos", "z", "zLong", "farlands$zInt"),
+            new Spec("net/minecraft/world/level/ChunkPos", "getMinBlockX", "xLong", "farlands$getMinBlockXInt", 4, 0L),
+            new Spec("net/minecraft/world/level/ChunkPos", "getMaxBlockX", "xLong", "farlands$getMaxBlockXInt", 4, 15L),
+            new Spec("net/minecraft/world/level/ChunkPos", "getMinBlockZ", "zLong", "farlands$getMinBlockZInt", 4, 0L),
+            new Spec("net/minecraft/world/level/ChunkPos", "getMaxBlockZ", "zLong", "farlands$getMaxBlockZInt", 4, 15L));
 
     private static final String TYPED = "Llove/crysh/mixinta/anno/TypedOverwrite;";
     private static final String MIXIN = "Lorg/spongepowered/asm/mixin/Mixin;";
@@ -151,11 +162,9 @@ public final class TypedJarTransform {
             typed.values = List.of("method", spec.method() + "()I");
             getter.visibleAnnotations = new ArrayList<>(List.of(typed));
             InsnList body = getter.instructions;
-            body.add(new VarInsnNode(Opcodes.ALOAD, 0));
-            body.add(new org.objectweb.asm.tree.MethodInsnNode(Opcodes.INVOKEVIRTUAL, owner,
-                    spec.accessor(), "()J", false));
+            emitLong(body, spec);
             body.add(new InsnNode(Opcodes.LRETURN));
-            getter.maxStack = 2;
+            getter.maxStack = 4;
             getter.maxLocals = 1;
             mixin.methods.add(getter);
         }
@@ -274,16 +283,29 @@ public final class TypedJarTransform {
             }
             MethodNode bridge = new MethodNode(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC,
                     spec.bridge(), "(L" + owner + ";)I", null, null);
-            bridge.instructions.add(new VarInsnNode(Opcodes.ALOAD, 0));
-            bridge.instructions.add(new org.objectweb.asm.tree.MethodInsnNode(Opcodes.INVOKEVIRTUAL,
-                    owner, spec.accessor(), "()J", false));
+            emitLong(bridge.instructions, spec);
             bridge.instructions.add(new InsnNode(Opcodes.L2I));
             bridge.instructions.add(new InsnNode(Opcodes.IRETURN));
-            bridge.maxStack = 2;
+            bridge.maxStack = 4;
             bridge.maxLocals = 1;
             node.methods.add(bridge);
         }
         return write(node);
+    }
+
+    /** Emits "this.accessor()", optionally shifted left and offset by a constant. */
+    private static void emitLong(InsnList body, Spec spec) {
+        body.add(new VarInsnNode(Opcodes.ALOAD, 0));
+        body.add(new org.objectweb.asm.tree.MethodInsnNode(Opcodes.INVOKEVIRTUAL, spec.owner(),
+                spec.accessor(), "()J", false));
+        if (spec.shift() >= 0) {
+            body.add(new org.objectweb.asm.tree.LdcInsnNode(spec.shift()));
+            body.add(new InsnNode(Opcodes.LSHL));
+            if (spec.addend() != 0L) {
+                body.add(new org.objectweb.asm.tree.LdcInsnNode(spec.addend()));
+                body.add(new InsnNode(Opcodes.LADD));
+            }
+        }
     }
 
     private static boolean hasTyped(MethodNode method) {

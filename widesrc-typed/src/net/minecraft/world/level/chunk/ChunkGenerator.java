@@ -146,9 +146,9 @@ public abstract class ChunkGenerator {
          BiomeResolver biomeResolver = this.biomeSource
             .createResolverForChunk(
                climateSampler,
-               QuartPos.fromBlock(pos.getMinBlockX()),
+               QuartPos.fromBlock((int)pos.getMinBlockX()),
                QuartPos.fromBlock(protoChunk.getMinY()),
-               QuartPos.fromBlock(pos.getMinBlockZ()),
+               QuartPos.fromBlock((int)pos.getMinBlockZ()),
                QuartPos.fromBlock(16),
                QuartPos.fromBlock(protoChunk.getHeight()),
                QuartPos.fromBlock(16)
@@ -463,8 +463,8 @@ public abstract class ChunkGenerator {
 
    private static BoundingBox getWritableArea(final ChunkAccess chunk) {
       ChunkPos chunkPos = chunk.getPos();
-      int targetBlockX = chunkPos.getMinBlockX();
-      int targetBlockZ = chunkPos.getMinBlockZ();
+      int targetBlockX = (int)chunkPos.getMinBlockX();
+      int targetBlockZ = (int)chunkPos.getMinBlockZ();
       LevelHeightAccessor heightAccessor = chunk.getHeightAccessorForGeneration();
       int minY = heightAccessor.getMinY() + 1;
       int maxY = heightAccessor.getMaxY();
@@ -646,8 +646,8 @@ public abstract class ChunkGenerator {
       ChunkPos chunkPos = centerChunk.getPos();
       int targetX = (int)chunkPos.x();
       int targetZ = (int)chunkPos.z();
-      int targetBlockX = chunkPos.getMinBlockX();
-      int targetBlockZ = chunkPos.getMinBlockZ();
+      int targetBlockX = (int)chunkPos.getMinBlockX();
+      int targetBlockZ = (int)chunkPos.getMinBlockZ();
       SectionPos pos = SectionPos.bottomOf(centerChunk);
 
       for (int sourceX = targetX - 8; sourceX <= targetX + 8; sourceX++) {
