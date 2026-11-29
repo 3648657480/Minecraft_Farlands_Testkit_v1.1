@@ -300,8 +300,9 @@ public final class FarDebugScreen264 {
         }
         if (mc.getSingleplayerServer() != null) {
             var serverLevel = mc.getSingleplayerServer().overworld();
-            var holder = serverLevel.getChunk(mc.player.chunkPosition().x(),
-                mc.player.chunkPosition().z());
+            // Never block the render thread on chunk loading; an unloaded chunk is "absent".
+            var holder = serverLevel.getChunkSource().getChunkNow(
+                mc.player.chunkPosition().x(), mc.player.chunkPosition().z());
             fact(c, F3Text.t("服务端", "Server"), holder == null ? "absent" : holder.getFullStatus());
         }
         return c;
