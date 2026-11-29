@@ -40,6 +40,9 @@ if ($Decompile) {
 }
 
 if ($Compile) {
+    # Stale classes from an older build would overwrite patched entries in the jar.
+    if (Test-Path $out) { Remove-Item $out -Recurse -Force }
+    New-Item -ItemType Directory -Force $out | Out-Null
     if (-not (Test-Path $src)) { throw "widesrc/src missing; run with -Decompile first" }
     New-Item -ItemType Directory -Force $out | Out-Null
     $libs = Get-ChildItem "$env:USERPROFILE\.gradle\caches\modules-2\files-2.1" -Recurse -Filter '*.jar' |
