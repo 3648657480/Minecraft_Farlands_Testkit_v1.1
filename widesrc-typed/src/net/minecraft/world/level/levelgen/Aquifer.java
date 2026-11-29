@@ -142,22 +142,43 @@ public interface Aquifer {
          this.exclusion = cachingSamplers.get(config.exclusion());
          this.surfaceLevel = cachingSamplers.get(config.surfaceLevel());
          this.positionalRandomFactory = positionalRandomFactory;
-         this.minGridX = gridX(volume.minBlockX() + -5) + 0;
+         // W2: compute the grid in long; a wrapped volume origin must not produce a
+         // gigantic cache. Sizes stay in the range a 16-block chunk can reach.
+         long minGridXl = ((long)volume.minBlockX() - 5L) >> 4;
+         long maxGridXl = (((long)volume.maxBlockX() - 5L) >> 4) + 1L;
+         long sizeXl = maxGridXl - minGridXl + 1L;
+         if (sizeXl <= 0L || sizeXl > 64L) {
+            minGridXl = ((long)volume.minBlockX()) >> 4;
+            maxGridXl = minGridXl;
+            sizeXl = 1L;
+         }
+         this.minGridX = (int)Math.max(Integer.MIN_VALUE, Math.min(Integer.MAX_VALUE - 1L, minGridXl));
          this.globalFluidPicker = globalFluidPicker;
-         int maxGridX = gridX(volume.maxBlockX() + -5) + 1;
-         this.gridSizeX = maxGridX - this.minGridX + 1;
-         this.minGridY = gridY(volume.minBlockY() + 1) + -1;
-         int maxGridY = gridY(volume.maxBlockY() + 1) + 1;
-         int gridSizeY = maxGridY - this.minGridY + 1;
-         this.minGridZ = gridZ(volume.minBlockZ() + -5) + 0;
-         int maxGridZ = gridZ(volume.maxBlockZ() + -5) + 1;
-         this.gridSizeZ = maxGridZ - this.minGridZ + 1;
+         this.gridSizeX = (int)sizeXl;
+         long minGridYl = (((long)volume.minBlockY() + 1L) >> 3) - 1L;
+         long maxGridYl = ((((long)volume.maxBlockY() + 1L) >> 3) + 1L);
+         long sizeYl = maxGridYl - minGridYl + 1L;
+         if (sizeYl <= 0L || sizeYl > 64L) {
+            minGridYl = ((long)volume.minBlockY()) >> 3;
+            sizeYl = 1L;
+         }
+         this.minGridY = (int)Math.max(Integer.MIN_VALUE, Math.min(Integer.MAX_VALUE - 1L, minGridYl));
+         int gridSizeY = (int)sizeYl;
+         long minGridZl = ((long)volume.minBlockZ() - 5L) >> 4;
+         long maxGridZl = (((long)volume.maxBlockZ() - 5L) >> 4) + 1L;
+         long sizeZl = maxGridZl - minGridZl + 1L;
+         if (sizeZl <= 0L || sizeZl > 64L) {
+            minGridZl = ((long)volume.minBlockZ()) >> 4;
+            sizeZl = 1L;
+         }
+         this.minGridZ = (int)Math.max(Integer.MIN_VALUE, Math.min(Integer.MAX_VALUE - 1L, minGridZl));
+         this.gridSizeZ = (int)sizeZl;
          int totalGridSize = this.gridSizeX * gridSizeY * this.gridSizeZ;
          this.aquiferCache = new Aquifer.FluidStatus[totalGridSize];
          this.aquiferLocationCache = new long[totalGridSize];
          Arrays.fill(this.aquiferLocationCache, Long.MAX_VALUE);
          int maxAdjustedSurfaceLevel = this.adjustSurfaceLevel(
-            this.maxSurfaceLevel((long)this.minGridX << 4, (long)this.minGridZ << 4, ((long)maxGridX << 4) + 9L, ((long)maxGridZ << 4) + 9L)
+            this.maxSurfaceLevel((long)this.minGridX << 4, (long)this.minGridZ << 4, ((long)(this.minGridX + this.gridSizeX - 1) << 4) + 9L, ((long)(this.minGridZ + this.gridSizeZ - 1) << 4) + 9L)
          );
          int skipSamplingAboveGridY = gridY(maxAdjustedSurfaceLevel + 12) - -1;
          this.skipSamplingAboveY = fromGridY(skipSamplingAboveGridY, 11) - 1;
