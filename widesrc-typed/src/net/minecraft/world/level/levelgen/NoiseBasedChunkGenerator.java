@@ -101,7 +101,7 @@ public final class NoiseBasedChunkGenerator extends ChunkGenerator {
    }
 
    private NoiseChunk createNoiseChunk(
-      final ChunkAccess chunk, final StructureManager structureManager, final Blender blender, final RandomState randomState, final NoiseSettings noiseSettings
+      final ChunkAccess chunk, final StructureManager structureManager, final Blender blender, final RandomState randomState, final DensityVolume volume
    ) {
       ChunkPos pos = chunk.getPos();
       long minBlockX = pos.getMinBlockX();
@@ -109,12 +109,22 @@ public final class NoiseBasedChunkGenerator extends ChunkGenerator {
       Beardifier beardifier = Beardifier.forStructuresInChunk(structureManager, pos);
       return new NoiseChunk(
          randomState, beardifier, (NoiseGeneratorSettings)this.settings.value(), this.globalFluidPicker.get(), blender,
-         chunkVolume(noiseSettings, minBlockX, minBlockZ), minBlockX, minBlockZ
+         volume, minBlockX, minBlockZ
       );
    }
 
-   private static DensityVolume chunkVolume(final NoiseSettings noiseSettings, final long minBlockX, final long minBlockZ) {
-      return new DensityVolume(16, noiseSettings.height(), 16, (int)minBlockX, noiseSettings.minY(), (int)minBlockZ);
+   private static DensityVolume chunkVolume(final NoiseSettings noiseSettings, final ChunkPos pos) {
+      long minBlockX = pos.getMinBlockX();
+      long minBlockZ = pos.getMinBlockZ();
+      DensityVolume volume = new DensityVolume(16, noiseSettings.height(), 16, (int)minBlockX, noiseSettings.minY(), (int)minBlockZ);
+      if (volume.minBlockX() != minBlockX || volume.minBlockZ() != minBlockZ) {
+         throw new IllegalArgumentException(
+            "Cannot generate terrain for chunk (" + pos.x() + ", " + pos.z() + "): block origin ("
+               + minBlockX + ", " + minBlockZ + ") differs from DensityVolume origin ("
+               + volume.minBlockX() + ", " + volume.minBlockZ() + ")"
+         );
+      }
+      return volume;
    }
 
    @Override
@@ -423,11 +433,16 @@ public final class NoiseBasedChunkGenerator extends ChunkGenerator {
       NoiseSettings noiseSettings = ((NoiseGeneratorSettings)this.settings.value())
          .noiseSettings()
          .clampToHeightAccessor(chunk.getHeightAccessorForGeneration());
-      return noiseSettings.height() > 0 && !SharedConstants.debugVoidTerrain(chunk.getPos()) ? CompletableFuture.supplyAsync(() -> {
+      if (noiseSettings.height() <= 0 || SharedConstants.debugVoidTerrain(chunk.getPos())) {
+         return CompletableFuture.completedFuture(chunk);
+      }
+
+      // Validate before scheduling so ChunkMap.applyStep can report the generation failure.
+      DensityVolume volume = chunkVolume(noiseSettings, chunk.getPos());
+      return CompletableFuture.supplyAsync(() -> {
          ProfilerFiller profiler = Profiler.get();
 
-         try (NoiseChunk noiseChunk = this.createNoiseChunk(chunk, structureManager, blender, randomState, noiseSettings)) {
-            DensityVolume volume = noiseChunk.volume();
+         try (NoiseChunk noiseChunk = this.createNoiseChunk(chunk, structureManager, blender, randomState, volume)) {
             int topSectionIndex = chunk.getSectionIndex(volume.maxBlockY());
             int bottomSectionIndex = chunk.getSectionIndex(volume.minBlockY());
             Set<LevelChunkSection> sections = Sets.newHashSet();
@@ -507,7 +522,7 @@ public final class NoiseBasedChunkGenerator extends ChunkGenerator {
 
             return chunk;
          }
-      }, Util.backgroundExecutor().forName("buildTerrain")) : CompletableFuture.completedFuture(chunk);
+      }, Util.backgroundExecutor().forName("buildTerrain"));
    }
 
    private void doFill(final NoiseChunk noiseChunk, final ChunkAccess chunk) {

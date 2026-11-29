@@ -277,9 +277,9 @@ public interface Aquifer {
             return SharedConstants.DEBUG_DISABLE_FLUID_GENERATION ? Blocks.AIR.defaultBlockState() : Blocks.LAVA.defaultBlockState();
          }
 
-         int xAnchor = gridX(blockX + -5);
+         int xAnchor = gridX((long)blockX - 5L);
          int yAnchor = gridY(blockY + 1);
-         int zAnchor = gridZ(blockZ + -5);
+         int zAnchor = gridZ((long)blockZ - 5L);
          int distanceSqr1 = Integer.MAX_VALUE;
          int distanceSqr2 = Integer.MAX_VALUE;
          int distanceSqr3 = Integer.MAX_VALUE;
@@ -480,8 +480,8 @@ public interface Aquifer {
          }
       }
 
-      private static int gridX(final int blockCoord) {
-         return blockCoord >> 4;
+      private static int gridX(final long blockCoord) {
+         return (int)(blockCoord >> 4);
       }
 
       private static int fromGridX(final int gridCoord, final int blockOffset) {
@@ -496,8 +496,8 @@ public interface Aquifer {
          return gridCoord * 12 + blockOffset;
       }
 
-      private static int gridZ(final int blockCoord) {
-         return blockCoord >> 4;
+      private static int gridZ(final long blockCoord) {
+         return (int)(blockCoord >> 4);
       }
 
       private static int fromGridZ(final int gridCoord, final int blockOffset) {
