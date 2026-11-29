@@ -146,9 +146,9 @@ public abstract class ChunkGenerator {
          BiomeResolver biomeResolver = this.biomeSource
             .createResolverForChunk(
                climateSampler,
-               QuartPos.fromBlock((int)pos.getMinBlockX()),
+               Math.toIntExact(pos.getMinBlockX() >> 2),
                QuartPos.fromBlock(protoChunk.getMinY()),
-               QuartPos.fromBlock((int)pos.getMinBlockZ()),
+               Math.toIntExact(pos.getMinBlockZ() >> 2),
                QuartPos.fromBlock(16),
                QuartPos.fromBlock(protoChunk.getHeight()),
                QuartPos.fromBlock(16)

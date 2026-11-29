@@ -14,6 +14,8 @@ import org.jspecify.annotations.Nullable;
 public class NoiseChunk implements AutoCloseable {
    private final RandomState randomState;
    private final DensityVolume volume;
+   private final long minBlockX;
+   private final long minBlockZ;
    private final Aquifer aquifer;
    private final DensityBufferPool bufferPool;
    private final DensitySamplerSet cachingSamplers;
@@ -26,6 +28,21 @@ public class NoiseChunk implements AutoCloseable {
       final Blender blender,
       final DensityVolume volume
    ) {
+      this(randomState, beardifier, settings, globalFluidPicker, blender, volume, volume.minBlockX(), volume.minBlockZ());
+   }
+
+   public NoiseChunk(
+      final RandomState randomState,
+      final @Nullable Beardifier beardifier,
+      final NoiseGeneratorSettings settings,
+      final Aquifer.FluidPicker globalFluidPicker,
+      final Blender blender,
+      final DensityVolume volume,
+      final long minBlockX,
+      final long minBlockZ
+   ) {
+      this.minBlockX = minBlockX;
+      this.minBlockZ = minBlockZ;
       this.randomState = randomState;
       this.volume = volume;
       this.bufferPool = randomState.acquireDensityBufferPool();
@@ -46,6 +63,14 @@ public class NoiseChunk implements AutoCloseable {
       } else {
          this.aquifer = Aquifer.createDisabled(globalFluidPicker);
       }
+   }
+
+   public long minBlockX() {
+      return this.minBlockX;
+   }
+
+   public long minBlockZ() {
+      return this.minBlockZ;
    }
 
    public DensityVolume volume() {

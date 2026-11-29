@@ -103,15 +103,18 @@ public final class NoiseBasedChunkGenerator extends ChunkGenerator {
    private NoiseChunk createNoiseChunk(
       final ChunkAccess chunk, final StructureManager structureManager, final Blender blender, final RandomState randomState, final NoiseSettings noiseSettings
    ) {
-      Beardifier beardifier = Beardifier.forStructuresInChunk(structureManager, chunk.getPos());
+      ChunkPos pos = chunk.getPos();
+      long minBlockX = pos.getMinBlockX();
+      long minBlockZ = pos.getMinBlockZ();
+      Beardifier beardifier = Beardifier.forStructuresInChunk(structureManager, pos);
       return new NoiseChunk(
-         randomState, beardifier, (NoiseGeneratorSettings)this.settings.value(), this.globalFluidPicker.get(), blender, chunkVolume(chunk, noiseSettings)
+         randomState, beardifier, (NoiseGeneratorSettings)this.settings.value(), this.globalFluidPicker.get(), blender,
+         chunkVolume(noiseSettings, minBlockX, minBlockZ), minBlockX, minBlockZ
       );
    }
 
-   private static DensityVolume chunkVolume(final ChunkAccess chunk, final NoiseSettings noiseSettings) {
-      ChunkPos pos = chunk.getPos();
-      return new DensityVolume(16, noiseSettings.height(), 16, (int)pos.getMinBlockX(), noiseSettings.minY(), (int)pos.getMinBlockZ());
+   private static DensityVolume chunkVolume(final NoiseSettings noiseSettings, final long minBlockX, final long minBlockZ) {
+      return new DensityVolume(16, noiseSettings.height(), 16, (int)minBlockX, noiseSettings.minY(), (int)minBlockZ);
    }
 
    @Override
@@ -402,8 +405,8 @@ public final class NoiseBasedChunkGenerator extends ChunkGenerator {
    }
 
    private BiomeGenerationSettings getBiomeGenerationSettingsForCarver(final BiomeResolver biomeResolver, final ChunkPos sourcePos) {
-      int quartX = QuartPos.fromBlock((int)sourcePos.getMinBlockX());
-      int quartZ = QuartPos.fromBlock((int)sourcePos.getMinBlockZ());
+      int quartX = Math.toIntExact(sourcePos.getMinBlockX() >> 2);
+      int quartZ = Math.toIntExact(sourcePos.getMinBlockZ() >> 2);
       return this.getBiomeGenerationSettings(biomeResolver.getNoiseBiome(quartX, 0, quartZ));
    }
 
