@@ -54,6 +54,14 @@ the half-built pieces stacked into a mess. This is binding:
 - Write the definition of done and the acceptance evidence before starting.
   "Mostly works", "looks plausible", or "code exists" do not close a stream.
 
+## R12 — No external model calls without explicit per-call approval
+
+The user's proxy and node are not guaranteed to be up, and each call spends
+their quota. Never call an external model (OpenAI API, Codex CLI, any relay)
+on your own initiative. Ask first, for that specific call, and state which
+model and what content leaves the machine. Silence is not approval.
+Approval for one call does not extend to the next.
+
 ## The five iron rules (project history)
 
 1. Establish the domain ledger before touching anything.
