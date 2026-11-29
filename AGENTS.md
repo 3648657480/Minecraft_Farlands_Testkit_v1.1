@@ -93,7 +93,7 @@ Approval for one call does not extend to the next.
 ## References
 
 - Player safety red lines R1-R6: `docs/USAGE.md` (zh) / `docs/USAGE.en.md` (en)
-- Canonical home of R7-R11 and the five iron rules: this file
+- Canonical home of R7-R12 and the five iron rules: this file
 - Workstream ledger (single source of status): `docs/STATUS.md`
 - Config reference + presets: `docs/CONFIG.md` / `docs/CONFIG.en.md`
 - Roadmap and lessons: `docs/ROADMAP.md`
