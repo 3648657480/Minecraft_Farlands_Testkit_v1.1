@@ -23,7 +23,7 @@ public class MovingOriginTickMixin {
     @Unique private static final Logger FARLANDS_MOVING_ORIGIN_LOGGER = LogUtils.getLogger();
     @Unique private static final int FARLANDS_MOVING_ORIGIN_RADIUS = 8;
     @Unique private static final boolean FARLANDS_LOAD_COLUMNS =
-            Boolean.getBoolean("farlands.movingOrigin.loadColumns");
+            Boolean.parseBoolean(System.getProperty("farlands.movingOrigin.loadColumns", "true"));
 
     @Unique private MovingOriginColumnLoader farlands$columnLoader;
     @Unique private MovingOrigin<Section> farlands$movingOrigin;
