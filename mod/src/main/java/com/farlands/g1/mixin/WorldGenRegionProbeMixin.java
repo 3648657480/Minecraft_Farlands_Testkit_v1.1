@@ -26,7 +26,7 @@ public abstract class WorldGenRegionProbeMixin {
     @Unique private static final AtomicBoolean farlands$loggedRejectedLookup = new AtomicBoolean();
 
     @Inject(method = "getChunk(IILnet/minecraft/world/level/chunk/status/ChunkStatus;Z)Lnet/minecraft/world/level/chunk/ChunkAccess;",
-        at = @At("HEAD"), cancellable = true)
+        at = @At("HEAD"))
     private void farlands$rejectDistantLookup(int x, int z, ChunkStatus status, boolean load,
                                              CallbackInfoReturnable<ChunkAccess> cir) {
         if (load) {
@@ -63,6 +63,6 @@ public abstract class WorldGenRegionProbeMixin {
             }
             System.out.flush();
         }
-        cir.setReturnValue(null);
+        // Observation only: returning null here silently stalls generation.
     }
 }
