@@ -9,6 +9,7 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import com.farlands.g1.mixin.Vec3iLongAccessor;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.SectionPos;
@@ -97,8 +98,13 @@ public final class FarDebugScreen264 {
         var c = new DebugGroupContents(DebugGroups.position());
         var player = mc.player;
         BlockPos pos = player.blockPosition();
-        ChunkPos chunk = player.chunkPosition();
-        SectionPos section = SectionPos.of(pos);
+        Vec3iLongAccessor acc = (Vec3iLongAccessor) pos;
+        long bx = acc.farlands$getLongX();
+        long by = acc.farlands$getLongY();
+        long bz = acc.farlands$getLongZ();
+        long chunkX = Math.floorDiv(bx, 16L);
+        long chunkZ = Math.floorDiv(bz, 16L);
+        long sectionY = Math.floorDiv(by, 16L);
         if (FarConfig.f3SplitXyz()) {
             fact(c, "X", String.format(Locale.ROOT, "%.3f", player.getX()));
             fact(c, "Y", String.format(Locale.ROOT, "%.3f", player.getY()));
@@ -107,9 +113,9 @@ public final class FarDebugScreen264 {
             fact(c, "XYZ", String.format(Locale.ROOT, "%.3f / %.3f / %.3f",
                 player.getX(), player.getY(), player.getZ()));
         }
-        fact(c, F3Text.t("方块", "Block"), pos.getX() + ", " + pos.getY() + ", " + pos.getZ());
-        fact(c, F3Text.t("区块", "Chunk"), chunk.x() + ", " + chunk.z());
-        fact(c, F3Text.t("区段", "Section"), section.x() + ", " + section.y() + ", " + section.z());
+        fact(c, F3Text.t("方块", "Block"), bx + ", " + by + ", " + bz);
+        fact(c, F3Text.t("区块", "Chunk"), chunkX + ", " + chunkZ);
+        fact(c, F3Text.t("区段", "Section"), chunkX + ", " + sectionY + ", " + chunkZ);
         Direction dir = player.getDirection();
         fact(c, F3Text.t("朝向", "Facing"), dir.getName());
         fact(c, F3Text.t("偏航", "Yaw"), Math.round(player.getYRot()));
