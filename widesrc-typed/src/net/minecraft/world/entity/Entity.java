@@ -3958,13 +3958,13 @@ public abstract class Entity
    public final void setPosRaw(final double x, final double y, final double z) {
       if (this.position.x != x || this.position.y != y || this.position.z != z) {
          this.position = new Vec3(x, y, z);
-         int fx = Mth.floor(x);
-         int fy = Mth.floor(y);
-         int fz = Mth.floor(z);
-         if (fx != (int)this.blockPosition.getX() || fy != (int)this.blockPosition.getY() || fz != (int)this.blockPosition.getZ()) {
+         long fx = (long)Math.floor(x);
+         long fy = (long)Math.floor(y);
+         long fz = (long)Math.floor(z);
+         if (fx != this.blockPosition.getX() || fy != this.blockPosition.getY() || fz != this.blockPosition.getZ()) {
             this.blockPosition = new BlockPos(fx, fy, fz);
             this.inBlockState = null;
-            if (SectionPos.blockToSectionCoord(fx) != (int)this.chunkPosition.x() || SectionPos.blockToSectionCoord(fz) != (int)this.chunkPosition.z()) {
+            if (SectionPos.blockToSectionCoordLong(fx) != (int)this.chunkPosition.x() || SectionPos.blockToSectionCoordLong(fz) != (int)this.chunkPosition.z()) {
                this.chunkPosition = ChunkPos.containing(this.blockPosition);
             }
          }
