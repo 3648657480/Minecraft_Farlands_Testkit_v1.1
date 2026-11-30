@@ -19,6 +19,8 @@ public final class WideIdentity {
 
     private static final MethodHandle WIDE_POS = lookup();
     private static final MethodHandle CHUNK_POS_LONGS = lookupCtor();
+    private static final MethodHandle CHUNK_X = lookupCoordinate("xLong");
+    private static final MethodHandle CHUNK_Z = lookupCoordinate("zLong");
 
     private WideIdentity() {
     }
@@ -38,6 +40,35 @@ public final class WideIdentity {
                 MethodType.methodType(void.class, long.class, long.class));
         } catch (ReflectiveOperationException e) {
             return null;
+        }
+    }
+
+    private static MethodHandle lookupCoordinate(String name) {
+        try {
+            return MethodHandles.lookup().findVirtual(ChunkPos.class, name,
+                MethodType.methodType(long.class));
+        } catch (NoSuchMethodException e) {
+            return null;
+        } catch (IllegalAccessException e) {
+            throw new IllegalStateException("Cannot access ChunkPos." + name, e);
+        }
+    }
+
+    public static long chunkX(ChunkPos pos) {
+        return CHUNK_X == null ? pos.x() : invokeCoordinate(CHUNK_X, pos);
+    }
+
+    public static long chunkZ(ChunkPos pos) {
+        return CHUNK_Z == null ? pos.z() : invokeCoordinate(CHUNK_Z, pos);
+    }
+
+    private static long invokeCoordinate(MethodHandle coordinate, ChunkPos pos) {
+        try {
+            return (long) coordinate.invokeExact(pos);
+        } catch (RuntimeException | Error e) {
+            throw e;
+        } catch (Throwable e) {
+            throw new IllegalStateException("Cannot read wide ChunkPos coordinate", e);
         }
     }
 

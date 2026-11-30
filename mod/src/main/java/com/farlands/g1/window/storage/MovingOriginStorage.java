@@ -1,5 +1,6 @@
 package com.farlands.g1.window.storage;
 
+import com.farlands.g1.util.WideIdentity;
 import com.farlands.g1.window.MovingOrigin.Address;
 import com.mojang.logging.LogUtils;
 import com.scalarwide.mc.WideChunkPos;
@@ -89,9 +90,13 @@ public final class MovingOriginStorage {
         if (!STORE_CHUNKS) {
             return;
         }
-        var local = snapshot.chunkPos();
+        var absolute = snapshot.chunkPos();
+        Address frame = origin;
         try {
-            var permanent = PermanentChunkAddress.fromLocal(origin, local);
+            // Vanilla snapshots still carry absolute columns. Project into the captured frame.
+            var localX = BigInteger.valueOf(WideIdentity.chunkX(absolute)).subtract(frame.x());
+            var localZ = BigInteger.valueOf(WideIdentity.chunkZ(absolute)).subtract(frame.z());
+            var permanent = PermanentChunkAddress.fromLocal(frame, localX, localZ);
             var x = permanent.x().toBigInteger();
             var z = permanent.z().toBigInteger();
             var factory = snapshot.containerFactory();
@@ -122,20 +127,19 @@ public final class MovingOriginStorage {
                     NbtIo.write(tag, output);
                 }
                 byte[] payload = buffer.toByteArray();
-                var y = origin.y().add(BigInteger.valueOf(section.y()));
+                var y = BigInteger.valueOf(section.y());
                 sections.put(WideSectionKey2560.of(x, y, z), payload);
                 bytes += payload.length;
             }
             if (!sections.isEmpty()) {
                 store.save(permanent, snapshot.minSectionY(), sections);
                 if (logged.add(permanent)) {
-                    LOGGER.info("[FarStore] save chunk=({},{}) permanent=({},{}) bytes={}",
-                            local.x(), local.z(), x, z, bytes);
+                    LOGGER.info("[FarStore] save localChunk=({},{}) permanent=({},{}) bytes={}",
+                            localX, localZ, x, z, bytes);
                 }
             }
         } catch (IOException | RuntimeException e) {
-            LOGGER.error("[FarStore] save chunk=({},{}) failed path={}",
-                    local.x(), local.z(), originFile.getParent(), e);
+            LOGGER.error("[FarStore] save chunk={} failed path={}", absolute, originFile.getParent(), e);
         }
     }
 }

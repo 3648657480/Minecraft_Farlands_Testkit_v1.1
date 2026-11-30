@@ -1,5 +1,6 @@
 package com.farlands.g1.mixin;
 
+import com.farlands.g1.window.LocalBlockLookup;
 import com.farlands.g1.window.MovingOrigin;
 import com.farlands.g1.window.MovingOrigin.Address;
 import com.farlands.g1.window.MovingOrigin.Origin;
@@ -37,6 +38,7 @@ public class MovingOriginTickMixin implements MovingOriginStorage.Access {
     @Unique private MovingOriginColumnLoader farlands$columnLoader;
     @Unique private MovingOrigin<Section> farlands$movingOrigin;
     @Unique private boolean farlands$reportedMissingCenter;
+    @Unique private boolean farlands$reportedRebaseLookup;
     @Unique private MovingOriginStorage farlands$storage;
 
     @Inject(method = "<init>", at = @At("RETURN"))
@@ -96,6 +98,17 @@ public class MovingOriginTickMixin implements MovingOriginStorage.Access {
         Address address = Address.fromBlocks(BigInteger.valueOf(x), BigInteger.valueOf(y), BigInteger.valueOf(z));
         var change = farlands$movingOrigin.commit(new Origin(address, x & 15L, y & 15L, z & 15L));
         farlands$storage.setOrigin(farlands$movingOrigin.origin().section());
+        if (LocalBlockLookup.PROBE && !farlands$reportedRebaseLookup
+                && (address.x().signum() != 0 || address.z().signum() != 0)
+                && address.x().bitLength() <= 31 && address.z().bitLength() <= 31
+                && y >= Integer.MIN_VALUE && y <= Integer.MAX_VALUE
+                && level.getChunkSource().getChunkNow(address.x().intValueExact(),
+                        address.z().intValueExact()) != null) {
+            // The committed origin is the player's section. Section-local offsets are 0..15.
+            LocalBlockLookup.getBlockState(level, address, Math.floorMod(x, 16),
+                    Math.toIntExact(y), Math.floorMod(z, 16));
+            farlands$reportedRebaseLookup = true;
+        }
         if (FARLANDS_LOAD_COLUMNS) {
             if (farlands$columnLoader == null) {
                 farlands$columnLoader = new MovingOriginColumnLoader();
