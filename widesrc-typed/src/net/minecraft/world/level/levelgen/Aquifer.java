@@ -121,6 +121,7 @@ public interface Aquifer {
       private final int minGridY;
       private final int minGridZ;
       private final int gridSizeX;
+      private final int gridSizeY;
       private final int gridSizeZ;
       private final Bound surfaceLevel;
       private final Long2IntMap surfaceLevelCache = new Long2IntOpenHashMap();
@@ -163,7 +164,7 @@ public interface Aquifer {
             sizeYl = 1L;
          }
          this.minGridY = (int)Math.max(Integer.MIN_VALUE, Math.min(Integer.MAX_VALUE - 1L, minGridYl));
-         int gridSizeY = (int)sizeYl;
+         this.gridSizeY = (int)sizeYl;
          long minGridZl = ((long)volume.minBlockZ() - 5L) >> 4;
          long maxGridZl = (((long)volume.maxBlockZ() - 5L) >> 4) + 1L;
          long sizeZl = maxGridZl - minGridZl + 1L;
@@ -173,7 +174,7 @@ public interface Aquifer {
          }
          this.minGridZ = (int)Math.max(Integer.MIN_VALUE, Math.min(Integer.MAX_VALUE - 1L, minGridZl));
          this.gridSizeZ = (int)sizeZl;
-         int totalGridSize = this.gridSizeX * gridSizeY * this.gridSizeZ;
+         int totalGridSize = this.gridSizeX * this.gridSizeY * this.gridSizeZ;
          this.aquiferCache = new Aquifer.FluidStatus[totalGridSize];
          this.aquiferLocationCache = new long[totalGridSize];
          Arrays.fill(this.aquiferLocationCache, Long.MAX_VALUE);
@@ -253,10 +254,13 @@ public interface Aquifer {
       }
 
       private int getIndex(final int gridX, final int gridY, final int gridZ) {
-         int x = gridX - this.minGridX;
-         int y = gridY - this.minGridY;
-         int z = gridZ - this.minGridZ;
-         return (y * this.gridSizeZ + z) * this.gridSizeX + x;
+         long x = (long)gridX - this.minGridX;
+         long y = (long)gridY - this.minGridY;
+         long z = (long)gridZ - this.minGridZ;
+         if (x < 0L || x >= this.gridSizeX || y < 0L || y >= this.gridSizeY || z < 0L || z >= this.gridSizeZ) {
+            return -1;
+         }
+         return (int)((y * this.gridSizeZ + z) * this.gridSizeX + x);
       }
 
       @Override
@@ -296,6 +300,10 @@ public interface Aquifer {
                   int spacedGridY = yAnchor + y1;
                   int spacedGridZ = zAnchor + z1;
                   int index = this.getIndex(spacedGridX, spacedGridY, spacedGridZ);
+                  if (index < 0) {
+                     this.shouldScheduleFluidUpdate = false;
+                     return globalFluid.at(blockY);
+                  }
                   long existingLocation = this.aquiferLocationCache[index];
                   long location;
                   if (existingLocation != Long.MAX_VALUE) {

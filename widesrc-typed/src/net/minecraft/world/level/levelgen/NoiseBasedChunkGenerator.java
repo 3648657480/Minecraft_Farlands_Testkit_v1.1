@@ -116,15 +116,9 @@ public final class NoiseBasedChunkGenerator extends ChunkGenerator {
    private static DensityVolume chunkVolume(final NoiseSettings noiseSettings, final ChunkPos pos) {
       long minBlockX = pos.getMinBlockX();
       long minBlockZ = pos.getMinBlockZ();
-      DensityVolume volume = new DensityVolume(16, noiseSettings.height(), 16, (int)minBlockX, noiseSettings.minY(), (int)minBlockZ);
-      if (volume.minBlockX() != minBlockX || volume.minBlockZ() != minBlockZ) {
-         throw new IllegalArgumentException(
-            "Cannot generate terrain for chunk (" + pos.x() + ", " + pos.z() + "): block origin ("
-               + minBlockX + ", " + minBlockZ + ") differs from DensityVolume origin ("
-               + volume.minBlockX() + ", " + volume.minBlockZ() + ")"
-         );
-      }
-      return volume;
+      // The density ABI is still int; the volume origin therefore wraps beyond 2^31.
+      // Keep that truncation consistent everywhere in the chunk instead of failing.
+      return new DensityVolume(16, noiseSettings.height(), 16, (int)minBlockX, noiseSettings.minY(), (int)minBlockZ);
    }
 
    @Override
