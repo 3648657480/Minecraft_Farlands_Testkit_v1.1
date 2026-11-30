@@ -12,7 +12,7 @@
 | **S 线：服务端远 chunk** | **closed** | 不再加功能；只修回归 | `/farlands wide load|read|send|unload`；生成即落 sidecar（25 个）；重载经调度器 hash 一致 `ec9f558c63300cd1` |
 | **C-debug：宽 chunk 调试可视化** | **closed**（用户实机确认） | 明确为调试渲染，非 vanilla 方块渲染；不承诺可走 | 用户机：线框盒 + 地表红面，画面正常、相机在 2^44 级坐标、服务器不卡；headless：`[GIZMO] match=true`、点云/面 2049 一致、方块查询 36864/0 |
 | **C-real：vanilla 渲染 + 可走** | **closed（≤67,108,863 方块）** | 超出该范围需 W 系列（宽键/长坐标载荷） | **真实客户端 60M 实测通过**：地形渲染、拆/放方块、门两半联动、红石、生物攻击、掉落物物理与拾取全部正常。关键修复：`SectionPosPatch` 误注释、删除越权 `LevelSetBlockMixin`、禁用会破坏渲染的 `BoundingBoxPatch`、远域方块更新直发、实体攻击/拾取回退、世界边界在远域视为界内。默认指纹 `topY=62 floor=8936c275d063 surf=b9216bad2029 biome=4bf4e2ea5526` 未变 |
-| **W：ChunkPos 2048b / SectionPos 2560b** | **paused**（2026-11-29，交接给外部模型/Codex，用户主动停） | 边界：W2 机制已通、远域未闭环，不宣称可玩；重启条件：用户叫回，先读 `docs/HANDOFF-W2.md`，第一件事实测 2^31−1 | 类型迁移（11383 类/2989 调用点）+ 消费者源码覆盖（Level/Entity/ServerChunkCache/ChunkMap/ServerLevel/生成器四类，四批实机启动通过）+ mod 字节码适配；2^31−1 崩溃已加 Aquifer 窗口夹紧，**未验证** |
+| **W：ChunkPos 2048b / SectionPos 2560b** | **paused**（2026-11-30，用户转去辅助 MixinTA 开发） | 边界：W2 远域未闭环，不宣称可玩；已装 fail-fast 版本（体积原点折返时显式失败），**2^31−1 未实测**。重启条件：读 `docs/HANDOFF-W2.md` 与 `docs/PLAN-DENSITY-WIDE.md`，从“给 TypedJarTransform 加参数迁移”开始 | SectionPos 29+29+6（±4.29e9 方块）；ChunkPos 块坐标 getter→long（3088 调用点）；BiomeManager/MaterialSystem/MaterialRuleContext 已用 long 列坐标；密度栈 344 调用点已测绘；2048/2560 与 W2 共存方案见 `docs/REVIEW-2048-2560-EN.md` |
 | **F3/UI（26.4 风格调试屏 + 配置/设置页）** | **closed** | 只修回归 | 双栏分组架构、中文化、侧车/书签/F3+C/生成器栏、分组开关、缩放/分行/CPU-GPU；设置分常规/调试屏幕；字体计划已移除（用户自备资源包） |\n| **Y-C2（远 Y 生成）** | **paused** | 边界：CWG 前 Y 保持 320；重启条件：CWG 立项 | Y-C1 存储/band 已验 |
 | **CWG 噪声** | **paused**（用户明确后置） | 重启条件：用户下令 | 无 |
 | **pre118 / post118 噪声** | **not started** | 未立项 | 无 |
