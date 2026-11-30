@@ -10,10 +10,13 @@ apply plugin: 'fabric-loom'
 base { archivesName = 'farlands-g1-mod' }
 
 repositories {
+    mavenLocal()
     maven { url 'https://maven.aliyun.com/repository/public' }
 }
 
 dependencies {
+    implementation "com.scalarwide:scalarwide:1.0.5"
+    include "com.scalarwide:scalarwide:1.0.5"
     minecraft "com.mojang:minecraft:${project.minecraft_version}"
     mappings loom.layered { mappings file(rootProject.file('mappings.tiny')) }
     modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
