@@ -33,7 +33,7 @@ import java.util.zip.ZipOutputStream;
  * rewrites every call site, adding narrowing conversions where the caller still
  * expects an int. No runtime agent or Mixin plugin is involved.
  *
- * <p>Usage: TypedJarTransform in.jar out.jar</p>
+ * <p>Usage: TypedJarTransform in.jar out.jar [reference.jar] or TypedJarTransform --density-only in.jar out.jar</p>
  */
 public final class TypedJarTransform {
 
@@ -65,6 +65,13 @@ public final class TypedJarTransform {
     private static ClassLoader resources;
 
     public static void main(String[] args) throws Exception {
+        if (args[0].equals("--density-only")) {
+            Path input = Path.of(args[1]);
+            Map<String, byte[]> entries = readJar(input);
+            migrateDensity(input, entries, TypedJarTransform.class.getClassLoader());
+            writeJar(Path.of(args[2]), entries);
+            return;
+        }
         Path input = Path.of(args[0]);
         Path output = Path.of(args[1]);
         resources = resourcesLoader();
@@ -131,8 +138,25 @@ public final class TypedJarTransform {
                 replaced.put(entry.getKey() + ".class", entry.getValue());
             }
         }
+        migrateDensity(input, replaced, resources);
         writeJar(output, replaced);
         System.out.println("written " + output);
+    }
+
+    private static void migrateDensity(Path input, Map<String, byte[]> entries, ClassLoader parent)
+            throws IOException {
+        Map<String, byte[]> densityInput = new LinkedHashMap<>();
+        entries.forEach((name, bytes) -> {
+            if (name.endsWith(".class")) densityInput.put(name.substring(0, name.length() - 6), bytes);
+        });
+        try (var loader = new java.net.URLClassLoader(new java.net.URL[]{input.toUri().toURL()}, parent)) {
+            DensityParameters.Result density = DensityParameters.transform(densityInput, loader);
+            System.out.printf("sampleValue transformed=%d rejected=%d%n", density.succeeded(), density.rejected());
+            if (density.failedClasses() != 0) {
+                throw new IllegalStateException("density parameter migration rejected classes");
+            }
+            density.classes().forEach((name, bytes) -> entries.put(name + ".class", bytes));
+        }
     }
 
     private static String simpleName(String owner) {

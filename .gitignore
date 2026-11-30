@@ -48,3 +48,4 @@ G1-26.3-port/
 
 # external reference clones (read-only sources we port from; never committed)
 external/
+widesrc/out/
