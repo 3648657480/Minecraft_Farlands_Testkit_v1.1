@@ -13,6 +13,7 @@
 | **C-debug：宽 chunk 调试可视化** | **closed**（用户实机确认） | 明确为调试渲染，非 vanilla 方块渲染；不承诺可走 | 用户机：线框盒 + 地表红面，画面正常、相机在 2^44 级坐标、服务器不卡；headless：`[GIZMO] match=true`、点云/面 2049 一致、方块查询 36864/0 |
 | **C-real：vanilla 渲染 + 可走** | **closed（≤67,108,863 方块）** | 超出该范围需 W 系列（宽键/长坐标载荷） | **真实客户端 60M 实测通过**：地形渲染、拆/放方块、门两半联动、红石、生物攻击、掉落物物理与拾取全部正常。关键修复：`SectionPosPatch` 误注释、删除越权 `LevelSetBlockMixin`、禁用会破坏渲染的 `BoundingBoxPatch`、远域方块更新直发、实体攻击/拾取回退、世界边界在远域视为界内。默认指纹 `topY=62 floor=8936c275d063 surf=b9216bad2029 biome=4bf4e2ea5526` 未变 |
 | **W：ChunkPos 2048b / SectionPos 2560b** | **paused**（2026-12-01，交 GPT 做架构改造） | 边界：远域未闭环，不宣称可玩。当前实测：2^31−1 可进、有碰撞、F3 坐标正确，但客户端不渲染（已加载恒 637）且实体阴影卡渲染线程（守卫未验证）。重启条件：读 `docs/HANDOFF-FULL.md`；基线 tag `pre-arch-migration-20261201`，产物备份 `C:\Project-G1.1_artifacts\20261201-pre-arch\` | SectionPos 29+29+6（±4.29e9 方块）；ChunkPos 块坐标 getter→long（3088 调用点）；BiomeManager/MaterialSystem/MaterialRuleContext 已用 long 列坐标；密度栈 344 调用点已测绘；2048/2560 与 W2 共存方案见 `docs/REVIEW-2048-2560-EN.md` |
+| **26.3 远区块客户端链路** | **paused** | 边界：仅加入客户端收包探针。重启条件：本机 Gradle 通过后，在固定种子新世界 x=2^31−1 采集 `[ClientProbe] v1 enabled` 及首个远包的 `received`、`accept` 或 `reject`；若只有启用标记，与同次服务端发送证据对照。 | JDK 25 针对工作树内 26.3 JAR 单文件类型检查通过。字节码确认缓存唯一正常拒绝是 `Storage.inRange`，服务端 `getChunkToSend` 还要求 `sendSync` 完成且有 ticking chunk。实机收包结果待验。 |
 | **单人滑动原点** | **paused** | 列加载通过 `-Dfarlands.movingOrigin.loadColumns=true` 启用，仅用于未开放局域网的单人房主所在维度。重启条件：本机 Gradle 编译通过后，在固定种子的新世界验证冷传送、静止时队列清空、`maxTickNs` 及默认地形指纹。 | 上轮实机首次 2109/0、沿轴跨段 197/197。本轮 JDK 25 对纯净及打补丁的 26.3 JAR 类型检查通过。替身验证首次 197 列、每 tick 最多 8 张票、整列 section 完成、冷跳撤票、600 tick 超时清理和静止无日志。完整 Gradle 构建与实机耗时待验。 |
 | **F3/UI（26.4 风格调试屏 + 配置/设置页）** | **closed** | 只修回归 | 双栏分组架构、中文化、侧车/书签/F3+C/生成器栏、分组开关、缩放/分行/CPU-GPU；设置分常规/调试屏幕；字体计划已移除（用户自备资源包） |\n| **Y-C2（远 Y 生成）** | **paused** | 边界：CWG 前 Y 保持 320；重启条件：CWG 立项 | Y-C1 存储/band 已验 |
 | **CWG 噪声** | **paused**（用户明确后置） | 重启条件：用户下令 | 无 |
@@ -26,6 +27,7 @@
 | `WideChunkProbeMixin`（widechunk 生成/重载） | `-Dfarlands.testgen.widechunk` | 测试用 |
 | `WideChunkDebugRenderer`（盒/点云/面） | `-Dfarlands.testgen.widegizmo/wideblocks/widefaces` | 测试用 |
 | `ClientDemoMixin`（相机远视） | `-Dfarlands.testgen.clientdemo` | 测试用（C-debug 验收入口） |
+| `ClientPacketListenerWidePayloadMixin` 的 26.3 收包探针 | `-Dfarlands.testgen.clientChunkProbe=true` | 测试用 |
 | `ClientScreenshotProbeMixin` | `-Dfarlands.testgen.screenshot` | 测试用（本机环境不可用） |
 | 各类 testgen 探针 | `-Dfarlands.testgen.*` | 测试用 |
 
