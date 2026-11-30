@@ -29,3 +29,24 @@ java -cp "$classes" MovingOriginTest
 接入前核对：现有 `ServerTickMixin` 改的是 `ServerLevel.shouldTickBlocksAt`，因此需另找集成服务端的 tick 边界。`ServerChunkCache.getChunk(int,int,...)` 及 `getChunkNow(int,int)` 是列级查询入口。三维窗口需要在 section 读取处适配 Y，并审计跨 tick 使用的局部键。其余待实际 26.3 构建检查目标描述符和 Mixin 应用。
 
 构建状态：`bash gradlew :mod:compileJava --offline --no-daemon` 在 wrapper 下载 Gradle 9.5.0 时因网络不可达退出。当前环境只提供 Java 21。尚未安装或启动游戏。
+
+## 第二步：接入真实服务端 tick 边界（`6e8843b`）
+
+选点：`ServerLevel.tick(BooleanSupplier)` 的 HEAD。javap 确认调用链
+`IntegratedServer.tickServer → MinecraftServer.tickServer → tickChildren → ServerLevel.tick`；
+原 `ServerTickMixin` 注入的 `shouldTickBlocksAt(long)` 是单区块查询、每 tick 多次调用，不适合作为提交点。
+
+实现：`MovingOriginTickMixin` 在单人且未开放局域网时，为房主所在 level 懒创建半径 8 的窗口，
+每 tick 用其方块坐标 `commit`；跨段时输出 `[MovingOrigin]`，中心自检失败记录一次错误。
+本轮不改区块加载/生成/渲染/存档，`landingReady` 固定 `false`。
+
+实机验证（26.3 单人世界，2026-12-01）：
+
+| 场景 | 实测 |
+| --- | --- |
+| 首次进入 | `entered=2109 left=0` |
+| 沿轴跨一段 | `entered=197 left=197` |
+| 对角跨段 | `entered=279 left=279` |
+| 同段内移动 | 无日志（共 12 行，均对应实际跨段） |
+
+无 `MixinApplyError`、无异常。构建：JDK 25 `.\gradlew.bat :mod:compileJava` → `BUILD SUCCESSFUL`。
