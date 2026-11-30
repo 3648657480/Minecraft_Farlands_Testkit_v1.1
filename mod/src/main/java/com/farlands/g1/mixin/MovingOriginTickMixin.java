@@ -1,0 +1,74 @@
+package com.farlands.g1.mixin;
+
+import com.farlands.g1.window.MovingOrigin;
+import com.farlands.g1.window.MovingOrigin.Address;
+import com.farlands.g1.window.MovingOrigin.Origin;
+import com.farlands.g1.window.Section;
+import com.mojang.logging.LogUtils;
+import java.math.BigInteger;
+import java.util.function.BooleanSupplier;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import org.slf4j.Logger;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+@Mixin(ServerLevel.class)
+public class MovingOriginTickMixin {
+    @Unique private static final Logger FARLANDS_MOVING_ORIGIN_LOGGER = LogUtils.getLogger();
+    @Unique private static final int FARLANDS_MOVING_ORIGIN_RADIUS = 8;
+
+    @Unique private MovingOrigin<Section> farlands$movingOrigin;
+    @Unique private boolean farlands$reportedMissingCenter;
+
+    @Inject(method = "tick(Ljava/util/function/BooleanSupplier;)V", at = @At("HEAD"))
+    private void farlands$commitMovingOrigin(BooleanSupplier hasTimeLeft, CallbackInfo ci) {
+        ServerLevel level = (ServerLevel) (Object) this;
+        MinecraftServer server = level.getServer();
+        if (!server.isSingleplayer() || server.isPublished()) {
+            return;
+        }
+
+        for (ServerPlayer player : level.players()) {
+            if (server.isSingleplayerOwner(player.nameAndId())) {
+                farlands$commitPlayerOrigin(level, (Vec3iLongAccessor) player.blockPosition());
+                return;
+            }
+        }
+    }
+
+    @Unique
+    private void farlands$commitPlayerOrigin(ServerLevel level, Vec3iLongAccessor position) {
+        if (farlands$movingOrigin == null) {
+            farlands$movingOrigin = new MovingOrigin<>(FARLANDS_MOVING_ORIGIN_RADIUS);
+        }
+
+        long x = position.farlands$getLongX();
+        long y = position.farlands$getLongY();
+        long z = position.farlands$getLongZ();
+        Address address = Address.fromBlocks(BigInteger.valueOf(x), BigInteger.valueOf(y), BigInteger.valueOf(z));
+        var change = farlands$movingOrigin.commit(new Origin(address, x & 15L, y & 15L, z & 15L));
+        for (var request : change.requests()) {
+            farlands$movingOrigin.complete(request, new Section(request.address()));
+        }
+
+        if (change.entered() != 0 || change.left() != 0) {
+            // The observation window carries addresses. Landing requires terrain data.
+            FARLANDS_MOVING_ORIGIN_LOGGER.info(
+                    "[MovingOrigin] level={} originSection={} entered={} left={} landingReady={}",
+                    level.dimension().identifier(), address, change.entered(), change.left(), false);
+        }
+
+        Section center = farlands$movingOrigin.get(0, 0, 0);
+        boolean missingCenter = center == null || !address.equals(center.address());
+        if (missingCenter && !farlands$reportedMissingCenter) {
+            FARLANDS_MOVING_ORIGIN_LOGGER.error("[MovingOrigin] level={} missing player section={}",
+                    level.dimension().identifier(), address);
+        }
+        farlands$reportedMissingCenter = missingCenter;
+    }
+}
