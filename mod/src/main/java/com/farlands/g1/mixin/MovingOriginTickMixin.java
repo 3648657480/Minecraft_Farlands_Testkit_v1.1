@@ -3,6 +3,7 @@ package com.farlands.g1.mixin;
 import com.farlands.g1.window.MovingOrigin;
 import com.farlands.g1.window.MovingOrigin.Address;
 import com.farlands.g1.window.MovingOrigin.Origin;
+import com.farlands.g1.window.MovingOriginColumnLoader;
 import com.farlands.g1.window.Section;
 import com.mojang.logging.LogUtils;
 import java.math.BigInteger;
@@ -21,7 +22,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public class MovingOriginTickMixin {
     @Unique private static final Logger FARLANDS_MOVING_ORIGIN_LOGGER = LogUtils.getLogger();
     @Unique private static final int FARLANDS_MOVING_ORIGIN_RADIUS = 8;
+    @Unique private static final boolean FARLANDS_LOAD_COLUMNS =
+            Boolean.getBoolean("farlands.movingOrigin.loadColumns");
 
+    @Unique private MovingOriginColumnLoader farlands$columnLoader;
     @Unique private MovingOrigin<Section> farlands$movingOrigin;
     @Unique private boolean farlands$reportedMissingCenter;
 
@@ -30,6 +34,7 @@ public class MovingOriginTickMixin {
         ServerLevel level = (ServerLevel) (Object) this;
         MinecraftServer server = level.getServer();
         if (!server.isSingleplayer() || server.isPublished()) {
+            farlands$clearColumnLoader(level);
             return;
         }
 
@@ -39,10 +44,21 @@ public class MovingOriginTickMixin {
                 return;
             }
         }
+        farlands$clearColumnLoader(level);
+    }
+
+    @Unique
+    private void farlands$clearColumnLoader(ServerLevel level) {
+        if (farlands$columnLoader != null) {
+            farlands$columnLoader.clear(level.getChunkSource());
+            farlands$columnLoader = null;
+            farlands$movingOrigin = null;
+        }
     }
 
     @Unique
     private void farlands$commitPlayerOrigin(ServerLevel level, Vec3iLongAccessor position) {
+        long startedAt = FARLANDS_LOAD_COLUMNS ? System.nanoTime() : 0L;
         if (farlands$movingOrigin == null) {
             farlands$movingOrigin = new MovingOrigin<>(FARLANDS_MOVING_ORIGIN_RADIUS);
         }
@@ -52,6 +68,13 @@ public class MovingOriginTickMixin {
         long z = position.farlands$getLongZ();
         Address address = Address.fromBlocks(BigInteger.valueOf(x), BigInteger.valueOf(y), BigInteger.valueOf(z));
         var change = farlands$movingOrigin.commit(new Origin(address, x & 15L, y & 15L, z & 15L));
+        if (FARLANDS_LOAD_COLUMNS) {
+            if (farlands$columnLoader == null) {
+                farlands$columnLoader = new MovingOriginColumnLoader();
+            }
+            farlands$columnLoader.tick(level, farlands$movingOrigin, change, startedAt);
+            return;
+        }
         for (var request : change.requests()) {
             farlands$movingOrigin.complete(request, new Section(request.address()));
         }
