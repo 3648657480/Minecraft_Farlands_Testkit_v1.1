@@ -2,8 +2,9 @@ package com.farlands.g1.mixin;
 
 import com.farlands.g1.net.FrameAckPayload;
 import com.farlands.g1.net.FrameChangePayload;
+import com.farlands.g1.client.ClientFrameSwitch;
+import net.minecraft.client.Minecraft;
 import com.mojang.logging.LogUtils;
-import java.math.BigInteger;
 import java.util.HashMap;
 import java.util.Map;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -42,12 +43,20 @@ public abstract class ClientPacketListenerFrameMixin {
         // The first observation can occur after the server level already advanced.
         long expected = farlands$expectedFrameEpoch.getOrDefault(dimension, epoch);
         FARLANDS_FRAME_LOGGER.info("[Frame] recv epoch={} origin=({},{},{}) expected={}", epoch,
-                new BigInteger(frame.originX()), new BigInteger(frame.originY()), new BigInteger(frame.originZ()),
+                ClientFrameSwitch.describeOrigin(frame.originX()), ClientFrameSwitch.describeOrigin(frame.originY()),
+                ClientFrameSwitch.describeOrigin(frame.originZ()),
                 expected);
         if (epoch != expected) {
             FARLANDS_FRAME_LOGGER.warn("[Frame] epoch mismatch");
         }
         farlands$expectedFrameEpoch.put(dimension, epoch + 1);
+
+        var minecraft = Minecraft.getInstance();
+        if (ClientFrameSwitch.enabled(minecraft, getLevel())) {
+            ClientFrameSwitch.enqueue(minecraft.packetProcessor(), (ClientPacketListener) (Object) this,
+                    getLevel(), frame);
+            return;
+        }
 
         try {
             getConnection().send(new ServerboundCustomPayloadPacket(new FrameAckPayload(epoch)), future -> {

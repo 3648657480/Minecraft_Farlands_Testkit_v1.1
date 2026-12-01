@@ -20,6 +20,7 @@
 | **滑动原点 int 移植** | **paused** | 边界：房主 tick、列票据与存档地址适配已接入；重启条件：本机 JDK 25 运行 `:mod:compileJava` 并取得结果 | 两个独立 JDK 测试通过；已核对 26.3 缓存 JAR 的相关 int ABI 和 mixin 注册 |
 | **B1：帧传输** | **paused** | 边界：仅 FrameChange / FrameAck 和日志。重启条件：用户运行 `:mod:compileJava` 并安排游戏内收发验收 | 26.3 缓存 JAR 的 codec 与处理入口已用 javap 核对，变更 Java 源文件通过 JDK 25 javac 编译。实机预期：同 section 无发送；首次建立帧及 X/Y/Z 原点变化每次各广播一次；客户端逐包记录并回 ACK；错序只告警，写包失败只记录 |
 | **B3a：服务端切帧** | **paused** | 边界：干净超平坦区域的四步事务由 `-Dfarlands.frame.cleanSwitch=true` 启用，默认零帧。重启条件：用户运行 Gradle，再安排固定种子新世界和版本标记的验收。客户端与其余坐标索引待后续范围。 | B3a · 10 的 JDK 25 独立编译和离线键换算、回滚夹具通过。 |
+| **B3b：客户端应用帧** | **paused** | 边界：单机干净超平坦运行时切帧，客户端实现与离线校验已完成。重启条件：用户运行 Gradle，并安排固定种子新世界的 X/Z 实机验收。 | 两份 26.3 Loom JAR 上七个变更类的 JDK 25 编译通过；离线槽位探针每份验证 1125 列。实机需核对包序、ACK、帧耗时和网格重建。 |
 | **B3a：存档地址边界** | **paused** | 边界：区块存档与持久票据地址已接入。重启条件：用户运行 `:mod:compileJava` 并安排游戏内存盘和重载验收 | JDK 25 独立编译、离线 Mixin 变换和存储探针通过。见 B3a · 05。 |
 | **B3a：X/Z 地址适配** | **paused** | 边界：从服务端运行时帧取得 X/Z 偏移，当前使用零偏移帧；Y 偏移固定为 0。重启条件：用户运行 `:mod:compileJava` 并安排实机注入验收。 | 26.3 JAR ABI 与 JDK 25 独立编译通过。独立验证了正负偏移、int/long 越界、G2S2 键、worker 上下文和自检开关。 |
 | **滑动原点坐标框架** | **closed** | 独立坐标转换已验收；玩家位置接入另轮立项 | JDK 21 编译并运行 `LocalFrameTest` 通过，覆盖 10,027 组方块坐标、负坐标对齐、int/long 越界及原点切换；`MovingOriginTest` 通过 |
@@ -156,3 +157,12 @@
 - 结果：存档转换和静止门检查已实现。JDK 25 对全部改动 Java 文件以 `--release 21 -proc:none` 编译通过。离线夹具用两个非零 X/Z 帧覆盖超出 int 的绝对方块坐标，经原版 SavedTick codec 和列过滤保留两类 tick，POI 位置经 BlockPos codec 恢复。夹具已清理。
 - 26.3 javap：`SerializableChunkData.copyOf` 在 25 读取区块位置，在 310 读取方块实体 NBT，在 593 返回；`parse` 在 193、217 过滤 tick。`SectionStorage.tryRead` 在 18 调 region read，`writeChunk(ChunkPos)` 在 51 调 write；`getOrCreate` 49/54 和 `lambda$unpackChunk$1` 7/12 捕获段键并传给回调工厂。
 - 暂停边界：九步迁移、逆序回滚、自检、切帧日志未接入。客户端区块缓存和服务端交互坐标仍需同步。区块包构造器在 1/9/14 直接取服务端区块 X/Z；`ServerGamePacketListenerImpl.handlePlayerAction` 在 21 取客户端 BlockPos，在 299 直接用于破坏方块。
+
+## B3b · 01：客户端应用帧
+
+- 实施前共享状态（HEAD `b5826e4`）：FrameChange 由服务端作为独立包发送，FrameAck 只记日志；客户端无已应用帧，旧区块仍用旧键。仓库有用户的未跟踪提示文档。
+- 预期：之前的包及其延迟光照仅在旧帧执行，之后的包保留在同一 FIFO；缓存按 X/Z 平移，已有可见区块保留，旧网格任务隔离；应用失败时记录并抛错，不发送 ACK。
+- 26.3 ABI：`Minecraft.runTick(Z)V` 在偏移 124 清理客户端包队列，先于偏移 258 的客户端 tick。`PacketProcessor.processQueuedPackets()V` 在 23/31 依次取包/处理。`ClientLevel.entitiesForRendering()` 走实体 getter 的 `getAll()`；`unload(LevelChunk)` 与 `onChunkLoaded(ChunkPos)` 重建列的实体 tick 状态。`ClientChunkCache` 使用 `updateViewCenter(II)V`、`Storage.getIndex(II)I` 和 `Storage.replace(ILnet/minecraft/world/level/chunk/LevelChunk;)V`。
+- 渲染：`resetLevelRenderData()` 依次调用 `ViewArea.releaseAllBuffers()`、dispatcher `dispose()` 和 graph `waitAndReset(null)`。新 dispatcher 注册带代数检查的网格回调，旧 worker 的迟到回调不进入新图。`LevelExtractor.allChanged()` 重置提取器，正常渲染路径构建 `ViewArea` 并以 `repositionCamera(SectionPos)` 对齐；网格编译随后异步完成。
+- 离线验收：两份本机 26.3 Loom JAR（hash.452767092-v2）的七个变更类均通过 JDK 25 `javac --release 21 -proc:none`。临时槽位探针使用真实 `Storage.inRange/getIndex`，分别检查 ±X、±Z 及两轴组合，共 1125 列/份，槽位唯一、绝对列往返一致且 Y 不变。探针移除。Gradle、运行时 Mixin 注入、光照与 GPU 重建仍需验收。
+- 余项：ACK 在服务端仅记日志。客户端 FIFO 以服务端发送的独立 FrameChange 为界，标记后误发的旧域服务端数据没有 epoch 可辨认，切帧通知前已发出的客户端移动包也无法撤回。含块实体的有效缓存列会在发布客户端帧前失败退出。

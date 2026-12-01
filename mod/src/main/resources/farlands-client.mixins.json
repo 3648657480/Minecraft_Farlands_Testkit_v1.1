@@ -6,6 +6,10 @@
     "client": [
         "ClientPacketListenerWidePayloadMixin",
         "ClientPacketListenerFrameMixin",
+        "ClientLevelFrameMixin",
+        "MinecraftFrameMixin",
+        "LevelRendererFrameMixin",
+        "PacketProcessorFrameMixin",
         "FarEntityAttackMixin",
         "ClientScreenshotProbeMixin",
         "DebugRendererWideGizmoMixin",
