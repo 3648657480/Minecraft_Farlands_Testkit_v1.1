@@ -6,6 +6,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.atomic.AtomicReferenceArray;
 import net.minecraft.server.level.ChunkHolder;
@@ -16,6 +17,7 @@ import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.server.level.ChunkTaskDispatcher;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.thread.AbstractConsecutiveExecutor;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.entity.EntitySection;
 
@@ -83,6 +85,23 @@ public final class FrameSwitchGate {
             return false;
         }
         return true;
+    }
+
+    public static boolean isLightQuiet(ServerLevel level) {
+        var light = level.getChunkSource().getLightEngine();
+        var dispatcher = (ChunkTaskDispatcher) field(light, "taskDispatcher");
+        Object dispatchExecutor = field(dispatcher, "dispatcher");
+        // A running executor can have an empty queue while executing its last task.
+        return executorIdle(dispatchExecutor) && !dispatcher.hasWork()
+                && executorIdle(field(light, "consecutiveExecutor")) && executorIdle(dispatchExecutor)
+                && !((AtomicBoolean) field(light, "scheduled")).get()
+                && !hasWork(light, "lightTasks") && !light.hasLightWork();
+    }
+
+    private static boolean executorIdle(Object executor) {
+        var state = (AtomicReference<?>) field(executor, "status");
+        return ((Enum<?>) state.get()).name().equals("SLEEPING")
+                && ((AbstractConsecutiveExecutor<?>) executor).size() == 0;
     }
 
     /** Returns the single owner player, or null when the level has other entities. */

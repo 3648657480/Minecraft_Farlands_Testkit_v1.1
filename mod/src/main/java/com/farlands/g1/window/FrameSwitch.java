@@ -7,10 +7,13 @@ import com.mojang.logging.LogUtils;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import it.unimi.dsi.fastutil.longs.LongSet;
 import it.unimi.dsi.fastutil.longs.LongSortedSet;
 import java.lang.reflect.Field;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Deque;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -18,11 +21,14 @@ import java.util.Map;
 import java.util.function.LongUnaryOperator;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
+import net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket;
 import net.minecraft.server.level.ChunkHolder;
+import net.minecraft.server.level.ChunkTrackingView;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.chunk.ChunkAccess;
+import net.minecraft.world.level.lighting.DataLayerStorageMap;
 import org.slf4j.Logger;
 
 /** Server-thread transaction for the clean flat-world frame path. */
@@ -51,7 +57,7 @@ public final class FrameSwitch {
     }
 
     public static void migrate(ServerLevel level, ServerPlayer owner, int dx, int dz, long epoch,
-            long deferred, long startedAt, Runnable publish) {
+            long deferred, long startedAt, boolean clientApply, Runnable publish) {
         FrameSwitch transaction = new FrameSwitch(dx, dz);
         boolean ok = false;
         try {
@@ -59,6 +65,10 @@ public final class FrameSwitch {
             transaction.sections(level, owner);
             transaction.chunks(level);
             transaction.tickets(level);
+            if (clientApply) {
+                transaction.lighting(level);
+                transaction.chunkTracking(owner);
+            }
             transaction.writes.forEach(Runnable::run);
             transaction.checks.forEach(Runnable::run);
             publish.run();
@@ -79,6 +89,92 @@ public final class FrameSwitch {
                     epoch, dx, dz, (System.nanoTime() - startedAt) / 1_000_000,
                     transaction.chunkCount, deferred, ok);
         }
+    }
+
+    public static void resendVisibleChunks(ServerLevel level, ServerPlayer owner, long epoch) {
+        var source = level.getChunkSource();
+        var candidates = new ArrayList<ChunkPos>();
+        owner.getChunkTrackingView().forEach(candidates::add);
+        int sent = 0;
+        for (ChunkPos pos : candidates) {
+            if (!source.chunkMap.isChunkTracked(owner, pos.x(), pos.z())) {
+                continue;
+            }
+            var chunk = source.chunkMap.getChunkToSend(pos.pack());
+            if (chunk != null) {
+                // These columns have already gone through the normal batch and tracking path.
+                owner.connection.send(new ClientboundLevelChunkWithLightPacket(
+                        chunk, source.getLightEngine(), null, null));
+                sent++;
+            }
+        }
+        LOGGER.info("[Frame] resend epoch={} chunks={}", epoch, sent);
+    }
+
+    private void chunkTracking(ServerPlayer owner) {
+        var oldView = owner.getChunkTrackingView();
+        if (oldView instanceof ChunkTrackingView.Positioned view) {
+            var shifted = ChunkTrackingView.of(shift(view.center()), view.viewDistance());
+            change(() -> owner.setChunkTrackingView(shifted), () -> owner.setChunkTrackingView(oldView));
+        }
+        rekeySet(owner.connection.chunkSender, "pendingChunks", this::shiftColumn);
+    }
+
+    private void lighting(ServerLevel level) {
+        var light = level.getChunkSource().getLightEngine();
+        rekeyLightLayer(field(light, "blockEngine"), false);
+        rekeyLightLayer(field(light, "skyEngine"), true);
+    }
+
+    private void rekeyLightLayer(Object engine, boolean sky) {
+        if (engine == null) {
+            return;
+        }
+        Object storage = field(engine, "storage");
+        rekey(lightIndex(storage, "sectionStates"), this::shiftSection);
+        rekey(map(storage, "queuedSections"), this::shiftSection);
+        for (String name : List.of("columnsWithSources", "columnsToRetainQueuedDataFor",
+                "changedSections", "sectionsAffectedByLightUpdates", "toRemove")) {
+            rekeySet(storage, name, this::shiftSection);
+        }
+        for (String name : List.of("updatingSectionData", "visibleSectionData")) {
+            var data = (DataLayerStorageMap<?>) field(storage, name);
+            rekey(map(data, "map"), this::shiftSection);
+            if (sky) {
+                rekey(lightIndex(data, "topSections"), this::shiftSection);
+            }
+            change(data::clearCache, data::clearCache);
+        }
+        var lastKeys = (long[]) field(engine, "lastChunkPos");
+        var lastChunks = (Object[]) field(engine, "lastChunk");
+        Runnable clearCache = () -> {
+            Arrays.fill(lastKeys, ChunkPos.INVALID_CHUNK_POS);
+            Arrays.fill(lastChunks, null);
+        };
+        change(clearCache, clearCache);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<Long, ?> lightIndex(Object owner, String name) {
+        return (Map<Long, ?>) field(owner, name);
+    }
+
+    private void rekeySet(Object owner, String name, LongUnaryOperator shift) {
+        var target = (LongSet) field(owner, name);
+        long[] old = target.toLongArray();
+        var shifted = new LongOpenHashSet(old.length);
+        for (long key : old) {
+            shifted.add(shift.applyAsLong(key));
+        }
+        change(() -> {
+            target.clear();
+            target.addAll(shifted);
+        }, () -> {
+            target.clear();
+            for (long key : old) {
+                target.add(key);
+            }
+        });
     }
 
     private void player(ServerPlayer owner) {
@@ -244,7 +340,7 @@ public final class FrameSwitch {
         return (Long2ObjectMap<V>) field(owner, name);
     }
 
-    private <V> void rekey(Long2ObjectMap<V> target, LongUnaryOperator shift) {
+    private <V> void rekey(Map<Long, V> target, LongUnaryOperator shift) {
         var old = new Long2ObjectLinkedOpenHashMap<>(target);
         var shifted = new Long2ObjectLinkedOpenHashMap<V>();
         for (var entry : old.long2ObjectEntrySet()) {
@@ -253,7 +349,7 @@ public final class FrameSwitch {
         change(() -> replace(target, shifted), () -> replace(target, old));
     }
 
-    private static <V> void replace(Long2ObjectMap<V> target, Map<Long, V> source) {
+    private static <V> void replace(Map<Long, V> target, Map<Long, V> source) {
         target.clear();
         target.putAll(source);
     }

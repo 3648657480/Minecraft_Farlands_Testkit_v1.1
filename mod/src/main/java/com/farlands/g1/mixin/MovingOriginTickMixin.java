@@ -42,6 +42,8 @@ public class MovingOriginTickMixin implements FrameCoordinates.Access {
             Boolean.getBoolean("farlands.frame.gate.probe");
     @Unique private static final boolean FARLANDS_CLEAN_SWITCH =
             Boolean.parseBoolean(System.getProperty("farlands.frame.cleanSwitch", "true"));
+    @Unique private static final boolean FARLANDS_CLIENT_APPLY =
+            Boolean.parseBoolean(System.getProperty("farlands.frame.clientApply", "true"));
     @Unique private static final boolean FARLANDS_LOAD_COLUMNS =
             Boolean.parseBoolean(System.getProperty("farlands.movingOrigin.loadColumns", "true"));
 
@@ -103,7 +105,8 @@ public class MovingOriginTickMixin implements FrameCoordinates.Access {
         }
         long startedAt = System.nanoTime();
         var reason = new StringBuilder();
-        if (!FrameSwitchGate.isQuiet(level, reason) || !FrameSwitch.hasSamples(level)) {
+        if (!FrameSwitchGate.isQuiet(level, reason) || !FrameSwitch.hasSamples(level)
+                || (FARLANDS_CLIENT_APPLY && !FrameSwitchGate.isLightQuiet(level))) {
             farlands$switchDeferred++;
             return;
         }
@@ -113,11 +116,15 @@ public class MovingOriginTickMixin implements FrameCoordinates.Access {
                 BigInteger.valueOf(absolute.z()));
         var nextFrame = new FrameCoordinates(origin);
         long nextEpoch = Math.incrementExact(farlands$frameEpoch);
-        FrameSwitch.migrate(level, owner, dx, dz, nextEpoch, farlands$switchDeferred, startedAt, () -> {
-            farlands$frameEpoch = nextEpoch;
-            farlands$runtimeFrame = nextFrame;
-        });
+        FrameSwitch.migrate(level, owner, dx, dz, nextEpoch, farlands$switchDeferred, startedAt,
+                FARLANDS_CLIENT_APPLY, () -> {
+                    farlands$frameEpoch = nextEpoch;
+                    farlands$runtimeFrame = nextFrame;
+                });
         farlands$sendFrameChange(level, origin, nextEpoch);
+        if (FARLANDS_CLIENT_APPLY) {
+            FrameSwitch.resendVisibleChunks(level, owner, nextEpoch);
+        }
     }
 
     @Unique
