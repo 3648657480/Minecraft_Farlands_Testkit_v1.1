@@ -2,6 +2,8 @@ package com.farlands.g1.mixin;
 
 import com.farlands.g1.net.FrameChangePayload;
 import com.farlands.g1.window.FrameCoordinates;
+import com.farlands.g1.window.FrameSwitch;
+import com.farlands.g1.window.FrameSwitchGate;
 import com.farlands.g1.window.LocalFrame;
 import com.farlands.g1.window.MovingOrigin;
 import com.farlands.g1.window.MovingOrigin.Address;
@@ -38,11 +40,13 @@ public class MovingOriginTickMixin implements FrameCoordinates.Access {
     @Unique private static final int FARLANDS_MOVING_ORIGIN_RADIUS = 8;
     @Unique private static final boolean FARLANDS_GATE_PROBE =
             Boolean.getBoolean("farlands.frame.gate.probe");
+    @Unique private static final boolean FARLANDS_CLEAN_SWITCH =
+            Boolean.parseBoolean(System.getProperty("farlands.frame.cleanSwitch", "true"));
     @Unique private static final boolean FARLANDS_LOAD_COLUMNS =
             Boolean.parseBoolean(System.getProperty("farlands.movingOrigin.loadColumns", "true"));
 
-    // Engine chunk keys still use the zero frame. The tracked window may move independently.
-    @Unique private final FrameCoordinates farlands$runtimeFrame = FrameCoordinates.IDENTITY;
+    @Unique private volatile FrameCoordinates farlands$runtimeFrame = FrameCoordinates.IDENTITY;
+    @Unique private long farlands$switchDeferred;
     @Unique private MovingOriginColumnLoader farlands$columnLoader;
     @Unique private MovingOrigin<Section> farlands$movingOrigin;
     @Unique private boolean farlands$reportedMissingCenter;
@@ -78,11 +82,42 @@ public class MovingOriginTickMixin implements FrameCoordinates.Access {
 
         for (ServerPlayer player : level.players()) {
             if (server.isSingleplayerOwner(player.nameAndId())) {
+                if (FARLANDS_CLEAN_SWITCH && level.isFlat()) {
+                    farlands$switchCleanFrame(level, player);
+                    return;
+                }
                 farlands$commitPlayerOrigin(level, player.blockPosition());
                 return;
             }
         }
         farlands$clearColumnLoader(level);
+    }
+
+    @Unique
+    private void farlands$switchCleanFrame(ServerLevel level, ServerPlayer owner) {
+        var column = owner.chunkPosition();
+        int dx = column.x();
+        int dz = column.z();
+        if (dx == 0 && dz == 0) {
+            return;
+        }
+        long startedAt = System.nanoTime();
+        var reason = new StringBuilder();
+        if (!FrameSwitchGate.isQuiet(level, reason) || !FrameSwitch.hasSamples(level)) {
+            farlands$switchDeferred++;
+            return;
+        }
+
+        var absolute = farlands$runtimeFrame.absoluteChunk(dx, dz);
+        var origin = new Address(BigInteger.valueOf(absolute.x()), BigInteger.ZERO,
+                BigInteger.valueOf(absolute.z()));
+        var nextFrame = new FrameCoordinates(origin);
+        long nextEpoch = Math.incrementExact(farlands$frameEpoch);
+        FrameSwitch.migrate(level, owner, dx, dz, nextEpoch, farlands$switchDeferred, startedAt, () -> {
+            farlands$frameEpoch = nextEpoch;
+            farlands$runtimeFrame = nextFrame;
+        });
+        farlands$sendFrameChange(level, origin, nextEpoch);
     }
 
     @Unique
@@ -160,7 +195,11 @@ public class MovingOriginTickMixin implements FrameCoordinates.Access {
         }
 
         farlands$lastFrameOrigin = origin;
-        long epoch = ++farlands$frameEpoch;
+        farlands$sendFrameChange(level, origin, ++farlands$frameEpoch);
+    }
+
+    @Unique
+    private void farlands$sendFrameChange(ServerLevel level, Address origin, long epoch) {
         var packet = new ClientboundCustomPayloadPacket(new FrameChangePayload(epoch,
                 origin.x().toByteArray(), origin.y().toByteArray(), origin.z().toByteArray()));
         FARLANDS_MOVING_ORIGIN_LOGGER.info("[Frame] send epoch={} origin=({},{},{}) players={}",

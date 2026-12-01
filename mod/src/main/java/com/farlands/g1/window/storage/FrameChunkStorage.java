@@ -39,14 +39,18 @@ public final class FrameChunkStorage {
     }
 
     public static CompoundTag toLocalTag(CompoundTag tag, AbsoluteChunk absolute, ChunkPos local) {
+        verifyLocation(tag, absolute, local);
+        tag.putInt("xPos", local.x());
+        tag.putInt("zPos", local.z());
+        return tag;
+    }
+
+    public static void verifyLocation(CompoundTag tag, AbsoluteChunk absolute, ChunkPos local) {
         if (!tag.getLong("xPos").equals(Optional.of(absolute.x()))
                 || !tag.getLong("zPos").equals(Optional.of(absolute.z()))) {
             throw new IllegalStateException("[Frame] storage location mismatch absolute=" + absolute
                     + " local=" + local + " storedX=" + tag.get("xPos") + " storedZ=" + tag.get("zPos"));
         }
-        tag.putInt("xPos", local.x());
-        tag.putInt("zPos", local.z());
-        return tag;
     }
 
     public static Optional<CompoundTag> readSidecar(FarSectionStore store, AbsoluteChunk absolute) throws IOException {

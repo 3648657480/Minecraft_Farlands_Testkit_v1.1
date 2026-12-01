@@ -1,0 +1,281 @@
+package com.farlands.g1.window;
+
+import static com.farlands.g1.window.FrameSwitchGate.field;
+import static com.farlands.g1.window.FrameSwitchGate.findField;
+
+import com.mojang.logging.LogUtils;
+import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
+import it.unimi.dsi.fastutil.longs.LongSortedSet;
+import java.lang.reflect.Field;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.LongUnaryOperator;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
+import net.minecraft.server.level.ChunkHolder;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.chunk.ChunkAccess;
+import org.slf4j.Logger;
+
+/** Server-thread transaction for the clean flat-world frame path. */
+public final class FrameSwitch {
+    private static final Logger LOGGER = LogUtils.getLogger();
+
+    private final int dx;
+    private final int dz;
+    private final Deque<Runnable> undo = new ArrayDeque<>();
+    private final List<Runnable> writes = new ArrayList<>();
+    private final List<Runnable> checks = new ArrayList<>();
+    private int chunkCount;
+
+    private FrameSwitch(int dx, int dz) {
+        this.dx = dx;
+        this.dz = dz;
+    }
+
+    public static boolean hasSamples(ServerLevel level) {
+        Object chunkMap = level.getChunkSource().chunkMap;
+        long loadedColumns = FrameSwitch.<ChunkHolder>map(chunkMap, "updatingChunkMap").values().stream()
+                .filter(holder -> holder.getLatestChunk() != null).limit(3).count();
+        Object tickets = field(chunkMap, "ticketStorage");
+        return loadedColumns == 3 && (!map(tickets, "tickets").isEmpty()
+                || !map(tickets, "deactivatedTickets").isEmpty());
+    }
+
+    public static void migrate(ServerLevel level, ServerPlayer owner, int dx, int dz, long epoch,
+            long deferred, long startedAt, Runnable publish) {
+        FrameSwitch transaction = new FrameSwitch(dx, dz);
+        boolean ok = false;
+        try {
+            transaction.player(owner);
+            transaction.sections(level, owner);
+            transaction.chunks(level);
+            transaction.tickets(level);
+            transaction.writes.forEach(Runnable::run);
+            transaction.checks.forEach(Runnable::run);
+            publish.run();
+            ok = true;
+        } catch (RuntimeException | Error failure) {
+            while (!transaction.undo.isEmpty()) {
+                try {
+                    transaction.undo.pop().run();
+                } catch (RuntimeException | Error rollbackFailure) {
+                    if (rollbackFailure != failure) {
+                        failure.addSuppressed(rollbackFailure);
+                    }
+                }
+            }
+            throw failure;
+        } finally {
+            LOGGER.info("[Frame] switch epoch={} delta=({},0,{}) ms={} chunks={} entities=1 deferred={} ok={}",
+                    epoch, dx, dz, (System.nanoTime() - startedAt) / 1_000_000,
+                    transaction.chunkCount, deferred, ok);
+        }
+    }
+
+    private void player(ServerPlayer owner) {
+        long bx = -16L * dx;
+        long bz = -16L * dz;
+        BlockPos old = owner.blockPosition();
+        set(owner, "position", owner.position().add(bx, 0, bz));
+        set(owner, "blockPosition", new BlockPos(Math.toIntExact(old.getX() + bx),
+                old.getY(), Math.toIntExact(old.getZ() + bz)));
+        set(owner, "chunkPosition", shift(owner.chunkPosition()));
+        set(owner, "bb", owner.getBoundingBox().move(bx, 0, bz));
+        set(owner, "lastSectionPos", SectionPos.of(shiftSection(owner.getLastSectionPos().asLong())));
+        set(owner, "xo", owner.xo + bx);
+        set(owner, "zo", owner.zo + bz);
+        set(owner, "xOld", owner.xOld + bx);
+        set(owner, "zOld", owner.zOld + bz);
+    }
+
+    private void sections(ServerLevel level, ServerPlayer owner) {
+        Object storage = field(field(level, "entityManager"), "sectionStorage");
+        Long2ObjectMap<Object> sections = map(storage, "sections");
+        var oldIds = (LongSortedSet) field(storage, "sectionIds");
+        var ids = oldIds.toLongArray();
+        var shiftedIds = ids.clone();
+        for (int i = 0; i < ids.length; i++) {
+            shiftedIds[i] = shiftSection(ids[i]);
+        }
+
+        Object callback = field(owner, "levelCallback");
+        long oldKey = (long) field(callback, "currentSectionKey");
+        long newKey = shiftSection(oldKey);
+        Object section = sections.get(oldKey);
+        require(section != null && section == field(callback, "currentSection") && oldIds.contains(oldKey),
+                "owner section missing", oldKey, newKey);
+        rekey(sections, this::shiftSection);
+        change(() -> replaceIds(oldIds, shiftedIds), () -> replaceIds(oldIds, ids));
+        set(callback, "currentSectionKey", newKey);
+
+        Object chunkMap = level.getChunkSource().chunkMap;
+        Object tracked = ((Int2ObjectMap<?>) field(chunkMap, "entityMap")).get(owner.getId());
+        SectionPos trackedPosition = (SectionPos) field(tracked, "lastSectionPos");
+        set(tracked, "lastSectionPos", SectionPos.of(shiftSection(trackedPosition.asLong())));
+
+        checks.add(() -> {
+            long actual = (long) field(callback, "currentSectionKey");
+            SectionPos current = SectionPos.of(actual);
+            SectionPos previous = SectionPos.of(oldKey);
+            require(sections.get(actual) == section && oldIds.contains(actual)
+                    && current.equals(SectionPos.of(owner))
+                    && (long) current.x() + dx == previous.x() && current.y() == previous.y()
+                    && (long) current.z() + dz == previous.z(), "entity section", oldKey, actual);
+        });
+    }
+
+    private static void replaceIds(LongSortedSet target, long[] keys) {
+        target.clear();
+        for (long key : keys) {
+            target.add(key);
+        }
+    }
+
+    private void chunks(ServerLevel level) {
+        Object chunkMap = level.getChunkSource().chunkMap;
+        Long2ObjectMap<ChunkHolder> updating = map(chunkMap, "updatingChunkMap");
+        var seenHolders = new IdentityHashMap<ChunkHolder, Boolean>();
+        var seenChunks = new IdentityHashMap<ChunkAccess, Boolean>();
+        for (String name : List.of("updatingChunkMap", "visibleChunkMap", "pendingUnloads")) {
+            Long2ObjectMap<ChunkHolder> index = map(chunkMap, name);
+            rekey(index, this::shiftColumn);
+            for (ChunkHolder holder : index.values()) {
+                if (seenHolders.put(holder, true) != null) {
+                    continue;
+                }
+                set(holder, "pos", shift(holder.getPos()));
+                for (ChunkAccess chunk : FrameSwitchGate.chunks(holder)) {
+                    if (seenChunks.put(chunk, true) == null) {
+                        set(chunk, "chunkPos", shift(chunk.getPos()));
+                    }
+                }
+            }
+        }
+
+        chunkCount = seenHolders.size();
+        int samples = 0;
+        for (var entry : updating.long2ObjectEntrySet()) {
+            long oldKey = entry.getLongKey();
+            ChunkHolder holder = entry.getValue();
+            ChunkAccess chunk = holder.getLatestChunk();
+            if (chunk == null) {
+                continue;
+            }
+            checks.add(() -> {
+                long actual = chunk.getPos().pack();
+                require(updating.get(actual) == holder && holder.getPos().pack() == actual,
+                        "chunk index", oldKey, actual);
+                checkColumn("chunk", oldKey, actual);
+            });
+            if (++samples == 3) {
+                break;
+            }
+        }
+        require(samples == 3, "three loaded columns required", 3, samples);
+    }
+
+    private void tickets(ServerLevel level) {
+        Object chunkMap = level.getChunkSource().chunkMap;
+        rekey(map(field(chunkMap, "distanceManager"), "playersPerChunk"), this::shiftColumn);
+        Object storage = field(chunkMap, "ticketStorage");
+        Long2ObjectMap<Object> active = map(storage, "tickets");
+        Long2ObjectMap<Object> inactive = map(storage, "deactivatedTickets");
+        var sample = active.isEmpty() ? inactive : active;
+        require(!sample.isEmpty(), "ticket required", 1, 0);
+        var entry = sample.long2ObjectEntrySet().iterator().next();
+        long oldKey = entry.getLongKey();
+        Object ticketList = entry.getValue();
+        long newKey = shiftColumn(oldKey);
+        rekey(active, this::shiftColumn);
+        rekey(inactive, this::shiftColumn);
+        checks.add(() -> {
+            require(sample.get(newKey) == ticketList, "ticket index", oldKey, newKey);
+            for (var current : sample.long2ObjectEntrySet()) {
+                if (current.getLongKey() == newKey) {
+                    checkColumn("ticket", oldKey, current.getLongKey());
+                    return;
+                }
+            }
+            throw new IllegalStateException("[Frame] missing ticket key " + newKey);
+        });
+    }
+
+    private ChunkPos shift(ChunkPos position) {
+        return new ChunkPos(Math.subtractExact(position.x(), dx), Math.subtractExact(position.z(), dz));
+    }
+
+    private long shiftColumn(long key) {
+        return shift(ChunkPos.unpack(key)).pack();
+    }
+
+    private long shiftSection(long key) {
+        int x = Math.subtractExact(SectionPos.x(key), dx);
+        int y = SectionPos.y(key);
+        int z = Math.subtractExact(SectionPos.z(key), dz);
+        long shifted = SectionPos.asLong(x, y, z);
+        require(SectionPos.x(shifted) == x && SectionPos.z(shifted) == z, "section overflow", key, shifted);
+        return shifted;
+    }
+
+    private void checkColumn(String kind, long oldKey, long newKey) {
+        ChunkPos old = ChunkPos.unpack(oldKey);
+        ChunkPos shifted = ChunkPos.unpack(newKey);
+        require((long) shifted.x() + dx == old.x() && (long) shifted.z() + dz == old.z(),
+                kind, oldKey, newKey);
+    }
+
+    private static void require(boolean condition, String kind, long oldKey, long newKey) {
+        if (!condition) {
+            throw new IllegalStateException("[Frame] " + kind + " old=" + oldKey + " new=" + newKey);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <V> Long2ObjectMap<V> map(Object owner, String name) {
+        return (Long2ObjectMap<V>) field(owner, name);
+    }
+
+    private <V> void rekey(Long2ObjectMap<V> target, LongUnaryOperator shift) {
+        var old = new Long2ObjectLinkedOpenHashMap<>(target);
+        var shifted = new Long2ObjectLinkedOpenHashMap<V>();
+        for (var entry : old.long2ObjectEntrySet()) {
+            shifted.put(shift.applyAsLong(entry.getLongKey()), entry.getValue());
+        }
+        change(() -> replace(target, shifted), () -> replace(target, old));
+    }
+
+    private static <V> void replace(Long2ObjectMap<V> target, Map<Long, V> source) {
+        target.clear();
+        target.putAll(source);
+    }
+
+    private void set(Object owner, String name, Object value) {
+        Field target = findField(owner, name);
+        Object old = field(owner, name);
+        change(() -> write(target, owner, value), () -> write(target, owner, old));
+    }
+
+    private static void write(Field field, Object owner, Object value) {
+        try {
+            field.set(owner, value);
+        } catch (IllegalAccessException e) {
+            throw new IllegalStateException("Cannot write frame field " + field.getName(), e);
+        }
+    }
+
+    private void change(Runnable apply, Runnable restore) {
+        writes.add(() -> {
+            undo.push(restore);
+            apply.run();
+        });
+    }
+}

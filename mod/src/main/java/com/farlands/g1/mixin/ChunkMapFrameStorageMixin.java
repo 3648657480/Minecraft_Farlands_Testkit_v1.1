@@ -76,7 +76,8 @@ public abstract class ChunkMapFrameStorageMixin extends SimpleRegionStorage {
 
         cir.setReturnValue(source.thenApplyAsync(tags -> tags.map(tag -> {
             CompoundTag upgraded = upgradeChunkTag(tag);
-            return FrameChunkStorage.toLocalTag(upgraded, absolute, local);
+            FrameChunkStorage.verifyLocation(upgraded, absolute, local);
+            return upgraded;
         }), Util.backgroundExecutor().forName("upgradeChunk")));
     }
 
@@ -93,7 +94,7 @@ public abstract class ChunkMapFrameStorageMixin extends SimpleRegionStorage {
                 return write(local, snapshot);
             }
             return write(new ChunkPos((int) absolute.x(), (int) absolute.z()),
-                    () -> FrameChunkStorage.toRegionTag(snapshot.get(), absolute));
+                    snapshot);
         }
         return farlands$submitSidecar(() -> {
             if (!SharedConstants.DEBUG_DONT_SAVE_WORLD) {

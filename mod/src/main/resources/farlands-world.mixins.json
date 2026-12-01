@@ -52,6 +52,8 @@
         "ChunkAccessWindowMixin",
         "ChunkSkyLightSourcesWindowMixin",
         "SerializableChunkDataFarStoreMixin",
+    "SerializableChunkDataFrameMixin",
+    "SectionStorageFrameMixin",
         "LevelChunkPostLoadFarStoreMixin"
     ],
     "injectors": { "defaultRequire": 1 }

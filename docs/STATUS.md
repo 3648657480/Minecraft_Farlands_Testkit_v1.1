@@ -19,7 +19,7 @@
 | **UI（G2 移植）** | **paused** | 边界：仅编译验证；客户端可启动但未逐屏点验 | `TitleScreenMixin` 等 |
 | **滑动原点 int 移植** | **paused** | 边界：房主 tick、列票据与存档地址适配已接入；重启条件：本机 JDK 25 运行 `:mod:compileJava` 并取得结果 | 两个独立 JDK 测试通过；已核对 26.3 缓存 JAR 的相关 int ABI 和 mixin 注册 |
 | **B1：帧传输** | **paused** | 边界：仅 FrameChange / FrameAck 和日志。重启条件：用户运行 `:mod:compileJava` 并安排游戏内收发验收 | 26.3 缓存 JAR 的 codec 与处理入口已用 javap 核对，变更 Java 源文件通过 JDK 25 javac 编译。实机预期：同 section 无发送；首次建立帧及 X/Y/Z 原点变化每次各广播一次；客户端逐包记录并回 ACK；错序只告警，写包失败只记录 |
-| **B3a：服务端切帧** | **paused** | 边界：运行时帧保持零偏移。重启条件：明确绝对生成坐标的支持范围并验证采样覆盖，补齐嵌套存档坐标、POI 与实体 I/O，同步客户端坐标，并验证失败后的保存边界。 | B3a · 06–07 的 26.3 字节码审计确认末地采样、持久 tick 和帧同步的启用条件。 |
+| **B3a：服务端切帧** | **paused** | 边界：干净超平坦区域的四步事务由 `-Dfarlands.frame.cleanSwitch=true` 启用，默认零帧。重启条件：用户运行 Gradle，再安排固定种子新世界和版本标记的验收。客户端与其余坐标索引待后续范围。 | B3a · 10 的 JDK 25 独立编译和离线键换算、回滚夹具通过。 |
 | **B3a：存档地址边界** | **paused** | 边界：区块存档与持久票据地址已接入。重启条件：用户运行 `:mod:compileJava` 并安排游戏内存盘和重载验收 | JDK 25 独立编译、离线 Mixin 变换和存储探针通过。见 B3a · 05。 |
 | **B3a：X/Z 地址适配** | **paused** | 边界：从服务端运行时帧取得 X/Z 偏移，当前使用零偏移帧；Y 偏移固定为 0。重启条件：用户运行 `:mod:compileJava` 并安排实机注入验收。 | 26.3 JAR ABI 与 JDK 25 独立编译通过。独立验证了正负偏移、int/long 越界、G2S2 键、worker 上下文和自检开关。 |
 | **滑动原点坐标框架** | **closed** | 独立坐标转换已验收；玩家位置接入另轮立项 | JDK 21 编译并运行 `LocalFrameTest` 通过，覆盖 10,027 组方块坐标、负坐标对齐、int/long 越界及原点切换；`MovingOriginTest` 通过 |
@@ -115,6 +115,23 @@
 - 回滚、自检和同步：预检与旧状态快照先于写阶段，回滚恢复旧状态后才抛错。`MinecraftServer.runServer` 的异常路径调用 `stopServer`，后者在偏移 68、231 调用 `PlayerList.saveAll` 和 `saveAllChunks`。成功发布新帧前，从实际新索引抽样，逐轴检查三列 `新键 + delta == 旧键`，块实体按方块坐标检查 `新键 + 16 * delta == 旧键`。现有 Frame ACK 只确认收包，`ClientboundLevelChunkWithLightPacket` 用当前 chunk 键编码，`handlePlayerAction` 直接消费客户端包里的旧 `BlockPos`。服务端直接发布新帧缺少同步边界。目标日志为 `[Frame] switch epoch=N delta=(dx,0,dz) ms=T chunks=C be=B poi=P entities=E ticks=X deferred=D ok=true/false`。
 - 结果：全量重标记暂停。本轮仅记录字节码证据，未接入静止门、迁移、回滚、自检或日志。未修改运行时代码、未清理数据、未运行 Gradle 或游戏。
 
+## B3a · 08：按实施规格复核（`66a749d`，2026-12-01）
+
+- 完成条件与预期：同 tick 完成 §2–§5 后发布 X/Z 新帧，失败时逆序恢复；成功后保存重进仍保留方块实体、POI 和计划 tick。共享状态：运行时帧固定为零，区块适配只换算顶层 `xPos/zPos`，帧 ACK 表示收包。静态核对使用本工作区的 26.3 Loom JAR（`hash.452767092-v2`）和 JDK 25 `javap -p -c`。
+- 第 7 步保存边界：`SerializableChunkData.parse` 在偏移 193、217 调用 `SavedTick.filterTickListForChunk`。后者按 tick 的 `BlockPos` 打包列键并与读档区块键比较。例：绝对列 X=10，帧原点 X=1，方块 X=160 的 tick 迁移到局部 X=144。当前写入路径恢复顶层 X=10，嵌套 tick 仍以 X=144 保存。重进时运行时帧为零，解析按列 X=10 过滤并丢弃列 X=9 的 tick。停服保存和普通保存都可能走这条路径。
+- 第 3、6 步关联边界：`ClientboundLevelChunkWithLightPacket(LevelChunk,...)` 在偏移 1–14 直接读取迁移后的区块键，`ServerGamePacketListenerImpl.handlePlayerAction` 在偏移 21 读取客户端位置，在 299 将其传入方块操作。现有客户端处理器只记录帧并回 ACK。`SectionStorage.tryRead/writeChunk` 仍用局部列请求 POI region，`lambda$unpackChunk$1` 绑定创建时的 section 键供脏回调使用。
+- 最小解阻：在现有区块 I/O 边界随快照捕获帧，对嵌套持久坐标做双向转换，读档过滤前还原到读取帧。为 POI 提供独立 I/O 换算并重绑脏回调。发布前还需要一个让客户端区块缓存和入站坐标同时换帧的同步边界。验收用不同帧下的同一列往返，并注入迁移失败核对停服保存路径。
+- 结果：保持暂停。本轮只更新本台账，未接入迁移、回滚、自检或切帧日志，未运行 Gradle 或游戏。
+
+## B3a · 10：干净超平坦区域切帧
+
+- 完成条件与预期：单人房主、超平坦、静止门通过后，同 tick 完成四步迁移。发布前对实际索引检查三列、一段、一票据的逐轴逆算；失败逆序恢复并抛错，旧帧与 epoch 保持原值。验收证据为 JDK 25 独立编译、Gradle 编译和用户后续实机日志。
+- 共享状态：HEAD `66a749d`，既有未提交的存档适配与静止门继续保留。当前运行时帧为零，B1 客户端记录与 ACK 已接入。
+
+- 实现：现有门控检查已加载区块的实时及待解包方块实体、POI 记录和脏列及待加载项，以及两类计划 tick 容器。房主跨列时，不满足门控或缺少自检样本则累计推迟。通过后先准备迁移和恢复数据，依次迁移房主、实体段、区块身份、票据。三列、一段、一票据的实际索引逆算通过后发布 X/Z 和 epoch。异常逐项逆序回滚后抛出，记录 `[Frame] switch` 结果。
+- 26.3 字节码：`PersistentEntitySectionManager$Callback.onMove` 在偏移 17、66、90 使用缓存段键，130 更新它。`ChunkMap.move` 在 65 读取房主的 `lastSectionPos`。这两份同域字段与实体段一起换帧。剩余边界包括 `ServerChunkCache.getChunk` 在 69 读取旧键快取、`DistanceManager.inBlockTickingRange` 在 1 读取模拟传播索引，以及 `LevelTicks.schedule` 在 9 读取旧列注册。B3b 的 `ServerGamePacketListenerImpl.handlePlayerAction` 在 21 和 299 读取并使用客户端旧帧位置。
+- 验证：JDK 25 编译器对三处变更源码和 `FrameCoordinates.java` 独立编译通过。临时离线夹具通过有符号 X/Z 偏移、负 Y 段键、列映射顺序和故障注入后的逆序恢复。Gradle 与游戏内验收待跑。实验路径默认关闭。
+
 ## 探针/调试件清单（非交付物）
 
 | 件 | 开关 | 状态 |
@@ -130,3 +147,12 @@
 - 在 C-real/W 决策未定时开新战线；
 - 把调试渲染说成"可玩"；
 - 以"代码存在/大概能跑"关闭战线。
+
+## B3a · 09（HEAD `66a749d`）
+
+- 本轮完成条件：门控放行后，同 tick 迁移并在发布前自检。失败按逆序恢复；区块与 POI 写盘用绝对坐标，读档先还原到读取帧。预期固定 Y，保留计划 tick、方块实体及 POI 脏记录。
+- 共享状态：运行时帧为零，现有区块地址适配与 B1 通道已接入。保留工作树原有的台账改动；不启动游戏、不运行 Gradle、不提交。
+
+- 结果：存档转换和静止门检查已实现。JDK 25 对全部改动 Java 文件以 `--release 21 -proc:none` 编译通过。离线夹具用两个非零 X/Z 帧覆盖超出 int 的绝对方块坐标，经原版 SavedTick codec 和列过滤保留两类 tick，POI 位置经 BlockPos codec 恢复。夹具已清理。
+- 26.3 javap：`SerializableChunkData.copyOf` 在 25 读取区块位置，在 310 读取方块实体 NBT，在 593 返回；`parse` 在 193、217 过滤 tick。`SectionStorage.tryRead` 在 18 调 region read，`writeChunk(ChunkPos)` 在 51 调 write；`getOrCreate` 49/54 和 `lambda$unpackChunk$1` 7/12 捕获段键并传给回调工厂。
+- 暂停边界：九步迁移、逆序回滚、自检、切帧日志未接入。客户端区块缓存和服务端交互坐标仍需同步。区块包构造器在 1/9/14 直接取服务端区块 X/Z；`ServerGamePacketListenerImpl.handlePlayerAction` 在 21 取客户端 BlockPos，在 299 直接用于破坏方块。

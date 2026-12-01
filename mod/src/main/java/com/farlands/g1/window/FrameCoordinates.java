@@ -22,11 +22,13 @@ public final class FrameCoordinates {
     public static final FrameCoordinates IDENTITY =
             new FrameCoordinates(new Address(BigInteger.ZERO, BigInteger.ZERO, BigInteger.ZERO));
 
+    private final LocalFrame blocks;
     private final BigInteger originX;
     private final BigInteger originZ;
 
     public FrameCoordinates(Address sectionOrigin) {
         // A horizontal section and a chunk column use the same X/Z units.
+        blocks = new LocalFrame(sectionOrigin);
         originX = sectionOrigin.x();
         originZ = sectionOrigin.z();
     }
@@ -34,6 +36,10 @@ public final class FrameCoordinates {
     public static FrameCoordinates of(ServerLevel level) {
         FrameCoordinates frame = ((Access) level).farlands$runtimeFrame();
         return frame == null ? IDENTITY : frame;
+    }
+
+    public LocalFrame blocks() {
+        return blocks;
     }
 
     public boolean isIdentity() {

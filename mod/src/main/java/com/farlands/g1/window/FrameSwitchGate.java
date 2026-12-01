@@ -1,10 +1,23 @@
 package com.farlands.g1.window;
 
 import java.lang.reflect.Field;
+import java.util.LinkedHashSet;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.atomic.AtomicReferenceArray;
+import net.minecraft.server.level.ChunkHolder;
+import net.minecraft.server.level.ChunkResult;
+import net.minecraft.world.level.chunk.ChunkAccess;
+import net.minecraft.world.level.chunk.ImposterProtoChunk;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.server.level.ChunkTaskDispatcher;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.entity.EntitySection;
 
 /**
  * Read-only checks that must pass before the runtime frame may switch.
@@ -19,11 +32,7 @@ public final class FrameSwitchGate {
 
     /** Result of the gate: true means the level is quiet enough to switch. */
     public static boolean isQuiet(ServerLevel level, StringBuilder reason) {
-        Object chunkMap = chunkMap(level);
-        if (chunkMap == null) {
-            reason.append("no-chunkmap");
-            return false;
-        }
+        Object chunkMap = level.getChunkSource().chunkMap;
         if (hasWork(chunkMap, "pendingUnloads") || hasWork(chunkMap, "unloadQueue")
                 || hasWork(chunkMap, "pendingGenerationTasks")) {
             reason.append("pending-work");
@@ -32,6 +41,42 @@ public final class FrameSwitchGate {
         if (longField(chunkMap, "activeChunkWrites") > 0L) {
             reason.append("active-writes");
             return false;
+        }
+        var dispatcher = (ChunkTaskDispatcher) field(chunkMap, "worldgenTaskDispatcher");
+        if (dispatcher.hasWork()) {
+            reason.append("worldgen-dispatcher");
+            return false;
+        }
+        Object poi = field(chunkMap, "poiManager");
+        synchronized (field(poi, "loadLock")) {
+            if (hasWork(poi, "pendingLoads") || hasWork(poi, "dirtyChunks")
+                    || ((Map<?, ?>) field(poi, "storage")).values().stream().anyMatch(value ->
+                            ((Optional<?>) value).filter(section -> hasWork(section, "records")).isPresent())) {
+                reason.append("poi-records-or-work");
+                return false;
+            }
+        }
+        for (String name : new String[]{"updatingChunkMap", "visibleChunkMap"}) {
+            for (Object value : ((Map<?, ?>) field(chunkMap, name)).values()) {
+                ChunkHolder holder = (ChunkHolder) value;
+                if (!holderQuiet(holder)) {
+                    reason.append("holder-work");
+                    return false;
+                }
+                for (ChunkAccess chunk : chunks(holder)) {
+                    if (!chunk.getBlockEntitiesPos().isEmpty()) {
+                        reason.append("block-entities");
+                        return false;
+                    }
+                    boolean scheduled = chunk instanceof LevelChunk full
+                            ? hasTicks(full.getBlockTicks()) || hasTicks(full.getFluidTicks())
+                            : chunk.getBlockTicks().count() != 0 || chunk.getFluidTicks().count() != 0;
+                    if (scheduled) {
+                        reason.append("scheduled-ticks");
+                        return false;
+                    }
+                }
+            }
         }
         if (onlyOwner(level) == null) {
             reason.append("other-entities");
@@ -45,7 +90,7 @@ public final class FrameSwitchGate {
         ServerPlayer owner = null;
         for (Entity entity : level.getAllEntities()) {
             if (entity instanceof ServerPlayer player) {
-                if (owner != null) {
+                if (owner != null || !level.getServer().isSingleplayerOwner(player.nameAndId())) {
                     return null;
                 }
                 owner = player;
@@ -54,25 +99,61 @@ public final class FrameSwitchGate {
             }
         }
         // Hidden or not-yet-visible entities are not in getAllEntities().
-        if (owner == null || entitySectionCount(level) > 1) {
+        if (owner == null || entityCount(level) != 1) {
             return null;
         }
         return owner;
     }
 
-    private static Object chunkMap(ServerLevel level) {
-        try {
-            return level.getChunkSource().getClass().getMethod("chunkMap").invoke(level.getChunkSource());
-        } catch (ReflectiveOperationException ignored) {
-            return field(level.getChunkSource(), "chunkMap");
+    static Set<ChunkAccess> chunks(ChunkHolder holder) {
+        Set<ChunkAccess> chunks = new LinkedHashSet<>();
+        var futures = (AtomicReferenceArray<?>) field(holder, "futures");
+        for (int index = 0; index < futures.length(); index++) {
+            var future = (CompletableFuture<?>) futures.get(index);
+            if (future != null && future.getNow(null) instanceof ChunkResult<?> result
+                    && result.orElse(null) instanceof ChunkAccess chunk) {
+                chunks.add(chunk);
+                if (chunk instanceof ImposterProtoChunk wrapper) {
+                    chunks.add(wrapper.getWrapped());
+                }
+            }
         }
+        return chunks;
     }
 
-    private static int entitySectionCount(ServerLevel level) {
+    private static boolean hasTicks(Object ticks) {
+        return hasWork(ticks, "pendingTicks") || hasWork(ticks, "tickQueue");
+    }
+
+    private static boolean holderQuiet(ChunkHolder holder) {
+        if (((AtomicReference<?>) field(holder, "task")).get() != null
+                || longField(holder, "generationRefCount") != 0L
+                || !holder.getSaveSyncFuture().isDone() || !holder.getSendSyncFuture().isDone()) {
+            return false;
+        }
+        var generationSave = (CompletableFuture<?>) field(holder, "generationSaveSyncFuture");
+        if (generationSave != null && !generationSave.isDone()) {
+            return false;
+        }
+        var futures = (AtomicReferenceArray<?>) field(holder, "futures");
+        for (int index = 0; index < futures.length(); index++) {
+            var future = (CompletableFuture<?>) futures.get(index);
+            if (future != null && (!future.isDone() || future.isCompletedExceptionally())) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static long entityCount(ServerLevel level) {
         Object storage = field(level, "entityManager");
-        Object sections = storage == null ? null : field(storage, "sectionStorage");
-        Object map = sections == null ? null : field(sections, "sections");
-        return map instanceof Map<?, ?> m ? m.size() : 0;
+        Object sections = field(storage, "sectionStorage");
+        var map = (Map<?, ?>) field(sections, "sections");
+        long total = 0;
+        for (Object section : map.values()) {
+            total += ((EntitySection<?>) section).size();
+        }
+        return total;
     }
 
     private static boolean hasWork(Object owner, String fieldName) {
@@ -88,22 +169,28 @@ public final class FrameSwitchGate {
 
     private static long longField(Object owner, String fieldName) {
         Object value = field(owner, fieldName);
-        return value instanceof Number number ? number.longValue() : 0L;
+        return ((Number) value).longValue();
     }
 
-    private static Object field(Object owner, String name) {
+    static Object field(Object owner, String name) {
+        try {
+            return findField(owner, name).get(owner);
+        } catch (IllegalAccessException e) {
+            throw new IllegalStateException("Cannot read frame field " + name, e);
+        }
+    }
+
+    static Field findField(Object owner, String name) {
         Class<?> type = owner.getClass();
         while (type != null) {
             try {
                 Field field = type.getDeclaredField(name);
                 field.setAccessible(true);
-                return field.get(owner);
+                return field;
             } catch (NoSuchFieldException e) {
                 type = type.getSuperclass();
-            } catch (IllegalAccessException e) {
-                return null;
             }
         }
-        return null;
+        throw new IllegalStateException("Missing frame gate field " + name);
     }
 }
