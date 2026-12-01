@@ -1,5 +1,6 @@
 package com.farlands.g1.mixin;
 
+import com.farlands.g1.window.LocalFrame;
 import com.farlands.g1.window.MovingOrigin;
 import com.farlands.g1.window.MovingOrigin.Address;
 import com.farlands.g1.window.MovingOrigin.Origin;
@@ -112,6 +113,15 @@ public class MovingOriginTickMixin implements MovingOriginStorage.Access {
             FARLANDS_MOVING_ORIGIN_LOGGER.info(
                     "[MovingOrigin] level={} originSection={} entered={} left={} landingReady={}",
                     level.dimension().identifier(), address, change.entered(), change.left(), false);
+            LocalFrame frame = new LocalFrame(farlands$movingOrigin.origin().section());
+            int localX = frame.localBlockX(x);
+            int localZ = frame.localBlockZ(z);
+            long backX = frame.blockXFromLocal(localX);
+            long backZ = frame.blockZFromLocal(localZ);
+            FARLANDS_MOVING_ORIGIN_LOGGER.info(
+                    "[LocalFrame] abs=({},{},{}) local=({},{},{}) back=({},{},{}) {}",
+                    x, y, z, localX, y, localZ, backX, y, backZ,
+                    (backX == x && backZ == z) ? "roundtrip=ok" : "roundtrip=MISMATCH");
         }
         if (FARLANDS_LOAD_COLUMNS) {
             return;
