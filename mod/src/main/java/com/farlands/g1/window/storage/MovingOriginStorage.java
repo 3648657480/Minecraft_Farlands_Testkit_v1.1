@@ -1,5 +1,6 @@
 package com.farlands.g1.window.storage;
 
+import com.farlands.g1.window.FrameCoordinates.AbsoluteChunk;
 import com.farlands.g1.window.MovingOrigin.Address;
 import com.mojang.logging.LogUtils;
 import com.scalarwide.mc.WideChunkPos;
@@ -85,19 +86,14 @@ public final class MovingOriginStorage {
         }
     }
 
-    public void saveChunk(SerializableChunkData snapshot) {
+    public void saveChunk(SerializableChunkData snapshot, AbsoluteChunk absolute) {
         if (!STORE_CHUNKS) {
             return;
         }
-        var absolute = snapshot.chunkPos();
-        Address frame = origin;
         try {
-            // Vanilla snapshots still carry absolute columns. Project into the captured frame.
-            var localX = BigInteger.valueOf(absolute.x()).subtract(frame.x());
-            var localZ = BigInteger.valueOf(absolute.z()).subtract(frame.z());
-            var permanent = PermanentChunkAddress.fromLocal(frame, localX, localZ);
-            var x = permanent.x().toBigInteger();
-            var z = permanent.z().toBigInteger();
+            var x = BigInteger.valueOf(absolute.x());
+            var z = BigInteger.valueOf(absolute.z());
+            var permanent = WideChunkPos.of(x, z);
             var factory = snapshot.containerFactory();
             Map<WideSectionKey2560, byte[]> sections = new LinkedHashMap<>();
             long bytes = 0;
@@ -133,8 +129,9 @@ public final class MovingOriginStorage {
             if (!sections.isEmpty()) {
                 store.save(permanent, snapshot.minSectionY(), sections);
                 if (logged.add(permanent)) {
+                    var local = snapshot.chunkPos();
                     LOGGER.info("[FarStore] save localChunk=({},{}) permanent=({},{}) bytes={}",
-                            localX, localZ, x, z, bytes);
+                            local.x(), local.z(), x, z, bytes);
                 }
             }
         } catch (IOException | RuntimeException e) {

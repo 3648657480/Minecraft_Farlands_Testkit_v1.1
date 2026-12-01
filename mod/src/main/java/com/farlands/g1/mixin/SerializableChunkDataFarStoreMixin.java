@@ -1,5 +1,6 @@
 package com.farlands.g1.mixin;
 
+import com.farlands.g1.window.FrameCoordinates;
 import com.farlands.g1.window.storage.MovingOriginStorage;
 import com.farlands.g1.y.FarSectionStore;
 import net.minecraft.server.level.ServerLevel;
@@ -15,18 +16,23 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  *
  * <p>{@code SerializableChunkData.copyOf} walks only the light-engine range and
  * writes section Y as a byte, so a far window is never persisted. The sidecar
- * writes/restores {@code farlands$all} instead; the vanilla NBT is untouched.</p>
+ * writes/restores {@code farlands$all} instead. The moving-origin sidecar
+ * receives an absolute X/Z key separately from the vanilla snapshot.</p>
  */
 @Mixin(SerializableChunkData.class)
 public class SerializableChunkDataFarStoreMixin {
 
-    @Inject(method = "copyOf", at = @At("RETURN"))
+    @Inject(method = "copyOf(Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/world/level/chunk/ChunkAccess;)"
+            + "Lnet/minecraft/world/level/chunk/storage/SerializableChunkData;", at = @At("RETURN"))
     private static void farlands$saveFarSections(ServerLevel level, ChunkAccess chunk,
         CallbackInfoReturnable<SerializableChunkData> cir) {
         FarSectionStore.save(level, chunk);
         var storage = ((MovingOriginStorage.Access) level).farlands$movingOriginStorage();
         if (storage != null) {
-            storage.saveChunk(cir.getReturnValue());
+            var snapshot = cir.getReturnValue();
+            var local = snapshot.chunkPos();
+            var absolute = FrameCoordinates.of(level).absoluteChunk(local.x(), local.z());
+            storage.saveChunk(snapshot, absolute);
         }
     }
 }

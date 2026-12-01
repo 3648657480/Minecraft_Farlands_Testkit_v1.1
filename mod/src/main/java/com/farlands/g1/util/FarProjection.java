@@ -1,17 +1,13 @@
 package com.farlands.g1.util;
 
 import java.math.BigInteger;
+import java.util.function.Supplier;
 
 /**
- * Coordinate shim for the retired epoch architecture.
+ * Coordinate helpers for the bytecode-patched call sites.
  *
- * <p>The epoch (local domain + real origin + relocation) was removed: the
- * engine no longer maintains a separate local domain, so every accessor here is
- * the identity. The class is kept as a single seam for the bytecode-patched
- * call sites and for the mixins that will be re-pointed at the wide-coordinate
- * sampling channel (identity + 2560 keys) instead of an epoch.</p>
- *
- * <p>Nothing in this class may carry state.</p>
+ * <p>Ordinary engine coordinates use the identity projection. A terrain worker
+ * can publish the local and absolute block origins of its chunk for sampling.</p>
  */
 public final class FarProjection {
 
@@ -28,17 +24,29 @@ public final class FarProjection {
         return (double) v;
     }
 
-    /**
-     * Per-generation-chunk real origin, published by the generator mixin for the
-     * duration of {@code buildTerrain}. {@code [0]} = real block X, {@code [1]} =
-     * real block Z of the chunk's minimum corner. Thread-local because chunk
-     * generation is one task per thread.
-     */
-    private static final ThreadLocal<long[]> GENERATION_ORIGIN = new ThreadLocal<>();
+    private record GenerationOrigin(int localBlockX, int localBlockZ, long blockX, long blockZ) {}
 
-    /** Publishes the real block origin of the chunk being generated. */
+    private static final ThreadLocal<GenerationOrigin> GENERATION_ORIGIN = new ThreadLocal<>();
+
+    /** Publishes a wide block origin whose local coordinates are its wrapped ints. */
     public static void setGenerationOrigin(long blockX, long blockZ) {
-        GENERATION_ORIGIN.set(new long[]{blockX, blockZ});
+        GENERATION_ORIGIN.set(new GenerationOrigin((int) blockX, (int) blockZ, blockX, blockZ));
+    }
+
+    /** Sets the sampler input for one terrain worker while its writes use local coordinates. */
+    public static <T> T withGenerationOrigin(int localBlockX, int localBlockZ, long blockX, long blockZ,
+            Supplier<T> task) {
+        GenerationOrigin previous = GENERATION_ORIGIN.get();
+        GENERATION_ORIGIN.set(new GenerationOrigin(localBlockX, localBlockZ, blockX, blockZ));
+        try {
+            return task.get();
+        } finally {
+            if (previous == null) {
+                clearGenerationOrigin();
+            } else {
+                GENERATION_ORIGIN.set(previous);
+            }
+        }
     }
 
     /** Clears the generation origin (end of {@code buildTerrain}). */
@@ -52,22 +60,21 @@ public final class FarProjection {
      * P2 patch not active), so default generation stays bit-identical.
      */
     public static double samplerX(int v) {
-        long[] origin = GENERATION_ORIGIN.get();
+        GenerationOrigin origin = GENERATION_ORIGIN.get();
         if (origin == null) {
             return (double) v;
         }
-        // v and (int) origin are congruent modulo 2^32 (the int domain wrapped);
-        // the difference is the small in-chunk offset, added to the real origin.
-        return (double) (origin[0] + (v - (int) origin[0]));
+        // Keep the relative offset in the density stack's wrapped int domain.
+        return (double) (origin.blockX() + (v - origin.localBlockX()));
     }
 
     /** Noise sampler Z; see {@link #samplerX(int)}. */
     public static double samplerZ(int v) {
-        long[] origin = GENERATION_ORIGIN.get();
+        GenerationOrigin origin = GENERATION_ORIGIN.get();
         if (origin == null) {
             return (double) v;
         }
-        return (double) (origin[1] + (v - (int) origin[1]));
+        return (double) (origin.blockZ() + (v - origin.localBlockZ()));
     }
 
     /** Collision-domain X: identity. */

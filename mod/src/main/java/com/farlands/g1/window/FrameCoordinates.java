@@ -1,0 +1,87 @@
+package com.farlands.g1.window;
+
+import com.farlands.g1.window.MovingOrigin.Address;
+import com.mojang.logging.LogUtils;
+import java.math.BigInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import net.minecraft.server.level.ServerLevel;
+import org.slf4j.Logger;
+
+/** Immutable X/Z conversion for one snapshot of a level's runtime chunk frame. */
+public final class FrameCoordinates {
+    public interface Access {
+        FrameCoordinates farlands$runtimeFrame();
+    }
+
+    public record AbsoluteChunk(long x, long z) {}
+
+    private static final Logger LOGGER = LogUtils.getLogger();
+    private static final boolean CHECK =
+            Boolean.parseBoolean(System.getProperty("farlands.frame.adapter.check", "true"));
+    private static final AtomicLong CHECKS = new AtomicLong();
+    public static final FrameCoordinates IDENTITY =
+            new FrameCoordinates(new Address(BigInteger.ZERO, BigInteger.ZERO, BigInteger.ZERO));
+
+    private final BigInteger originX;
+    private final BigInteger originZ;
+
+    public FrameCoordinates(Address sectionOrigin) {
+        // A horizontal section and a chunk column use the same X/Z units.
+        originX = sectionOrigin.x();
+        originZ = sectionOrigin.z();
+    }
+
+    public static FrameCoordinates of(ServerLevel level) {
+        return ((Access) level).farlands$runtimeFrame();
+    }
+
+    public AbsoluteChunk absoluteChunk(int localChunkX, int localChunkZ) {
+        return new AbsoluteChunk(absoluteChunkX(localChunkX), absoluteChunkZ(localChunkZ));
+    }
+
+    public long absoluteChunkX(int localChunkX) {
+        return absolute(localChunkX, originX, "chunk X");
+    }
+
+    public long absoluteChunkZ(int localChunkZ) {
+        return absolute(localChunkZ, originZ, "chunk Z");
+    }
+
+    public int localChunkX(long absoluteChunkX) {
+        return local(absoluteChunkX, originX, "chunk X");
+    }
+
+    public int localChunkZ(long absoluteChunkZ) {
+        return local(absoluteChunkZ, originZ, "chunk Z");
+    }
+
+    private static long absolute(int local, BigInteger origin, String axis) {
+        long absolute = LocalFrame.toAbsolute(local, origin, axis);
+        if (CHECK) {
+            int roundTrip = LocalFrame.toLocal(absolute, origin, axis);
+            checkRoundTrip(roundTrip == local, axis, origin, local, absolute, roundTrip);
+        }
+        return absolute;
+    }
+
+    private static int local(long absolute, BigInteger origin, String axis) {
+        int local = LocalFrame.toLocal(absolute, origin, axis);
+        if (CHECK) {
+            long roundTrip = LocalFrame.toAbsolute(local, origin, axis);
+            checkRoundTrip(roundTrip == absolute, axis, origin, local, absolute, roundTrip);
+        }
+        return local;
+    }
+
+    private static void checkRoundTrip(boolean matches, String axis, BigInteger origin, int local,
+            long absolute, long roundTrip) {
+        if (!matches) {
+            throw new IllegalStateException("[Frame] adapter mismatch axis=" + axis + ", origin=" + origin
+                    + ", local=" + local + ", absolute=" + absolute + ", roundTrip=" + roundTrip);
+        }
+        long count = CHECKS.incrementAndGet();
+        if (count % 1000 == 0) {
+            LOGGER.info("[Frame] adapter ok n={}", count);
+        }
+    }
+}

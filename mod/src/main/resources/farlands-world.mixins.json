@@ -16,6 +16,7 @@
         "ChunkMapFarChunkLoadMixin",
         "ChunkMapWideHoldersMixin",
         "ChunkMapWideDispatchMixin",
+        "ChunkMapPendingUnloadMixin",
         "ChunkPosWideKeyMixin",
         "WideChunkProbeMixin",
         "LevelMixin",

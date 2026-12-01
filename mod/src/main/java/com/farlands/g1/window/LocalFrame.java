@@ -72,7 +72,7 @@ public final class LocalFrame {
         return new LocalFrame(newOrigin);
     }
 
-    private static long toAbsolute(int local, BigInteger offset, String coordinate) {
+    static long toAbsolute(int local, BigInteger offset, String coordinate) {
         BigInteger absolute = offset.add(BigInteger.valueOf(local));
         if (absolute.bitLength() > 63) {
             throw new ArithmeticException(coordinate + ": local=" + local + ", origin=" + offset
@@ -81,7 +81,7 @@ public final class LocalFrame {
         return absolute.longValueExact();
     }
 
-    private static int toLocal(long absolute, BigInteger offset, String coordinate) {
+    static int toLocal(long absolute, BigInteger offset, String coordinate) {
         BigInteger local = BigInteger.valueOf(absolute).subtract(offset);
         if (local.bitLength() > 31) {
             throw new ArithmeticException(coordinate + ": absolute=" + absolute + ", origin=" + offset

@@ -1,6 +1,7 @@
 package com.farlands.g1.mixin;
 
 import com.farlands.g1.net.FrameChangePayload;
+import com.farlands.g1.window.FrameCoordinates;
 import com.farlands.g1.window.LocalFrame;
 import com.farlands.g1.window.MovingOrigin;
 import com.farlands.g1.window.MovingOrigin.Address;
@@ -32,12 +33,14 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(ServerLevel.class)
-public class MovingOriginTickMixin implements MovingOriginStorage.Access {
+public class MovingOriginTickMixin implements MovingOriginStorage.Access, FrameCoordinates.Access {
     @Unique private static final Logger FARLANDS_MOVING_ORIGIN_LOGGER = LogUtils.getLogger();
     @Unique private static final int FARLANDS_MOVING_ORIGIN_RADIUS = 8;
     @Unique private static final boolean FARLANDS_LOAD_COLUMNS =
             Boolean.parseBoolean(System.getProperty("farlands.movingOrigin.loadColumns", "true"));
 
+    // Engine chunk keys still use the zero frame. The tracked window may move independently.
+    @Unique private final FrameCoordinates farlands$runtimeFrame = FrameCoordinates.IDENTITY;
     @Unique private MovingOriginColumnLoader farlands$columnLoader;
     @Unique private MovingOrigin<Section> farlands$movingOrigin;
     @Unique private boolean farlands$reportedMissingCenter;
@@ -55,6 +58,11 @@ public class MovingOriginTickMixin implements MovingOriginStorage.Access {
     @Inject(method = "saveLevelData(Z)V", at = @At("HEAD"))
     private void farlands$saveOrigin(boolean flush, CallbackInfo ci) {
         farlands$storage.saveOrigin();
+    }
+
+    @Override
+    public FrameCoordinates farlands$runtimeFrame() {
+        return farlands$runtimeFrame;
     }
 
     @Override
