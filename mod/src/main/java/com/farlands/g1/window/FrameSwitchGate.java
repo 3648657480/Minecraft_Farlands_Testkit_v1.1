@@ -180,15 +180,26 @@ public final class FrameSwitchGate {
         }
     }
 
+    private static final java.util.concurrent.ConcurrentHashMap<String, Field> FIELD_CACHE =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
     static Field findField(Object owner, String name) {
+        String key = owner.getClass().getName() + "#" + name;
+        Field cached = FIELD_CACHE.get(key);
+        if (cached != null) {
+            return cached;
+        }
         Class<?> type = owner.getClass();
         while (type != null) {
             try {
                 Field field = type.getDeclaredField(name);
                 field.setAccessible(true);
+                FIELD_CACHE.put(key, field);
                 return field;
             } catch (NoSuchFieldException e) {
                 type = type.getSuperclass();
+            } catch (RuntimeException e) {
+                break;
             }
         }
         throw new IllegalStateException("Missing frame gate field " + name);
