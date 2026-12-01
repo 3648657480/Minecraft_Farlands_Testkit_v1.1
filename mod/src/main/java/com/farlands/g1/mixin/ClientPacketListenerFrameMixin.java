@@ -1,0 +1,62 @@
+package com.farlands.g1.mixin;
+
+import com.farlands.g1.net.FrameAckPayload;
+import com.farlands.g1.net.FrameChangePayload;
+import com.mojang.logging.LogUtils;
+import java.math.BigInteger;
+import java.util.HashMap;
+import java.util.Map;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.multiplayer.ClientPacketListener;
+import net.minecraft.network.Connection;
+import net.minecraft.network.protocol.common.ServerboundCustomPayloadPacket;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.level.Level;
+import org.slf4j.Logger;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+@Mixin(ClientPacketListener.class)
+public abstract class ClientPacketListenerFrameMixin {
+    @Unique private static final Logger FARLANDS_FRAME_LOGGER = LogUtils.getLogger();
+    @Unique private final Map<ResourceKey<Level>, Long> farlands$expectedFrameEpoch = new HashMap<>();
+
+    @Shadow public abstract ClientLevel getLevel();
+    @Shadow public abstract Connection getConnection();
+
+    @Inject(method = "handleCustomPayload(Lnet/minecraft/network/protocol/common/custom/CustomPacketPayload;)V",
+            at = @At("HEAD"), cancellable = true)
+    private void farlands$receiveFrame(CustomPacketPayload payload, CallbackInfo ci) {
+        if (!(payload instanceof FrameChangePayload frame)) {
+            return;
+        }
+        ci.cancel();
+
+        long epoch = frame.epoch();
+        var dimension = getLevel().dimension();
+        // The first observation can occur after the server level already advanced.
+        long expected = farlands$expectedFrameEpoch.getOrDefault(dimension, epoch);
+        FARLANDS_FRAME_LOGGER.info("[Frame] recv epoch={} origin=({},{},{}) expected={}", epoch,
+                new BigInteger(frame.originX()), new BigInteger(frame.originY()), new BigInteger(frame.originZ()),
+                expected);
+        if (epoch != expected) {
+            FARLANDS_FRAME_LOGGER.warn("[Frame] epoch mismatch");
+        }
+        farlands$expectedFrameEpoch.put(dimension, epoch + 1);
+
+        try {
+            getConnection().send(new ServerboundCustomPayloadPacket(new FrameAckPayload(epoch)), future -> {
+                if (!future.isSuccess()) {
+                    FARLANDS_FRAME_LOGGER.error("[Frame] ack send failed epoch={}", epoch, future.cause());
+                }
+            });
+        } catch (RuntimeException e) {
+            FARLANDS_FRAME_LOGGER.error("[Frame] ack send failed epoch={}", epoch, e);
+        }
+    }
+}

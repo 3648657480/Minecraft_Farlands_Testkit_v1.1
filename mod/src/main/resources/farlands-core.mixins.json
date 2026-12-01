@@ -8,6 +8,7 @@
         "BlockPosMixin",
         "MthFloorMixin",
         "ClientboundCustomPayloadPacketWideMixin",
+        "ServerboundCustomPayloadPacketMixin",
         "ChunkPosMixin",
         "Vec3RealCoordsMixin",
         "DimensionTypeMixin",
