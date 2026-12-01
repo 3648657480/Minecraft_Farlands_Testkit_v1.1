@@ -36,6 +36,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public class MovingOriginTickMixin implements FrameCoordinates.Access {
     @Unique private static final Logger FARLANDS_MOVING_ORIGIN_LOGGER = LogUtils.getLogger();
     @Unique private static final int FARLANDS_MOVING_ORIGIN_RADIUS = 8;
+    @Unique private static final boolean FARLANDS_GATE_PROBE =
+            Boolean.getBoolean("farlands.frame.gate.probe");
     @Unique private static final boolean FARLANDS_LOAD_COLUMNS =
             Boolean.parseBoolean(System.getProperty("farlands.movingOrigin.loadColumns", "true"));
 
@@ -117,6 +119,12 @@ public class MovingOriginTickMixin implements FrameCoordinates.Access {
         }
 
         farlands$broadcastFrameChange(level, farlands$movingOrigin.origin().section());
+
+        if (FARLANDS_GATE_PROBE && level.getGameTime() % 100L == 0L) {
+            StringBuilder gateReason = new StringBuilder();
+            boolean quiet = com.farlands.g1.window.FrameSwitchGate.isQuiet(level, gateReason);
+            FARLANDS_MOVING_ORIGIN_LOGGER.info("[Frame] gate quiet={} reason={}", quiet, gateReason);
+        }
 
         if (change.entered() != 0 || change.left() != 0) {
             FARLANDS_MOVING_ORIGIN_LOGGER.info(
