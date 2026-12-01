@@ -11,6 +11,7 @@ import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import it.unimi.dsi.fastutil.longs.LongSortedSet;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -23,13 +24,18 @@ import java.util.function.LongUnaryOperator;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ChunkHolder;
+import net.minecraft.server.level.ChunkMap;
 import net.minecraft.server.level.ChunkTrackingView;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.lighting.DataLayerStorageMap;
+import net.minecraft.world.level.lighting.LevelLightEngine;
 import org.slf4j.Logger;
 
 /** Server-thread transaction for the clean flat-world frame path. */
@@ -66,7 +72,7 @@ public final class FrameSwitch {
             transaction.chunks(level);
             transaction.tickets(level);
             if (clientApply) {
-                transaction.lighting(level);
+                transaction.lighting(level.getChunkSource().getLightEngine());
                 transaction.chunkTracking(owner);
             }
             transaction.writes.forEach(Runnable::run);
@@ -83,21 +89,52 @@ public final class FrameSwitch {
                     }
                 }
             }
-            logSwitch(epoch, dx, dz, startedAt, transaction.chunkCount, deferred, false, radius, 0, 0);
+            logSwitch(epoch, dx, dz, startedAt, transaction.chunkCount, deferred, false, radius, 0);
             throw failure;
         }
     }
 
     public static void logSwitch(long epoch, int dx, int dz, long startedAt, int chunks,
-            long deferred, boolean ok, int radius, int resend, int remaining) {
-        LOGGER.info("[Frame] switch epoch={} delta=({},0,{}) ms={} chunks={} entities=1 deferred={} ok={} radius={} resend={} remaining={}",
+            long deferred, boolean ok, int radius, int resend) {
+        LOGGER.info("[Frame] switch epoch={} delta=({},0,{}) ms={} chunks={} radius={} resend={} ok={} deferred={}",
                 epoch, dx, dz, (System.nanoTime() - startedAt) / 1_000_000,
-                chunks, deferred, ok, radius, resend, remaining);
+                chunks, radius, resend, ok, deferred);
+    }
+
+    public static void updateTrackingCenter(ServerLevel level, ServerPlayer owner) {
+        // move() skips this update when lastSectionPos already matches the migrated player.
+        // Vanilla must diff the translated old view against the new center, after the marker.
+        try {
+            TrackingUpdate.METHOD.invoke(level.getChunkSource().chunkMap, owner);
+        } catch (ReflectiveOperationException failure) {
+            throw new IllegalStateException("Cannot update 26.3 chunk tracking center", failure);
+        }
+    }
+
+    private static final class TrackingUpdate {
+        private static final Method METHOD;
+
+        static {
+            try {
+                METHOD = ChunkMap.class.getDeclaredMethod("updateChunkTracking", ServerPlayer.class);
+                METHOD.setAccessible(true);
+            } catch (ReflectiveOperationException failure) {
+                throw new ExceptionInInitializerError(failure);
+            }
+        }
+    }
+
+    // Sample on the client thread. The integrated server reads only the published value.
+    private record ClientColumns(MinecraftServer server, ResourceKey<Level> dimension, int count) {}
+    private static volatile ClientColumns clientColumns;
+
+    public static void sampleClientColumns(MinecraftServer server, ResourceKey<Level> dimension, int count) {
+        clientColumns = server == null ? null : new ClientColumns(server, dimension, count);
     }
 
     /** Server-thread backlog of already tracked columns, in current frame coordinates. */
     public static final class ChunkResends {
-        private static final int COLUMNS_PER_TICK = 8;
+        private static final long BUDGET_NS = 2_000_000L;
 
         private final ServerPlayer owner;
         private LinkedHashSet<ChunkPos> pending = new LinkedHashSet<>();
@@ -110,16 +147,11 @@ public final class FrameSwitch {
             return owner == player;
         }
 
-        public int size() {
-            return pending.size();
-        }
-
         public int refresh(ServerLevel level, int dx, int dz) {
             var chunkMap = level.getChunkSource().chunkMap;
             var visible = new LinkedHashSet<ChunkPos>();
             owner.getChunkTrackingView().forEach(pos -> {
-                if (chunkMap.isChunkTracked(owner, pos.x(), pos.z())
-                        && chunkMap.getChunkToSend(pos.pack()) != null) {
+                if (chunkMap.isChunkTracked(owner, pos.x(), pos.z())) {
                     visible.add(pos);
                 }
             });
@@ -132,33 +164,38 @@ public final class FrameSwitch {
                     shifted.add(current);
                 }
             }
-            int carried = shifted.size();
             shifted.addAll(visible);
             pending = shifted;
-            return pending.size() - carried;
+            return pending.size();
         }
 
         public void drain(ServerLevel level, long epoch) {
             if (pending.isEmpty()) {
                 return;
             }
+            long start = System.nanoTime();
             var source = level.getChunkSource();
             int sent = 0;
-            var columns = pending.iterator();
-            while (sent < COLUMNS_PER_TICK && columns.hasNext()) {
+            for (int left = pending.size(); left > 0 && System.nanoTime() - start < BUDGET_NS; left--) {
+                var columns = pending.iterator();
                 ChunkPos pos = columns.next();
                 columns.remove();
                 if (!source.chunkMap.isChunkTracked(owner, pos.x(), pos.z())) {
                     continue;
                 }
                 var chunk = source.chunkMap.getChunkToSend(pos.pack());
-                if (chunk != null) {
-                    owner.connection.send(new ClientboundLevelChunkWithLightPacket(
-                            chunk, source.getLightEngine(), null, null));
-                    sent++;
+                if (chunk == null) {
+                    pending.add(pos);
+                    continue;
                 }
+                owner.connection.send(new ClientboundLevelChunkWithLightPacket(
+                        chunk, source.getLightEngine(), null, null));
+                sent++;
             }
-            LOGGER.info("[Frame] resend epoch={} chunks={} resendRemaining={}", epoch, sent, pending.size());
+            var sample = clientColumns;
+            int count = sample != null && sample.server() == level.getServer()
+                    && sample.dimension().equals(level.dimension()) ? sample.count() : -1;
+            LOGGER.info("[Frame] resend epoch={} sent={} remaining={} clientChunks={}", epoch, sent, pending.size(), count);
         }
     }
 
@@ -171,8 +208,13 @@ public final class FrameSwitch {
         rekeySet(owner.connection.chunkSender, "pendingChunks", this::shiftColumn);
     }
 
-    private void lighting(ServerLevel level) {
-        var light = level.getChunkSource().getLightEngine();
+    public static void rekeyClientLighting(LevelLightEngine light, int dx, int dz) {
+        var transaction = new FrameSwitch(dx, dz);
+        transaction.lighting(light);
+        transaction.writes.forEach(Runnable::run);
+    }
+
+    private void lighting(LevelLightEngine light) {
         rekeyLightLayer(field(light, "blockEngine"), false);
         rekeyLightLayer(field(light, "skyEngine"), true);
     }

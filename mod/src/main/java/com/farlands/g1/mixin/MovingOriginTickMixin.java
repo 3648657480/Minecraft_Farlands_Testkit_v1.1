@@ -136,10 +136,12 @@ public class MovingOriginTickMixin implements FrameCoordinates.Access {
                     farlands$runtimeFrame = nextFrame;
                 });
         farlands$sendFrameChange(level, origin, nextEpoch);
+        if (FARLANDS_CLIENT_APPLY) {
+            FrameSwitch.updateTrackingCenter(level, owner);
+        }
         int queued = farlands$chunkResends == null ? 0 : farlands$chunkResends.refresh(level, dx, dz);
-        int remaining = farlands$chunkResends == null ? 0 : farlands$chunkResends.size();
         FrameSwitch.logSwitch(nextEpoch, dx, dz, startedAt, chunks, farlands$switchDeferred,
-                true, radius, queued, remaining);
+                true, radius, queued);
     }
 
     @Unique

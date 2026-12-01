@@ -2,8 +2,11 @@ package com.farlands.g1.client;
 
 import com.farlands.g1.net.FrameAckPayload;
 import com.farlands.g1.net.FrameChangePayload;
+import com.farlands.g1.window.FrameSwitch;
 import com.farlands.g1.window.MovingOrigin.Address;
 import com.mojang.logging.LogUtils;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import it.unimi.dsi.fastutil.longs.LongSet;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.math.BigInteger;
@@ -13,6 +16,7 @@ import java.util.Map;
 import java.util.Queue;
 import java.util.concurrent.atomic.AtomicReferenceArray;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.color.block.BlockTintCache;
 import net.minecraft.client.multiplayer.ClientChunkCache;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.multiplayer.ClientPacketListener;
@@ -24,11 +28,10 @@ import net.minecraft.network.protocol.common.ServerboundCustomPayloadPacket;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.LightLayer;
+import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.LevelChunk;
-import net.minecraft.world.level.chunk.UpgradeData;
-import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.lighting.LevelLightEngine;
-import net.minecraft.world.ticks.LevelChunkTicks;
+import net.minecraft.world.level.entity.TransientEntitySectionManager;
 import org.slf4j.Logger;
 
 public final class ClientFrameSwitch {
@@ -40,8 +43,7 @@ public final class ClientFrameSwitch {
 
     private record Pending(PacketProcessor processor, ClientPacketListener listener, ClientLevel level,
                            FrameChangePayload payload) {}
-    private record Column(LevelChunk oldChunk, LevelChunk newChunk) {}
-    private record RekeyedCache(ClientChunkCache cache, List<LevelChunk> oldChunks, List<Column> columns) {}
+    private record Column(LevelChunk chunk, ChunkPos shifted, boolean canonical) {}
 
     private ClientFrameSwitch() {}
 
@@ -75,6 +77,9 @@ public final class ClientFrameSwitch {
             apply(minecraft, pending);
             processor.processQueuedPackets();
         }
+        var level = minecraft.level;
+        FrameSwitch.sampleClientColumns(level == null ? null : minecraft.getSingleplayerServer(),
+                level == null ? null : level.dimension(), level == null ? -1 : level.getChunkSource().getLoadedChunksCount());
     }
 
     private static void apply(Minecraft minecraft, Pending pending) {
@@ -86,6 +91,7 @@ public final class ClientFrameSwitch {
         var level = pending.level();
         int chunks = 0;
         int entities = 0;
+        int discarded = 0;
         boolean ok = false;
         try {
             var origin = new Address(new BigInteger(packet.originX()), new BigInteger(packet.originY()),
@@ -107,7 +113,7 @@ public final class ClientFrameSwitch {
             long bx = -16L * dx;
             long bz = -16L * dz;
 
-            var oldCache = level.getChunkSource();
+            var cache = level.getChunkSource();
             List<Entity> loaded = new ArrayList<>();
             for (Entity entity : level.entitiesForRendering()) {
                 if (entity != player) {
@@ -118,9 +124,8 @@ public final class ClientFrameSwitch {
             entities = loaded.size() + 1;
             // Pre-marker light tasks capture old coordinates. Finish them before publishing.
             frameLevel.farlands$drainFrameLightUpdates();
-            chunks = oldCache.getLoadedChunksCount();
-            var rekeyed = prepareChunkCache(level, oldCache, dx, dz);
-            chunks = rekeyed.columns().size();
+            discarded = rekeyChunkCache(level, cache, dx, dz);
+            chunks = cache.getLoadedChunksCount();
 
             frameLevel.farlands$setFrame(new ClientFrameLevel.State(packet.epoch(), origin));
             move(player, bx, bz);
@@ -129,7 +134,6 @@ public final class ClientFrameSwitch {
             for (Entity entity : loaded) {
                 move(entity, bx, bz);
             }
-            installChunkCache(level, frameLevel, rekeyed);
             resetRenderer(minecraft, level);
             minecraft.particleEngine.clearParticles();
             minecraft.getSoundManager().stop();
@@ -145,9 +149,9 @@ public final class ClientFrameSwitch {
             throw new IllegalStateException("[Frame] client apply failed epoch=" + packet.epoch()
                     + " origin=(" + x + "," + y + "," + z + ")", failure);
         } finally {
-            LOGGER.info("[Frame] client apply epoch={} origin=({},{},{}) ms={} chunks={} entities={} ok={}",
+            LOGGER.info("[Frame] client apply epoch={} origin=({},{},{}) ms={} chunks={} discarded={} entities={} ok={}",
                     packet.epoch(), x, y, z, (System.nanoTime() - start) / 1_000_000,
-                    chunks, entities, ok);
+                    chunks, discarded, entities, ok);
         }
     }
 
@@ -166,86 +170,104 @@ public final class ClientFrameSwitch {
         entity.getPositionCodec().setBase(base.add(bx, 0, bz));
     }
 
-    private static RekeyedCache prepareChunkCache(ClientLevel level, ClientChunkCache oldCache,
-                                                   int dx, int dz) throws ReflectiveOperationException {
-        Field storageField = field(ClientChunkCache.class, "storage");
-        Object oldStorage = read(storageField, oldCache);
-        int radius = (int) read(oldStorage, "chunkRadius");
-        var replacement = new ClientChunkCache(level, radius - 3);
-        replacement.updateViewCenter(Math.subtractExact((int) read(oldStorage, "viewCenterX"), dx),
-                Math.subtractExact((int) read(oldStorage, "viewCenterZ"), dz));
-        Object storage = read(storageField, replacement);
-        Method index = storageMethod(storage, "getIndex", int.class, int.class);
-        Method insert = storageMethod(storage, "replace", int.class, LevelChunk.class);
-        var oldSlots = (AtomicReferenceArray<?>) read(oldStorage, "chunks");
-        List<LevelChunk> oldChunks = new ArrayList<>(oldCache.getLoadedChunksCount());
-        List<Column> columns = new ArrayList<>(oldCache.getLoadedChunksCount());
-
-        for (int i = 0; i < oldSlots.length(); i++) {
-            var old = (LevelChunk) oldSlots.get(i);
-            if (old == null) {
+    private static int rekeyChunkCache(ClientLevel level, ClientChunkCache cache, int dx, int dz)
+            throws ReflectiveOperationException {
+        Object storage = read(cache, "storage");
+        int centerX = Math.subtractExact((int) read(storage, "viewCenterX"), dx);
+        int centerZ = Math.subtractExact((int) read(storage, "viewCenterZ"), dz);
+        int range = (int) read(storage, "viewRange");
+        var slots = chunkSlots(storage);
+        var destinations = new Column[slots.length()];
+        var discarded = new ArrayList<LevelChunk>();
+        for (int i = 0; i < slots.length(); i++) {
+            var chunk = slots.get(i);
+            if (chunk == null) {
                 continue;
             }
-            oldChunks.add(old);
-            var pos = old.getPos();
-            // Recent center changes can leave out-of-range entries in the ring.
-            if (oldCache.getChunk(pos.x(), pos.z(), ChunkStatus.FULL, false) != old) {
+            var pos = chunk.getPos();
+            if (!chunk.getBlockEntitiesPos().isEmpty()) {
+                // A block entity has its own position and registration in the level.
+                discarded.add(chunk);
                 continue;
-            }
-            if (!old.getBlockEntitiesPos().isEmpty()) {
-                throw new IllegalStateException("block entities in clean-frame column " + old.getPos());
             }
             var shifted = new ChunkPos(Math.subtractExact(pos.x(), dx), Math.subtractExact(pos.z(), dz));
-            // An old render task may still hold the original column position.
-            var chunk = new LevelChunk(level, shifted, UpgradeData.EMPTY, new LevelChunkTicks<>(),
-                    new LevelChunkTicks<>(), old.getInhabitedTime(), old.getSections(), null, null);
-            for (var heightmap : old.getHeightmaps()) {
-                chunk.setHeightmap(heightmap.getKey(), heightmap.getValue().getRawData());
-            }
-            insert.invoke(storage, index.invoke(storage, shifted.x(), shifted.z()), chunk);
-            columns.add(new Column(old, chunk));
-        }
-        if (replacement.getLoadedChunksCount() != columns.size()) {
-            throw new IllegalStateException("translated chunk slots collided");
-        }
-        for (Column column : columns) {
-            var shifted = column.newChunk().getPos();
-            if (replacement.getChunk(shifted.x(), shifted.z(), ChunkStatus.FULL, false) != column.newChunk()) {
-                throw new IllegalStateException("translated column is outside the cache: " + shifted);
-            }
-            copyLight(oldCache.getLightEngine(), replacement.getLightEngine(), column);
-        }
-        return new RekeyedCache(replacement, oldChunks, columns);
-    }
-
-    private static void installChunkCache(ClientLevel level, ClientFrameLevel frameLevel, RekeyedCache rekeyed) {
-        rekeyed.oldChunks().forEach(level::unload);
-        frameLevel.farlands$replaceChunkCache(rekeyed.cache());
-        for (Column column : rekeyed.columns()) {
-            level.onChunkLoaded(column.newChunk().getPos());
-        }
-        rekeyed.cache().getLightEngine().runLightUpdates();
-    }
-
-    private static void copyLight(LevelLightEngine old, LevelLightEngine replacement, Column column) {
-        var from = column.oldChunk().getPos();
-        var to = column.newChunk().getPos();
-        for (LightLayer layer : LightLayer.values()) {
-            var source = old.getLayerListener(layer);
-            for (int y = old.getMinLightSection(); y < old.getMaxLightSection(); y++) {
-                var data = source.getDataLayerData(SectionPos.of(from, y));
-                if (data != null) {
-                    replacement.queueSectionData(layer, SectionPos.of(to, y), data.copy());
+            int target = slotIndex(shifted, range);
+            var collision = destinations[target];
+            boolean canonical = slotIndex(pos, range) == i;
+            // Vanilla packet insertion puts the current data in its canonical ring slot.
+            if (collision == null || (canonical && !collision.canonical())) {
+                destinations[target] = new Column(chunk, shifted, canonical);
+                if (collision != null && collision.chunk() != chunk) {
+                    discarded.add(collision.chunk());
                 }
+            } else if (collision.chunk() != chunk) {
+                discarded.add(chunk);
             }
         }
-        var chunk = column.newChunk();
-        var sections = chunk.getSections();
-        for (int i = 0; i < sections.length; i++) {
-            replacement.updateSectionStatus(SectionPos.of(to, chunk.getSectionYFromSectionIndex(i)),
-                    sections[i].hasOnlyAir());
+
+        var entities = (TransientEntitySectionManager<?>) read(level, "entityStorage");
+        var ticking = (LongSet) read(entities, "tickingChunks");
+        var oldTicking = ticking.toLongArray();
+        for (long key : oldTicking) {
+            entities.stopTicking(ChunkPos.unpack(key));
         }
-        replacement.setLightEnabled(to, true);
+        var light = cache.getLightEngine();
+        for (LevelChunk chunk : discarded) {
+            // Every tracked loss is already in the server's frame resend queue.
+            level.unload(chunk);
+            removeColumnLight(level, light, chunk.getPos());
+        }
+        if (!discarded.isEmpty()) {
+            light.runLightUpdates();
+        }
+        FrameSwitch.rekeyClientLighting(light, dx, dz);
+
+        for (String name : List.of("addedEmptySections", "removedEmptySections",
+                "addedLoadedChunks", "removedLoadedChunks")) {
+            for (var set : (LongOpenHashSet[]) read(storage, name)) {
+                set.clear();
+            }
+        }
+        ((Map<?, ?>) read(level, "tintCaches")).values()
+                .forEach(value -> ((BlockTintCache) value).invalidateAll());
+        Field position = field(ChunkAccess.class, "chunkPos");
+        Method added = storageMethod(storage, "onChunkAdded", LevelChunk.class);
+        int count = 0;
+        for (int i = 0; i < destinations.length; i++) {
+            var column = destinations[i];
+            if (column == null) {
+                slots.set(i, null);
+                continue;
+            }
+            position.set(column.chunk(), column.shifted());
+            slots.set(i, column.chunk());
+            added.invoke(storage, column.chunk());
+            entities.startTicking(column.shifted());
+            count++;
+        }
+        field(storage.getClass(), "chunkCount").setInt(storage, count);
+        cache.updateViewCenter(centerX, centerZ);
+        return discarded.size();
+    }
+
+    @SuppressWarnings("unchecked")
+    private static AtomicReferenceArray<LevelChunk> chunkSlots(Object storage) {
+        return (AtomicReferenceArray<LevelChunk>) read(storage, "chunks");
+    }
+
+    private static int slotIndex(ChunkPos pos, int range) {
+        return Math.floorMod(pos.z(), range) * range + Math.floorMod(pos.x(), range);
+    }
+
+    private static void removeColumnLight(ClientLevel level, LevelLightEngine light, ChunkPos pos) {
+        for (int y = light.getMinLightSection(); y < light.getMaxLightSection(); y++) {
+            var section = SectionPos.of(pos, y);
+            light.queueSectionData(LightLayer.BLOCK, section, null);
+            light.queueSectionData(LightLayer.SKY, section, null);
+        }
+        for (int y = level.getMinSectionY(); y <= level.getMaxSectionY(); y++) {
+            light.updateSectionStatus(SectionPos.of(pos, y), true);
+        }
     }
 
     private static void resetRenderer(Minecraft minecraft, ClientLevel level) throws IllegalAccessException {
