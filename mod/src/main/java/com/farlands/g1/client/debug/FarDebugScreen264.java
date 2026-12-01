@@ -96,20 +96,30 @@ public final class FarDebugScreen264 {
     private static DebugGroupContents position(Minecraft mc) {
         var c = new DebugGroupContents(DebugGroups.position());
         var player = mc.player;
-        BlockPos pos = player.blockPosition();
-        ChunkPos chunk = player.chunkPosition();
-        SectionPos section = SectionPos.of(pos);
-        if (FarConfig.f3SplitXyz()) {
-            fact(c, "X", String.format(Locale.ROOT, "%.3f", player.getX()));
-            fact(c, "Y", String.format(Locale.ROOT, "%.3f", player.getY()));
-            fact(c, "Z", String.format(Locale.ROOT, "%.3f", player.getZ()));
-        } else {
-            fact(c, "XYZ", String.format(Locale.ROOT, "%.3f / %.3f / %.3f",
-                player.getX(), player.getY(), player.getZ()));
+        // Positions are frame-local; the debug screen shows absolute world coordinates.
+        long ox = 0L;
+        long oy = 0L;
+        long oz = 0L;
+        if (mc.level instanceof com.farlands.g1.client.ClientFrameLevel framed) {
+            var origin = framed.farlands$frame().origin();
+            ox = origin.x().longValueExact() * 16L;
+            oy = origin.y().longValueExact() * 16L;
+            oz = origin.z().longValueExact() * 16L;
         }
-        fact(c, F3Text.t("方块", "Block"), pos.getX() + ", " + pos.getY() + ", " + pos.getZ());
-        fact(c, F3Text.t("区块", "Chunk"), chunk.x() + ", " + chunk.z());
-        fact(c, F3Text.t("区段", "Section"), section.x() + ", " + section.y() + ", " + section.z());
+        double wx = player.getX() + ox;
+        double wy = player.getY() + oy;
+        double wz = player.getZ() + oz;
+        if (FarConfig.f3SplitXyz()) {
+            fact(c, "X", String.format(Locale.ROOT, "%.3f", wx));
+            fact(c, "Y", String.format(Locale.ROOT, "%.3f", wy));
+            fact(c, "Z", String.format(Locale.ROOT, "%.3f", wz));
+        } else {
+            fact(c, "XYZ", String.format(Locale.ROOT, "%.3f / %.3f / %.3f", wx, wy, wz));
+        }
+        fact(c, F3Text.t("方块", "Block"), (long) Math.floor(wx) + ", " + (long) Math.floor(wy) + ", " + (long) Math.floor(wz));
+        fact(c, F3Text.t("区块", "Chunk"), Math.floorDiv((long) Math.floor(wx), 16L) + ", " + Math.floorDiv((long) Math.floor(wz), 16L));
+        fact(c, F3Text.t("区段", "Section"), Math.floorDiv((long) Math.floor(wx), 16L) + ", " + Math.floorDiv((long) Math.floor(wy), 16L) + ", " + Math.floorDiv((long) Math.floor(wz), 16L));
+        fact(c, F3Text.t("帧内", "Local"), String.format(Locale.ROOT, "%.3f / %.3f / %.3f", player.getX(), player.getY(), player.getZ()));
         Direction dir = player.getDirection();
         fact(c, F3Text.t("朝向", "Facing"), dir.getName());
         fact(c, F3Text.t("偏航", "Yaw"), Math.round(player.getYRot()));
