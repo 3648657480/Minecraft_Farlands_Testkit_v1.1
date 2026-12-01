@@ -23,7 +23,7 @@ import net.minecraft.world.phys.HitResult;
 public final class FarDebugScreen264 {
 
     /** BlockPos packing limit (27-bit horizontal, see BlockPosPackingPatch). */
-    public static final long BLOCK_LIMIT = 67_108_863L;
+
 
     private FarDebugScreen264() {
     }
@@ -123,23 +123,10 @@ public final class FarDebugScreen264 {
         BlockPos pos = mc.player.blockPosition();
         SectionPos section = SectionPos.of(pos);
         fact(c, F3Text.t("模式", "Mode"), FarConfig.mode());
-        fact(c, "Wide", Boolean.getBoolean("farlands.wide"));
-        fact(c, "Wide2560", Boolean.getBoolean("farlands.wide2560"));
+        fact(c, F3Text.t("原点段", "Origin"), com.farlands.g1.window.MovingOriginState.describe());
         fact(c, "BlockKey", String.format("0x%016X", pos.asLong()));
         fact(c, "SectionKey", String.format("0x%016X", section.asLong()));
 
-        long roomX = BLOCK_LIMIT - Math.abs((long) pos.getX());
-        long roomZ = BLOCK_LIMIT - Math.abs((long) pos.getZ());
-        long room = Math.min(roomX, roomZ);
-        ChatFormatting roomColor = room < 1_000_000L ? ChatFormatting.RED
-            : room < 10_000_000L ? ChatFormatting.YELLOW : ChatFormatting.GREEN;
-        fact(c, F3Text.t("上限", "Limit"), colored(String.valueOf(BLOCK_LIMIT), roomColor));
-        fact(c, F3Text.t("距上限", "To limit"), colored(String.valueOf(room), roomColor));
-        if (room < 0) {
-            fact(c, F3Text.t("警告", "Warning"),
-                colored(F3Text.t("已超出打包上限，交互/物理将失效", "Beyond packed limit: interactions break"),
-                    ChatFormatting.RED));
-        }
 
         if (FarConfig.f3ExactCoords()) {
             if (FarConfig.f3SplitXyz()) {

@@ -21,6 +21,7 @@
         "LevelMixin",
         "ServerLevelSendMixin",
         "ServerTickMixin",
+        "MovingOriginTickMixin",
         "LayerLightSectionStorageMixin",
         "MineshaftSkipMixin",
         "FlowingFluidRateLimitMixin",

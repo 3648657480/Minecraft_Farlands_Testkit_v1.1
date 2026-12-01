@@ -1,5 +1,6 @@
 package com.farlands.g1.mixin;
 
+import com.farlands.g1.window.storage.MovingOriginStorage;
 import com.farlands.g1.y.FarSectionStore;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.chunk.ChunkAccess;
@@ -23,5 +24,9 @@ public class SerializableChunkDataFarStoreMixin {
     private static void farlands$saveFarSections(ServerLevel level, ChunkAccess chunk,
         CallbackInfoReturnable<SerializableChunkData> cir) {
         FarSectionStore.save(level, chunk);
+        var storage = ((MovingOriginStorage.Access) level).farlands$movingOriginStorage();
+        if (storage != null) {
+            storage.saveChunk(cir.getReturnValue());
+        }
     }
 }
