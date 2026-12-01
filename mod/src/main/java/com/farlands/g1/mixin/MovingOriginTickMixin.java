@@ -125,7 +125,8 @@ public class MovingOriginTickMixin implements FrameCoordinates.Access, FrameSwit
             return;
         }
         var reason = new StringBuilder();
-        if (!FrameSwitchGate.isQuiet(level, reason) || !FrameSwitch.hasSamples(level)
+        // Vanilla applies the pending target again when the teleport is acknowledged.
+        if (FrameSwitch.isTeleportPending(owner) || !FrameSwitchGate.isQuiet(level, reason) || !FrameSwitch.hasSamples(level)
                 || (FARLANDS_CLIENT_APPLY && !FrameSwitchGate.isLightQuiet(level))) {
             farlands$switchDeferred++;
             return;

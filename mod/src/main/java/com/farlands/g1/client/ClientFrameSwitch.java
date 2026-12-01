@@ -145,7 +145,11 @@ public final class ClientFrameSwitch {
             chunks = cache.getLoadedChunksCount();
 
             frameLevel.farlands$setFrame(new ClientFrameLevel.State(packet.epoch(), origin));
+            double oldY = player.getY();
             move(player, bx, bz);
+            if (Double.compare(player.getY(), oldY) != 0) {
+                throw new IllegalStateException("[Frame] client player Y changed from " + oldY + " to " + player.getY());
+            }
             shiftLastSentPosition(player, "xLast", bx);
             shiftLastSentPosition(player, "zLast", bz);
             for (Entity entity : loaded) {
@@ -177,7 +181,7 @@ public final class ClientFrameSwitch {
         interpolation.cancel();
         interpolation.interpolationTracker().clear();
         var base = entity.getPositionCodec().getBase();
-        entity.setPos(entity.position().add(bx, 0, bz));
+        entity.setPos(entity.getX() + bx, entity.getY(), entity.getZ() + bz);
         entity.xo += bx;
         entity.zo += bz;
         entity.xOld += bx;

@@ -17,7 +17,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Deque;
 import java.util.IdentityHashMap;
-import java.util.LinkedHashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -37,6 +37,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.lighting.DataLayerStorageMap;
 import net.minecraft.world.level.lighting.LevelLightEngine;
+import net.minecraft.world.phys.Vec3;
 import org.slf4j.Logger;
 
 /** Server-thread transaction for the clean flat-world frame path. */
@@ -72,6 +73,10 @@ public final class FrameSwitch {
         Object tickets = field(chunkMap, "ticketStorage");
         return loadedColumns == 3 && (!map(tickets, "tickets").isEmpty()
                 || !map(tickets, "deactivatedTickets").isEmpty());
+    }
+
+    public static boolean isTeleportPending(ServerPlayer owner) {
+        return field(owner.connection, "awaitingPositionFromClient") != null;
     }
 
     public static Migration migrate(ServerLevel level, ServerPlayer owner, int dx, int dz, long epoch,
@@ -176,9 +181,18 @@ public final class FrameSwitch {
     /** Server-thread backlog of already tracked columns, in current frame coordinates. */
     public static final class ChunkResends {
         private static final long BUDGET_NS = 2_000_000L;
+        private static final int MAX_FAILED_ATTEMPTS = 3;
+        private static final long WARN_AFTER_NS = 10_000_000_000L;
 
         private final ServerPlayer owner;
-        private LinkedHashSet<ChunkPos> pending = new LinkedHashSet<>();
+        private LinkedHashMap<ChunkPos, Integer> pending = new LinkedHashMap<>();
+        private long droppedStale;
+        private long loggedDroppedStale;
+        private long droppedUnsendable;
+        private int lastRemaining;
+        private long backlogSince;
+        private boolean warned;
+        private String lastFailure = "none";
 
         public ChunkResends(ServerPlayer owner) {
             this.owner = owner;
@@ -190,27 +204,30 @@ public final class FrameSwitch {
 
         public int refresh(ServerLevel level, int dx, int dz) {
             var chunkMap = level.getChunkSource().chunkMap;
-            var visible = new LinkedHashSet<ChunkPos>();
-            owner.getChunkTrackingView().forEach(pos -> {
-                if (chunkMap.isChunkTracked(owner, pos.x(), pos.z())) {
-                    visible.add(pos);
-                }
-            });
-
-            // Keep unfinished work ahead of new work through successive switches.
-            var shifted = new LinkedHashSet<ChunkPos>();
-            for (ChunkPos pos : pending) {
+            boolean wasEmpty = pending.isEmpty();
+            var shifted = new LinkedHashMap<ChunkPos, Integer>();
+            // Keep unfinished work and its attempt count ahead of new work.
+            for (var entry : pending.entrySet()) {
+                ChunkPos pos = entry.getKey();
                 var current = new ChunkPos(pos.x() - dx, pos.z() - dz);
-                if (visible.contains(current)) {
-                    shifted.add(current);
+                if (chunkMap.isChunkTracked(owner, current.x(), current.z())) {
+                    shifted.put(current, entry.getValue());
+                } else {
+                    dropStale(current);
                 }
             }
-            shifted.addAll(visible);
+            owner.getChunkTrackingView().forEach(pos -> {
+                if (chunkMap.isChunkTracked(owner, pos.x(), pos.z())) {
+                    shifted.putIfAbsent(pos, 0);
+                }
+            });
             pending = shifted;
+            startBacklog(wasEmpty);
             return pending.size();
         }
 
         public void request(ServerLevel level, List<FrameCoordinates.AbsoluteChunk> columns) {
+            boolean wasEmpty = pending.isEmpty();
             var frame = FrameCoordinates.of(level);
             for (var column : columns) {
                 ChunkPos position;
@@ -219,37 +236,77 @@ public final class FrameSwitch {
                 } catch (ArithmeticException outsideFrame) {
                     continue;
                 }
-                pending.add(position);
+                pending.putIfAbsent(position, 0);
+            }
+            startBacklog(wasEmpty);
+        }
+
+        private void startBacklog(boolean wasEmpty) {
+            if (wasEmpty && !pending.isEmpty()) {
+                backlogSince = System.nanoTime();
+                warned = false;
+                lastFailure = "none";
             }
         }
 
+        private void dropStale(ChunkPos pos) {
+            droppedStale++;
+            lastFailure = "no longer tracked " + pos;
+        }
+
         public void drain(ServerLevel level, long epoch) {
-            if (pending.isEmpty()) {
+            if (pending.isEmpty() && lastRemaining == 0 && droppedStale == loggedDroppedStale) {
                 return;
             }
             long start = System.nanoTime();
             var source = level.getChunkSource();
             int sent = 0;
-            for (int left = pending.size(); left > 0 && System.nanoTime() - start < BUDGET_NS; left--) {
-                var columns = pending.iterator();
-                ChunkPos pos = columns.next();
+            long previousDrops = droppedUnsendable;
+            int initialSize = pending.size();
+            for (int attempt = 0; attempt < initialSize; attempt++) {
+                if (attempt > 0 && System.nanoTime() - start >= BUDGET_NS) {
+                    break;
+                }
+                var columns = pending.entrySet().iterator();
+                var entry = columns.next();
+                ChunkPos pos = entry.getKey();
+                int previousFailures = entry.getValue();
                 columns.remove();
                 if (!source.chunkMap.isChunkTracked(owner, pos.x(), pos.z())) {
+                    dropStale(pos);
                     continue;
                 }
                 var chunk = source.chunkMap.getChunkToSend(pos.pack());
                 if (chunk == null) {
-                    pending.add(pos);
+                    int failures = previousFailures + 1;
+                    lastFailure = "getChunkToSend returned null for " + pos + " (attempt " + failures + ")";
+                    if (failures < MAX_FAILED_ATTEMPTS) {
+                        pending.put(pos, failures);
+                    } else {
+                        droppedUnsendable++;
+                    }
                     continue;
                 }
                 owner.connection.send(new ClientboundLevelChunkWithLightPacket(
                         chunk, source.getLightEngine(), null, null));
                 sent++;
             }
-            var sample = clientColumns;
-            int count = sample != null && sample.server() == level.getServer()
-                    && sample.dimension().equals(level.dimension()) ? sample.count() : -1;
-            LOGGER.info("[Frame] resend epoch={} sent={} remaining={} clientChunks={}", epoch, sent, pending.size(), count);
+            int remaining = pending.size();
+            if (sent != 0 || remaining != lastRemaining || droppedStale != loggedDroppedStale
+                    || droppedUnsendable != previousDrops) {
+                var sample = clientColumns;
+                int count = sample != null && sample.server() == level.getServer()
+                        && sample.dimension().equals(level.dimension()) ? sample.count() : -1;
+                LOGGER.info("[Frame] resend epoch={} sent={} remaining={} droppedStale={} droppedUnsendable={} clientChunks={}",
+                        epoch, sent, remaining, droppedStale, droppedUnsendable, count);
+                lastRemaining = remaining;
+                loggedDroppedStale = droppedStale;
+            }
+            if (remaining != 0 && !warned && System.nanoTime() - backlogSince >= WARN_AFTER_NS) {
+                warned = true;
+                LOGGER.warn("[Frame] resend overdue epoch={} remaining={} next={} lastFailure={}",
+                        epoch, remaining, pending.keySet().iterator().next(), lastFailure);
+            }
         }
     }
 
@@ -328,7 +385,13 @@ public final class FrameSwitch {
         long bx = -16L * dx;
         long bz = -16L * dz;
         BlockPos old = owner.blockPosition();
-        set(owner, "position", owner.position().add(bx, 0, bz));
+        double oldY = owner.getY();
+        set(owner, "position", new Vec3(owner.getX() + bx, oldY, owner.getZ() + bz));
+        check(() -> {
+            if (Double.compare(owner.getY(), oldY) != 0) {
+                throw new IllegalStateException("[Frame] server player Y changed from " + oldY + " to " + owner.getY());
+            }
+        });
         set(owner, "blockPosition", new BlockPos(Math.toIntExact(old.getX() + bx),
                 old.getY(), Math.toIntExact(old.getZ() + bz)));
         set(owner, "chunkPosition", shift(owner.chunkPosition()));
