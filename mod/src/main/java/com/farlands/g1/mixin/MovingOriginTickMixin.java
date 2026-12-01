@@ -13,7 +13,9 @@ import com.farlands.g1.window.Section;
 import com.farlands.g1.window.storage.MovingOriginStorage;
 import com.mojang.logging.LogUtils;
 import java.math.BigInteger;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.Executor;
 import java.util.function.BooleanSupplier;
 import net.minecraft.core.BlockPos;
@@ -50,6 +52,7 @@ public class MovingOriginTickMixin implements FrameCoordinates.Access, FrameSwit
 
     @Unique private volatile FrameCoordinates farlands$runtimeFrame = FrameCoordinates.IDENTITY;
     @Unique private long farlands$switchDeferred;
+    @Unique private final Map<String, Long> farlands$deferReasons = new LinkedHashMap<>();
     @Unique private MovingOriginColumnLoader farlands$columnLoader;
     @Unique private MovingOrigin<Section> farlands$movingOrigin;
     @Unique private int farlands$windowRadius;
@@ -102,6 +105,12 @@ public class MovingOriginTickMixin implements FrameCoordinates.Access, FrameSwit
                         farlands$chunkResends = new FrameSwitch.ChunkResends(player);
                     }
                     farlands$switchCleanFrame(level, player, radius);
+                    if (server.getTickCount() % 100 == 0) {
+                        farlands$deferReasons.forEach((reason, count) -> FARLANDS_MOVING_ORIGIN_LOGGER.info(
+                                "[Frame] defer reason={} count={} deferredTotal={}",
+                                reason, count, farlands$switchDeferred));
+                        farlands$deferReasons.clear();
+                    }
                     if (farlands$chunkResends != null) {
                         farlands$chunkResends.drain(level, farlands$frameEpoch);
                     }
@@ -125,10 +134,16 @@ public class MovingOriginTickMixin implements FrameCoordinates.Access, FrameSwit
             return;
         }
         var reason = new StringBuilder();
-        // Vanilla applies the pending target again when the teleport is acknowledged.
-        if (FrameSwitch.isTeleportPending(owner) || !FrameSwitchGate.isQuiet(level, reason) || !FrameSwitch.hasSamples(level)
-                || (FARLANDS_CLIENT_APPLY && !FrameSwitchGate.isLightQuiet(level))) {
-            farlands$switchDeferred++;
+        if (!FrameSwitchGate.isQuiet(level, reason)) {
+            farlands$deferSwitch(reason.toString());
+            return;
+        }
+        if (!FrameSwitch.hasSamples(level)) {
+            farlands$deferSwitch("samples");
+            return;
+        }
+        if (FARLANDS_CLIENT_APPLY && !FrameSwitchGate.isLightQuiet(level)) {
+            farlands$deferSwitch("light");
             return;
         }
 
@@ -146,7 +161,7 @@ public class MovingOriginTickMixin implements FrameCoordinates.Access, FrameSwit
                     farlands$runtimeFrame = nextFrame;
                 });
         if (migration == null) {
-            farlands$switchDeferred++;
+            farlands$deferSwitch("poi");
             return;
         }
         if (farlands$chunkResends != null) {
@@ -165,6 +180,12 @@ public class MovingOriginTickMixin implements FrameCoordinates.Access, FrameSwit
         }
         FrameSwitch.logSwitch(nextEpoch, dx, dz, migration, farlands$switchDeferred,
                 true, radius, queued, resend);
+    }
+
+    @Unique
+    private void farlands$deferSwitch(String reason) {
+        farlands$switchDeferred++;
+        farlands$deferReasons.merge(reason, 1L, Long::sum);
     }
 
     @Unique

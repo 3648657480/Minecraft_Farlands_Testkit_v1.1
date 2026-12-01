@@ -36,10 +36,21 @@ import net.minecraft.server.level.ChunkMap;
 import net.minecraft.server.level.ChunkTrackingView;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.AbstractInterpolationHandler;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LinearInterpolationHandler;
+import net.minecraft.world.entity.PositionStep;
+import net.minecraft.world.entity.SteppedInterpolationHandler;
+import net.minecraft.world.entity.SteppedInterpolationTracker;
+import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
+import net.minecraft.world.entity.decoration.BlockAttachedEntity;
+import net.minecraft.world.entity.vehicle.minecart.AbstractMinecart;
+import net.minecraft.world.entity.vehicle.minecart.NewMinecartBehavior;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.entity.EntitySection;
 import net.minecraft.world.level.lighting.DataLayerStorageMap;
 import net.minecraft.world.level.lighting.DynamicGraphMinFixedPoint;
 import net.minecraft.world.level.lighting.LevelLightEngine;
@@ -104,10 +115,7 @@ public final class FrameSwitch {
     private Migration execute(ServerLevel level, ServerPlayer owner, Object poi, long epoch,
             long deferred, int radius, boolean clientApply, Runnable publish) {
         try {
-            prepare(Phase.ENT, () -> {
-                player(owner);
-                sections(level, owner);
-            });
+            prepare(Phase.ENT, () -> entities(level, owner));
             prepare(Phase.MAPS, () -> chunks(level));
             prepare(Phase.TICKETS, () -> tickets(level));
             var state = new FrameSwitchState(this, dx, dz);
@@ -176,7 +184,7 @@ public final class FrameSwitch {
                 + migration.be() + migration.poi() + migration.ticks();
         LOGGER.info(String.format(Locale.ROOT,
                 "[Frame] switch epoch=%d delta=(%d,0,%d) ms=%.2f [maps=%.2f tickets=%.2f ent=%.2f light=%.2f be=%.2f poi=%.2f ticks=%.2f]"
-                        + " chunks=%d ok=%b repair=state-v1 radius=%d resend=%.2f queued=%d deferred=%d",
+                        + " chunks=%d ok=%b repair=entities-v1 radius=%d resend=%.2f queued=%d deferred=%d",
                 epoch, dx, dz, total / 1e6, migration.maps() / 1e6, migration.tickets() / 1e6,
                 migration.ent() / 1e6, migration.light() / 1e6, migration.be() / 1e6,
                 migration.poi() / 1e6, migration.ticks() / 1e6, migration.chunks(), ok,
@@ -498,62 +506,172 @@ public final class FrameSwitch {
         });
     }
 
-    private void player(ServerPlayer owner) {
-        long bx = -16L * dx;
-        long bz = -16L * dz;
-        BlockPos old = owner.blockPosition();
-        double oldY = owner.getY();
-        set(owner, "position", new Vec3(owner.getX() + bx, oldY, owner.getZ() + bz));
-        check(() -> {
-            if (Double.compare(owner.getY(), oldY) != 0) {
-                throw new IllegalStateException("[Frame] server player Y changed from " + oldY + " to " + owner.getY());
-            }
-        });
-        set(owner, "blockPosition", new BlockPos(Math.toIntExact(old.getX() + bx),
-                old.getY(), Math.toIntExact(old.getZ() + bz)));
-        set(owner, "chunkPosition", shift(owner.chunkPosition()));
-        set(owner, "bb", owner.getBoundingBox().move(bx, 0, bz));
-        set(owner, "lastSectionPos", SectionPos.of(shiftSection(owner.getLastSectionPos().asLong())));
-        set(owner, "xo", owner.xo + bx);
-        set(owner, "zo", owner.zo + bz);
-        set(owner, "xOld", owner.xOld + bx);
-        set(owner, "zOld", owner.zOld + bz);
+    private Vec3 shiftPosition(Vec3 position) {
+        return position.add(-16L * dx, 0, -16L * dz);
     }
 
-    private void sections(ServerLevel level, ServerPlayer owner) {
-        Object storage = field(field(level, "entityManager"), "sectionStorage");
-        Long2ObjectMap<Object> sections = map(storage, "sections");
-        var oldIds = (LongSortedSet) field(storage, "sectionIds");
-        var ids = oldIds.toLongArray();
-        var shiftedIds = ids.clone();
-        for (int i = 0; i < ids.length; i++) {
-            shiftedIds[i] = shiftSection(ids[i]);
+    private BlockPos shiftBlock(BlockPos position) {
+        return new BlockPos(Math.toIntExact(position.getX() - 16L * dx), position.getY(),
+                Math.toIntExact(position.getZ() - 16L * dz));
+    }
+
+    private void entityPosition(Entity entity, boolean sample) {
+        long bx = -16L * dx;
+        long bz = -16L * dz;
+        Vec3 old = entity.position();
+        Vec3 expected = shiftPosition(old);
+        set(entity, "position", expected);
+        set(entity, "blockPosition", shiftBlock(entity.blockPosition()));
+        set(entity, "chunkPosition", shift(entity.chunkPosition()));
+        set(entity, "bb", entity.getBoundingBox().move(bx, 0, bz));
+        set(entity, "xo", entity.xo + bx);
+        set(entity, "zo", entity.zo + bz);
+        set(entity, "xOld", entity.xOld + bx);
+        set(entity, "zOld", entity.zOld + bz);
+        set(entity, "mainSupportingBlockPos", entity.mainSupportingBlockPos.map(this::shiftBlock));
+        shiftVectorField(entity, "lastKnownPosition");
+        shiftVectorField(entity.getPositionCodec(), "base");
+        if (entity.portalProcess != null) {
+            set(entity.portalProcess, "entryPosition", shiftBlock(entity.portalProcess.getEntryPosition()));
+        }
+        if (entity instanceof BlockAttachedEntity) {
+            set(entity, "pos", shiftBlock((BlockPos) field(entity, "pos")));
+        }
+        if (entity instanceof ServerPlayer player) {
+            set(player, "lastSectionPos", SectionPos.of(shiftSection(player.getLastSectionPos().asLong())));
+        }
+        interpolate(entity);
+        if (sample) {
+            check(() -> {
+                if (!entity.position().equals(expected) || entity.getY() != old.y) {
+                    throw new IllegalStateException("entity " + entity.getId() + " old=" + old
+                            + " expected=" + expected + " actual=" + entity.position());
+                }
+            });
+        }
+        Entity vehicle = entity.getVehicle();
+        List<Entity> passengers = entity.getPassengers();
+        if (vehicle != null || !passengers.isEmpty()) {
+            check(() -> {
+                if (entity.getVehicle() != vehicle || !entity.getPassengers().equals(passengers)) {
+                    throw new IllegalStateException("entity ride links changed id=" + entity.getId());
+                }
+            });
+        }
+    }
+
+    private void shiftVectorField(Object target, String name) {
+        if (field(target, name) instanceof Vec3 position) {
+            set(target, name, shiftPosition(position));
+        }
+    }
+
+    private void interpolate(Entity entity) {
+        var handler = entity.getInterpolation();
+        if (handler instanceof AbstractInterpolationHandler) {
+            shiftVectorField(field(handler, "lastPositionAndRotation"), "position");
+        }
+        if (handler instanceof LinearInterpolationHandler) {
+            shiftVectorField(field(handler, "interpolationData"), "position");
+        } else if (handler instanceof SteppedInterpolationHandler) {
+            Object data = field(handler, "interpolationData");
+            shiftVectorField(field(data, "lastStepPosRot"), "position");
+            for (Object step : (List<?>) field(data, "remainingSteps")) {
+                shiftVectorField(step, "position");
+            }
+        }
+        if (handler.interpolationTracker() instanceof SteppedInterpolationTracker tracker) {
+            shiftTrackedSteps(tracker);
+        }
+        if (entity instanceof AbstractMinecart cart && cart.getBehavior() instanceof NewMinecartBehavior behavior) {
+            shiftList(behavior.lerpSteps, this::shiftMinecartStep);
+            shiftList(behavior.currentLerpSteps, this::shiftMinecartStep);
+            set(behavior, "oldLerp", shiftMinecartStep(behavior.oldLerp));
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private void shiftTrackedSteps(SteppedInterpolationTracker tracker) {
+        shiftList((List<PositionStep>) field(tracker, "trackedSteps"),
+                step -> new PositionStep(shiftPosition(step.position()), step.tickOffset()));
+    }
+
+    private NewMinecartBehavior.MinecartStep shiftMinecartStep(NewMinecartBehavior.MinecartStep step) {
+        return new NewMinecartBehavior.MinecartStep(shiftPosition(step.position()), step.movement(),
+                step.yRot(), step.xRot(), step.weight());
+    }
+
+    private <T> void shiftList(List<T> target, java.util.function.UnaryOperator<T> shift) {
+        if (!target.isEmpty()) {
+            List<T> old = List.copyOf(target);
+            List<T> shifted = old.stream().map(shift).toList();
+            change(() -> {
+                target.clear();
+                target.addAll(shifted);
+            }, () -> {
+                target.clear();
+                target.addAll(old);
+            });
+        }
+    }
+
+    private void entities(ServerLevel level, ServerPlayer owner) {
+        Object manager = field(level, "entityManager");
+        Object storage = field(manager, "sectionStorage");
+        Long2ObjectMap<EntitySection<Entity>> sections = map(storage, "sections");
+        var ids = (LongSortedSet) field(storage, "sectionIds");
+        long[] oldIds = ids.toLongArray();
+        long[] shiftedIds = Arrays.stream(oldIds).map(this::shiftSection).toArray();
+        var migrated = new IdentityHashMap<Entity, Boolean>();
+        boolean sampledOther = false;
+        for (var entry : sections.long2ObjectEntrySet()) {
+            long oldKey = entry.getLongKey();
+            long newKey = shiftSection(oldKey);
+            EntitySection<Entity> section = entry.getValue();
+            for (Entity entity : (Iterable<Entity>) section.getEntities()::iterator) {
+                boolean sample = entity == owner || !sampledOther;
+                sampledOther |= entity != owner;
+                Object callback = field(entity, "levelCallback");
+                require((long) field(callback, "currentSectionKey") == oldKey
+                                && field(callback, "currentSection") == section && ids.contains(oldKey),
+                        "entity callback section", oldKey, newKey);
+                entityPosition(entity, sample);
+                migrated.put(entity, true);
+                set(callback, "currentSectionKey", newKey);
+                if (entity instanceof EnderDragon dragon) {
+                    for (Entity part : dragon.getSubEntities()) {
+                        entityPosition(part, false);
+                    }
+                }
+                if (sample) {
+                    check(() -> require(sections.get(newKey) == section && ids.contains(newKey)
+                                    && (long) field(callback, "currentSectionKey") == newKey
+                                    && SectionPos.of(entity).asLong() == newKey,
+                            "entity section", oldKey, newKey));
+                }
+            }
+        }
+        if (!migrated.containsKey(owner)) {
+            throw new IllegalStateException("owner missing from entity sections");
         }
 
-        Object callback = field(owner, "levelCallback");
-        long oldKey = (long) field(callback, "currentSectionKey");
-        long newKey = shiftSection(oldKey);
-        Object section = sections.get(oldKey);
-        require(section != null && section == field(callback, "currentSection") && oldIds.contains(oldKey),
-                "owner section missing", oldKey, newKey);
+        var trackedEntities = (Int2ObjectMap<?>) field(level.getChunkSource().chunkMap, "entityMap");
+        // Tracking and lookup maps use entity IDs/UUIDs. Their entries retain object identity.
+        for (var entry : trackedEntities.int2ObjectEntrySet()) {
+            Object tracked = entry.getValue();
+            Entity entity = (Entity) field(tracked, "entity");
+            if (entry.getIntKey() != entity.getId() || !migrated.containsKey(entity)) {
+                throw new IllegalStateException("tracked entity missing from entity sections id=" + entry.getIntKey());
+            }
+            SectionPos last = (SectionPos) field(tracked, "lastSectionPos");
+            set(tracked, "lastSectionPos", SectionPos.of(shiftSection(last.asLong())));
+            shiftVectorField(field(field(tracked, "serverEntity"), "positionCodec"), "base");
+        }
         rekey(sections, this::shiftSection);
-        change(() -> replaceIds(oldIds, shiftedIds), () -> replaceIds(oldIds, ids));
-        set(callback, "currentSectionKey", newKey);
-
-        Object chunkMap = level.getChunkSource().chunkMap;
-        Object tracked = ((Int2ObjectMap<?>) field(chunkMap, "entityMap")).get(owner.getId());
-        SectionPos trackedPosition = (SectionPos) field(tracked, "lastSectionPos");
-        set(tracked, "lastSectionPos", SectionPos.of(shiftSection(trackedPosition.asLong())));
-
-        check(() -> {
-            long actual = (long) field(callback, "currentSectionKey");
-            SectionPos current = SectionPos.of(actual);
-            SectionPos previous = SectionPos.of(oldKey);
-            require(sections.get(actual) == section && oldIds.contains(actual)
-                    && current.equals(SectionPos.of(owner))
-                    && (long) current.x() + dx == previous.x() && current.y() == previous.y()
-                    && (long) current.z() + dz == previous.z(), "entity section", oldKey, actual);
-        });
+        change(() -> replaceIds(ids, shiftedIds), () -> replaceIds(ids, oldIds));
+        rekey(map(manager, "chunkVisibility"), this::shiftColumn);
+        rekey(map(manager, "chunkLoadStatuses"), this::shiftColumn);
+        rekeySet(manager, "chunksToUnload", this::shiftColumn);
     }
 
     private static void replaceIds(LongSortedSet target, long[] keys) {

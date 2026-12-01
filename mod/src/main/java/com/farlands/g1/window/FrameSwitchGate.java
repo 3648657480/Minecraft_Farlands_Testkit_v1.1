@@ -16,8 +16,6 @@ import net.minecraft.server.level.ChunkTaskDispatcher;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.thread.AbstractConsecutiveExecutor;
-import net.minecraft.world.entity.Entity;
-import net.minecraft.world.level.entity.EntitySection;
 
 /**
  * Read-only checks that must pass before the runtime frame may switch.
@@ -33,18 +31,25 @@ public final class FrameSwitchGate {
     /** Result of the gate: true means the level is quiet enough to switch. */
     public static boolean isQuiet(ServerLevel level, StringBuilder reason) {
         Object chunkMap = level.getChunkSource().chunkMap;
-        if (hasWork(chunkMap, "pendingUnloads") || hasWork(chunkMap, "unloadQueue")
-                || hasWork(chunkMap, "pendingGenerationTasks")) {
-            reason.append("pending-work");
+        if (hasWork(chunkMap, "pendingUnloads")) {
+            reason.append("pendingUnloads");
+            return false;
+        }
+        if (hasWork(chunkMap, "unloadQueue")) {
+            reason.append("unloadQueue");
+            return false;
+        }
+        if (hasWork(chunkMap, "pendingGenerationTasks")) {
+            reason.append("genTasks");
             return false;
         }
         if (longField(chunkMap, "activeChunkWrites") > 0L) {
-            reason.append("active-writes");
+            reason.append("writes");
             return false;
         }
         var dispatcher = (ChunkTaskDispatcher) field(chunkMap, "worldgenTaskDispatcher");
         if (dispatcher.hasWork()) {
-            reason.append("worldgen-dispatcher");
+            reason.append("genTasks");
             return false;
         }
         // Ticket dispatcher Runnables capture column keys and cannot be rekeyed.
@@ -52,13 +57,13 @@ public final class FrameSwitchGate {
         Object ticketExecutor = field(tickets, "dispatcher");
         if (!executorIdle(ticketExecutor) || tickets.hasWork()
                 || hasWork(tickets, "chunkPositionsInExecution") || !executorIdle(ticketExecutor)) {
-            reason.append("ticket-dispatcher");
+            reason.append("ticketDispatcher");
             return false;
         }
         Object poi = field(chunkMap, "poiManager");
         synchronized (field(poi, "loadLock")) {
             if (hasPoiReadInFlight(poi)) {
-                reason.append("poi-read-in-flight");
+                reason.append("poi");
                 return false;
             }
         }
@@ -66,14 +71,28 @@ public final class FrameSwitchGate {
             for (Object value : ((Map<?, ?>) field(chunkMap, name)).values()) {
                 ChunkHolder holder = (ChunkHolder) value;
                 if (!holderQuiet(holder)) {
-                    reason.append("holder-work");
+                    reason.append("holderWork");
                     return false;
                 }
             }
         }
-        if (onlyOwner(level) == null) {
-            reason.append("other-entities");
+        Object manager = field(level, "entityManager");
+        // Completed loads still in the inbox carry positions and a column in the old frame.
+        if (hasWork(manager, "loadingInbox")
+                || ((Map<?, ?>) field(manager, "chunkLoadStatuses")).values().stream()
+                        .anyMatch(status -> ((Enum<?>) status).name().equals("PENDING"))) {
+            reason.append("entityLoads");
             return false;
+        }
+        for (ServerPlayer player : level.players()) {
+            if (player.isChangingDimension()) {
+                reason.append("other-entity:player/dimensionChange");
+                return false;
+            }
+            if (FrameSwitch.isTeleportPending(player)) {
+                reason.append("teleport");
+                return false;
+            }
         }
         return true;
     }
@@ -98,26 +117,6 @@ public final class FrameSwitchGate {
         var state = (AtomicReference<?>) field(executor, "status");
         return ((Enum<?>) state.get()).name().equals("SLEEPING")
                 && ((AbstractConsecutiveExecutor<?>) executor).size() == 0;
-    }
-
-    /** Returns the single owner player, or null when the level has other entities. */
-    public static ServerPlayer onlyOwner(ServerLevel level) {
-        ServerPlayer owner = null;
-        for (Entity entity : level.getAllEntities()) {
-            if (entity instanceof ServerPlayer player) {
-                if (owner != null || !level.getServer().isSingleplayerOwner(player.nameAndId())) {
-                    return null;
-                }
-                owner = player;
-            } else {
-                return null;
-            }
-        }
-        // Hidden or not-yet-visible entities are not in getAllEntities().
-        if (owner == null || entityCount(level) != 1) {
-            return null;
-        }
-        return owner;
     }
 
     static Set<ChunkAccess> chunks(ChunkHolder holder) {
@@ -154,17 +153,6 @@ public final class FrameSwitchGate {
             }
         }
         return true;
-    }
-
-    private static long entityCount(ServerLevel level) {
-        Object storage = field(level, "entityManager");
-        Object sections = field(storage, "sectionStorage");
-        var map = (Map<?, ?>) field(sections, "sections");
-        long total = 0;
-        for (Object section : map.values()) {
-            total += ((EntitySection<?>) section).size();
-        }
-        return total;
     }
 
     private static boolean hasWork(Object owner, String fieldName) {
