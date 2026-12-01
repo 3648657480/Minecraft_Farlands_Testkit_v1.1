@@ -33,7 +33,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(ServerLevel.class)
-public class MovingOriginTickMixin implements MovingOriginStorage.Access, FrameCoordinates.Access {
+public class MovingOriginTickMixin implements FrameCoordinates.Access {
     @Unique private static final Logger FARLANDS_MOVING_ORIGIN_LOGGER = LogUtils.getLogger();
     @Unique private static final int FARLANDS_MOVING_ORIGIN_RADIUS = 8;
     @Unique private static final boolean FARLANDS_LOAD_COLUMNS =
@@ -63,11 +63,6 @@ public class MovingOriginTickMixin implements MovingOriginStorage.Access, FrameC
     @Override
     public FrameCoordinates farlands$runtimeFrame() {
         return farlands$runtimeFrame;
-    }
-
-    @Override
-    public MovingOriginStorage farlands$movingOriginStorage() {
-        return farlands$storage;
     }
 
     @Inject(method = "tick(Ljava/util/function/BooleanSupplier;)V", at = @At("HEAD"))

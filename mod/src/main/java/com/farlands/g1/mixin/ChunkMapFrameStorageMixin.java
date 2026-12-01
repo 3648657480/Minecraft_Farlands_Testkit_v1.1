@@ -1,0 +1,119 @@
+package com.farlands.g1.mixin;
+
+import com.farlands.g1.window.FrameCoordinates;
+import com.farlands.g1.window.storage.FarSectionStore;
+import com.farlands.g1.window.storage.FrameChunkStorage;
+import com.mojang.datafixers.DataFixer;
+import java.nio.file.Path;
+import java.util.Optional;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
+import java.util.function.Supplier;
+import net.minecraft.SharedConstants;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.server.level.ChunkMap;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.Util;
+import net.minecraft.util.datafix.DataFixTypes;
+import net.minecraft.util.thread.BlockableEventLoop;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.TicketStorage;
+import net.minecraft.world.level.chunk.ChunkGenerator;
+import net.minecraft.world.level.chunk.LightChunkGetter;
+import net.minecraft.world.level.chunk.storage.IOWorker;
+import net.minecraft.world.level.chunk.storage.RegionStorageInfo;
+import net.minecraft.world.level.chunk.storage.SimpleRegionStorage;
+import net.minecraft.world.level.entity.ChunkStatusUpdateListener;
+import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplateManager;
+import net.minecraft.world.level.storage.LevelStorageSource.LevelStorageAccess;
+import org.spongepowered.asm.mixin.Final;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.Redirect;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+@Mixin(ChunkMap.class)
+public abstract class ChunkMapFrameStorageMixin extends SimpleRegionStorage {
+    @Shadow @Final private ServerLevel level;
+    @Shadow private CompoundTag upgradeChunkTag(CompoundTag tag) {
+        throw new AssertionError();
+    }
+
+    @Unique private FarSectionStore farlands$frameStore;
+
+    protected ChunkMapFrameStorageMixin(RegionStorageInfo info, Path path, DataFixer fixer,
+            boolean sync, DataFixTypes fixType) {
+        super(info, path, fixer, sync, fixType);
+    }
+
+    @Inject(method = "<init>", at = @At("RETURN"))
+    private void farlands$initStore(ServerLevel level, LevelStorageAccess storage, DataFixer fixer,
+            StructureTemplateManager structures, Executor executor, BlockableEventLoop<Runnable> mainThread,
+            LightChunkGetter lightChunks, ChunkGenerator generator, ChunkStatusUpdateListener statusListener,
+            TicketStorage tickets, int viewDistance, boolean sync, CallbackInfo ci) {
+        farlands$frameStore = new FarSectionStore(storage.getDimensionPath(level.dimension()));
+    }
+
+    @Inject(method = "readChunk(Lnet/minecraft/world/level/ChunkPos;)Ljava/util/concurrent/CompletableFuture;",
+            at = @At("HEAD"), cancellable = true)
+    private void farlands$readAbsolute(ChunkPos local,
+            CallbackInfoReturnable<CompletableFuture<Optional<CompoundTag>>> cir) {
+        var absolute = FrameCoordinates.of(level).absoluteChunk(local.x(), local.z());
+        CompletableFuture<Optional<CompoundTag>> source;
+        if (FrameChunkStorage.usesRegion(absolute)) {
+            if (absolute.x() == local.x() && absolute.z() == local.z()) {
+                return;
+            }
+            source = read(new ChunkPos((int) absolute.x(), (int) absolute.z()));
+        } else {
+            source = farlands$submitSidecar(() -> FrameChunkStorage.readSidecar(farlands$frameStore, absolute));
+        }
+
+        cir.setReturnValue(source.thenApplyAsync(tags -> tags.map(tag -> {
+            CompoundTag upgraded = upgradeChunkTag(tag);
+            return FrameChunkStorage.toLocalTag(upgraded, absolute, local);
+        }), Util.backgroundExecutor().forName("upgradeChunk")));
+    }
+
+    @Redirect(method = "save(Lnet/minecraft/world/level/chunk/ChunkAccess;)Z",
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/server/level/ChunkMap;"
+                    + "write(Lnet/minecraft/world/level/ChunkPos;Ljava/util/function/Supplier;)"
+                    + "Ljava/util/concurrent/CompletableFuture;"),
+            require = 1, allow = 1)
+    private CompletableFuture<Void> farlands$writeAbsolute(ChunkMap map, ChunkPos local,
+            Supplier<CompoundTag> snapshot) {
+        var absolute = FrameCoordinates.of(level).absoluteChunk(local.x(), local.z());
+        if (FrameChunkStorage.usesRegion(absolute)) {
+            if (absolute.x() == local.x() && absolute.z() == local.z()) {
+                return write(local, snapshot);
+            }
+            return write(new ChunkPos((int) absolute.x(), (int) absolute.z()),
+                    () -> FrameChunkStorage.toRegionTag(snapshot.get(), absolute));
+        }
+        return farlands$submitSidecar(() -> {
+            if (!SharedConstants.DEBUG_DONT_SAVE_WORLD) {
+                FrameChunkStorage.writeSidecar(farlands$frameStore, absolute, snapshot.get());
+            }
+            return null;
+        });
+    }
+
+    @Unique
+    private <T> CompletableFuture<T> farlands$submitSidecar(Callable<T> operation) {
+        // Share the region worker's queue, so reads, saves and vanilla save barriers
+        // observe sidecar operations in submission order.
+        IOWorker worker = ((SimpleRegionStorageWorkerAccessor) this).farlands$worker();
+        return ((IOWorkerTaskInvoker) worker).farlands$submitTask(() -> {
+            try {
+                return CompletableFuture.completedFuture(operation.call());
+            } catch (Exception e) {
+                return CompletableFuture.<T>failedFuture(e);
+            }
+        }).thenCompose(result -> result);
+    }
+}

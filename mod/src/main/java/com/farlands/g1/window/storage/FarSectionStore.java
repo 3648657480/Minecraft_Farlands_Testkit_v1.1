@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
@@ -21,12 +22,12 @@ import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
 
 /**
- * G2 section sidecars. The caller supplies the storage root and chooses when
- * to persist a chunk. Payloads are serialized section bytes in the G2 format.
+ * Absolute-keyed sidecars for complete chunks and legacy G2 section snapshots.
  */
 public final class FarSectionStore {
     private static final int MAGIC = 0x47325331; // G2S1
     private static final int MAGIC2 = 0x47325332; // G2S2
+    private static final int CHUNK_MAGIC = 0x47324331; // G2C1
     private static final int VERSION = 1;
     private static final int VERSION2 = 2;
     private static final int MAX_BIGINT_BYTES = 512;
@@ -41,13 +42,48 @@ public final class FarSectionStore {
 
     /** SHA-256 of the UTF-8 decimal pair x:z, as in G2. */
     public Path file(WideChunkPos pos) {
+        return file(pos, ".g2s");
+    }
+
+    private Path file(WideChunkPos pos, String extension) {
         String pair = pos.x().toBigInteger() + ":" + pos.z().toBigInteger();
         try {
             byte[] digest = MessageDigest.getInstance("SHA-256")
                 .digest(pair.getBytes(StandardCharsets.UTF_8));
-            return directory.resolve(HexFormat.of().formatHex(digest) + ".g2s");
+            return directory.resolve(HexFormat.of().formatHex(digest) + extension);
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException("SHA-256 unavailable", e);
+        }
+    }
+
+    public void saveChunk(WideChunkPos pos, byte[] nbt) throws IOException {
+        Path out = file(pos, ".g2c");
+        Files.createDirectories(directory);
+        Path temp = Files.createTempFile(directory, "chunk-", ".tmp");
+        try {
+            try (var data = new DataOutputStream(new GZIPOutputStream(Files.newOutputStream(temp)))) {
+                data.writeInt(CHUNK_MAGIC);
+                writeBigInteger(data, pos.x().toBigInteger());
+                writeBigInteger(data, pos.z().toBigInteger());
+                data.write(nbt);
+            }
+            Files.move(temp, out, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            Files.deleteIfExists(temp);
+        }
+    }
+
+    public Optional<byte[]> loadChunk(WideChunkPos pos) throws IOException {
+        Path in = file(pos, ".g2c");
+        try (var raw = Files.newInputStream(in);
+                var data = new DataInputStream(new GZIPInputStream(raw))) {
+            if (data.readInt() != CHUNK_MAGIC) {
+                throw new IOException("Unknown chunk sidecar format in " + in);
+            }
+            verifyIdentity(pos, in, data);
+            return Optional.of(data.readAllBytes());
+        } catch (NoSuchFileException e) {
+            return Optional.empty();
         }
     }
 
@@ -111,12 +147,7 @@ public final class FarSectionStore {
             int version = data.readInt();
             boolean v2 = magic == MAGIC2 && version == VERSION2;
             if (v2) {
-                BigInteger storedX = readBigInteger(data);
-                BigInteger storedZ = readBigInteger(data);
-                if (!chunkX.equals(storedX) || !chunkZ.equals(storedZ)) {
-                    throw new IOException("Sidecar identity (" + storedX + ", " + storedZ
-                        + ") does not match requested " + pos + " in " + in);
-                }
+                verifyIdentity(pos, in, data);
             } else if (magic != MAGIC || version != VERSION) {
                 throw new IOException("Unknown section sidecar format: magic="
                     + Integer.toHexString(magic) + ", version=" + version + " in " + in);
@@ -153,6 +184,15 @@ public final class FarSectionStore {
                 throw new IOException("Unexpected data after section entries in " + in);
             }
             return Optional.of(new StoredChunk(min, Map.copyOf(sections)));
+        }
+    }
+
+    private static void verifyIdentity(WideChunkPos pos, Path in, DataInputStream data) throws IOException {
+        BigInteger storedX = readBigInteger(data);
+        BigInteger storedZ = readBigInteger(data);
+        if (!pos.x().toBigInteger().equals(storedX) || !pos.z().toBigInteger().equals(storedZ)) {
+            throw new IOException("Sidecar identity (" + storedX + ", " + storedZ
+                    + ") does not match requested " + pos + " in " + in);
         }
     }
 

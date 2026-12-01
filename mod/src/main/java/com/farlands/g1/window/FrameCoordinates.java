@@ -32,7 +32,8 @@ public final class FrameCoordinates {
     }
 
     public static FrameCoordinates of(ServerLevel level) {
-        return ((Access) level).farlands$runtimeFrame();
+        FrameCoordinates frame = ((Access) level).farlands$runtimeFrame();
+        return frame == null ? IDENTITY : frame;
     }
 
     public AbsoluteChunk absoluteChunk(int localChunkX, int localChunkZ) {
