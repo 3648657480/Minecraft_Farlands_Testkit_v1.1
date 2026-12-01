@@ -7,7 +7,7 @@ import com.mojang.logging.LogUtils;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
-import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import it.unimi.dsi.fastutil.longs.LongSortedSet;
 import java.lang.reflect.Field;
@@ -16,11 +16,13 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.LongUnaryOperator;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
@@ -28,6 +30,8 @@ import net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ChunkHolder;
+import net.minecraft.server.level.ChunkLevel;
+import net.minecraft.server.level.DistanceManager;
 import net.minecraft.server.level.ChunkMap;
 import net.minecraft.server.level.ChunkTrackingView;
 import net.minecraft.server.level.ServerLevel;
@@ -36,6 +40,7 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.lighting.DataLayerStorageMap;
+import net.minecraft.world.level.lighting.DynamicGraphMinFixedPoint;
 import net.minecraft.world.level.lighting.LevelLightEngine;
 import net.minecraft.world.phys.Vec3;
 import org.slf4j.Logger;
@@ -141,7 +146,7 @@ public final class FrameSwitch {
         long total = migration.maps() + migration.tickets() + migration.ent() + migration.light();
         LOGGER.info(String.format(Locale.ROOT,
                 "[Frame] switch epoch=%d delta=(%d,0,%d) ms=%.2f [maps=%.2f tickets=%.2f ent=%.2f light=%.2f resend=%.2f]"
-                        + " radius=%d chunks=%d ok=%b queued=%d deferred=%d",
+                        + " repair=distance-v1 radius=%d chunks=%d ok=%b queued=%d deferred=%d",
                 epoch, dx, dz, total / 1e6, migration.maps() / 1e6, migration.tickets() / 1e6,
                 migration.ent() / 1e6, migration.light() / 1e6, resend / 1e6,
                 radius, migration.chunks(), ok, queued, deferred));
@@ -186,6 +191,9 @@ public final class FrameSwitch {
 
         private final ServerPlayer owner;
         private LinkedHashMap<ChunkPos, Integer> pending = new LinkedHashMap<>();
+        private Map<ChunkPos, SendState> beforeSwitch = Map.of();
+        private final Map<ChunkPos, SendState> afterSwitch = new HashMap<>();
+        private final LongSet diagnosedColumns = new LongLinkedOpenHashSet();
         private long droppedStale;
         private long loggedDroppedStale;
         private long droppedUnsendable;
@@ -200,6 +208,25 @@ public final class FrameSwitch {
 
         public boolean isFor(ServerPlayer player) {
             return owner == player;
+        }
+
+        public void captureBeforeSwitch(ServerLevel level, int dx, int dz) {
+            var chunkMap = level.getChunkSource().chunkMap;
+            var states = new HashMap<ChunkPos, SendState>();
+            owner.getChunkTrackingView().forEach(pos -> {
+                var shifted = new ChunkPos(Math.subtractExact(pos.x(), dx), Math.subtractExact(pos.z(), dz));
+                states.put(shifted, SendState.capture(chunkMap, owner, pos));
+            });
+            beforeSwitch = states;
+            afterSwitch.clear();
+            diagnosedColumns.clear();
+        }
+
+        public void captureAfterSwitch(ServerLevel level) {
+            var chunkMap = level.getChunkSource().chunkMap;
+            for (var pos : beforeSwitch.keySet()) {
+                afterSwitch.put(pos, SendState.capture(chunkMap, owner, pos));
+            }
         }
 
         public int refresh(ServerLevel level, int dx, int dz) {
@@ -278,6 +305,14 @@ public final class FrameSwitch {
                 }
                 var chunk = source.chunkMap.getChunkToSend(pos.pack());
                 if (chunk == null) {
+                    if (diagnosedColumns.size() < 5 && diagnosedColumns.add(pos.pack())) {
+                        var now = SendState.capture(source.chunkMap, owner, pos);
+                        LOGGER.warn("[Frame] unsendable key=({},{}) tracked={} ticketLevel={} status={} future={} reason={} "
+                                        + "epoch={} wasAccessible={} loadingLevel={} simulationLevel={} before={} after={}",
+                                pos.x(), pos.z(), now.tracked(), now.ticketLevel(), now.status(), now.future(),
+                                now.reason(), epoch, now.wasAccessible(), now.loadingLevel(), now.simulationLevel(),
+                                beforeSwitch.get(pos), afterSwitch.get(pos));
+                    }
                     int failures = previousFailures + 1;
                     lastFailure = "getChunkToSend returned null for " + pos + " (attempt " + failures + ")";
                     if (failures < MAX_FAILED_ATTEMPTS) {
@@ -307,6 +342,42 @@ public final class FrameSwitch {
                 LOGGER.warn("[Frame] resend overdue epoch={} remaining={} next={} lastFailure={}",
                         epoch, remaining, pending.keySet().iterator().next(), lastFailure);
             }
+        }
+    }
+
+    private record SendState(boolean sendable, boolean tracked, Integer ticketLevel, String status,
+            String future, Boolean wasAccessible, int loadingLevel, int simulationLevel, String reason) {
+        private static SendState capture(ChunkMap map, ServerPlayer owner, ChunkPos pos) {
+            long key = pos.pack();
+            ChunkHolder holder = FrameSwitch.<ChunkHolder>map(map, "visibleChunkMap").get(key);
+            boolean tracked = map.isChunkTracked(owner, pos.x(), pos.z());
+            boolean sendable = map.getChunkToSend(key) != null;
+            var distance = (DistanceManager) field(map, "distanceManager");
+            int loading = distance.getChunkLevel(key, false);
+            int simulation = distance.getChunkLevel(key, true);
+            if (holder == null) {
+                return new SendState(sendable, tracked, null, "-", "-", null, loading, simulation, "no-visible-holder");
+            }
+            var sync = holder.getSendSyncFuture();
+            var ticking = holder.getTickingChunkFuture();
+            String tickingState = !ticking.isDone() ? "pending"
+                    : ticking.isCompletedExceptionally() ? completion(ticking)
+                    : ticking.getNow(ChunkHolder.UNLOADED_LEVEL_CHUNK).orElse(null) == null ? "unloaded" : "ready";
+            String reason = sendable ? "ready" : !sync.isDone() ? "send-sync-pending" : "ticking-" + tickingState;
+            int ticket = holder.getTicketLevel();
+            return new SendState(sendable, tracked, ticket, ChunkLevel.fullStatus(ticket) + "/" + holder.getLatestStatus(),
+                    "sendSync:" + completion(sync) + ",ticking:" + tickingState,
+                    holder.wasAccessibleSinceLastSave(), loading, simulation, reason);
+        }
+
+        private static String completion(CompletableFuture<?> future) {
+            if (future.isCancelled()) {
+                return "cancelled";
+            }
+            if (future.isCompletedExceptionally()) {
+                return "exceptional";
+            }
+            return future.isDone() ? "done" : "pending";
         }
     }
 
@@ -364,9 +435,12 @@ public final class FrameSwitch {
     }
 
     private void rekeySet(Object owner, String name, LongUnaryOperator shift) {
-        var target = (LongSet) field(owner, name);
+        rekeySet((LongSet) field(owner, name), shift);
+    }
+
+    private void rekeySet(LongSet target, LongUnaryOperator shift) {
         long[] old = target.toLongArray();
-        var shifted = new LongOpenHashSet(old.length);
+        var shifted = new LongLinkedOpenHashSet(old.length);
         for (long key : old) {
             shifted.add(shift.applyAsLong(key));
         }
@@ -491,7 +565,21 @@ public final class FrameSwitch {
 
     private void tickets(ServerLevel level) {
         Object chunkMap = level.getChunkSource().chunkMap;
-        rekey(map(field(chunkMap, "distanceManager"), "playersPerChunk"), this::shiftColumn);
+        // ServerChunkCache shares this ChunkMap.DistanceManager. Loading levels live in
+        // the updating holders and toDrop; the loading tracker stores pending levels only.
+        Object distance = field(chunkMap, "distanceManager");
+        rekey(map(distance, "playersPerChunk"), this::shiftColumn);
+        rekeySet(distance, "ticketsToRelease", this::shiftColumn);
+        rekeySet(chunkMap, "toDrop", this::shiftColumn);
+        rekeyDistanceGraph(field(distance, "loadingChunkTracker"));
+        for (String name : List.of("simulationChunkTracker", "naturalSpawnChunkCounter", "playerTicketManager")) {
+            Object tracker = field(distance, name);
+            rekeyDistanceGraph(tracker);
+            rekey(lightIndex(tracker, "chunks"), this::shiftColumn);
+        }
+        Object playerTickets = field(distance, "playerTicketManager");
+        rekey(lightIndex(playerTickets, "queueLevels"), this::shiftColumn);
+        rekeySet(playerTickets, "toUpdate", this::shiftColumn);
         Object storage = field(chunkMap, "ticketStorage");
         Long2ObjectMap<Object> active = map(storage, "tickets");
         Long2ObjectMap<Object> inactive = map(storage, "deactivatedTickets");
@@ -513,6 +601,21 @@ public final class FrameSwitch {
             }
             throw new IllegalStateException("[Frame] missing ticket key " + newKey);
         });
+    }
+
+    private void rekeyDistanceGraph(Object tracker) {
+        rekey(lightIndex(tracker, "computedLevels"), this::shiftDistanceKey);
+        var queues = (LongSet[]) field(field(tracker, "priorityQueue"), "queues");
+        for (LongSet queue : queues) {
+            rekeySet(queue, this::shiftDistanceKey);
+        }
+    }
+
+    private long shiftDistanceKey(long key) {
+        long shifted = shiftColumn(key);
+        require(key != DynamicGraphMinFixedPoint.SOURCE && shifted != DynamicGraphMinFixedPoint.SOURCE,
+                "distance graph source collision", key, shifted);
+        return shifted;
     }
 
     private ChunkPos shift(ChunkPos position) {

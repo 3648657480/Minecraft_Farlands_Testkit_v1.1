@@ -49,6 +49,14 @@ public final class FrameSwitchGate {
             reason.append("worldgen-dispatcher");
             return false;
         }
+        // Ticket dispatcher Runnables capture column keys and cannot be rekeyed.
+        var tickets = (ChunkTaskDispatcher) field(field(chunkMap, "distanceManager"), "ticketDispatcher");
+        Object ticketExecutor = field(tickets, "dispatcher");
+        if (!executorIdle(ticketExecutor) || tickets.hasWork()
+                || hasWork(tickets, "chunkPositionsInExecution") || !executorIdle(ticketExecutor)) {
+            reason.append("ticket-dispatcher");
+            return false;
+        }
         Object poi = field(chunkMap, "poiManager");
         synchronized (field(poi, "loadLock")) {
             if (hasWork(poi, "pendingLoads") || hasWork(poi, "dirtyChunks")

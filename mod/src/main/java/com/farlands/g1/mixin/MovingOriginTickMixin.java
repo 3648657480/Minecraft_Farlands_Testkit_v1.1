@@ -38,7 +38,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public class MovingOriginTickMixin implements FrameCoordinates.Access, FrameSwitch.ResendAccess {
     @Unique private static final Logger FARLANDS_MOVING_ORIGIN_LOGGER = LogUtils.getLogger();
     @Unique private static final int FARLANDS_MIN_WINDOW_RADIUS = 8;
-    @Unique private static final int FARLANDS_ORIGIN_HYSTERESIS = 2;
+    @Unique private static final int FARLANDS_ORIGIN_HYSTERESIS = 4;
     @Unique private static final boolean FARLANDS_GATE_PROBE =
             Boolean.getBoolean("farlands.frame.gate.probe");
     @Unique private static final boolean FARLANDS_CLEAN_SWITCH =
@@ -137,11 +137,17 @@ public class MovingOriginTickMixin implements FrameCoordinates.Access, FrameSwit
                 BigInteger.valueOf(absolute.z()));
         var nextFrame = new FrameCoordinates(origin);
         long nextEpoch = Math.incrementExact(farlands$frameEpoch);
+        if (farlands$chunkResends != null) {
+            farlands$chunkResends.captureBeforeSwitch(level, dx, dz);
+        }
         var migration = FrameSwitch.migrate(level, owner, dx, dz, nextEpoch, farlands$switchDeferred,
                 radius, FARLANDS_CLIENT_APPLY, () -> {
                     farlands$frameEpoch = nextEpoch;
                     farlands$runtimeFrame = nextFrame;
                 });
+        if (farlands$chunkResends != null) {
+            farlands$chunkResends.captureAfterSwitch(level);
+        }
         farlands$sendFrameChange(level, origin, nextEpoch);
         if (FARLANDS_CLIENT_APPLY) {
             FrameSwitch.updateTrackingCenter(level, owner);

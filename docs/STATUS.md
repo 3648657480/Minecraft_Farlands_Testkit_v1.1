@@ -224,3 +224,11 @@
 - 离线结果：两份 26.3 Loom JAR 上 JDK 25 `javac --release 21 -proc:none` 均通过。`javap` 核对了位置分支的两个调用点、实体分支的一个调用点，以及 `performTeleport` @187 的维度重载。连接层沿用原版局部位置写入与发包，客户端切帧以旧帧到新帧的差量平移。
 - 范围：覆盖 `/tp` / `/teleport` 的位置、实体及坐标朝向分支，和 `/execute … run tp` 的相同入口。相对坐标基于命令源位置，`execute positioned` 自身的坐标解析不在此边界。旁观者传送包只含实体标识，末地和重生是独立路径，出生点设置不移动当前玩家。
 - 当前源码可解释未减目标帧的 X/Z 原点，Y 原点固定为 0，尚无证据将实机 Y=8000 归因于二次原点换算。
+
+## B3b · 05：切帧重发失败与距离传播
+
+- 状态：**paused**。边界为距离状态迁移、失败诊断与滞回；重启条件为用户运行 Gradle，并在带 `repair=distance-v1` 标记的固定种子新超平坦世界复测飞行。共享状态为 HEAD `b27cb08`，受跟踪文件无改动，保留既有未跟踪文件。切帧事务重键 holder、票据和玩家列，但距离图仍持旧键。重发在服务端线程执行。
+- 完成条件与预期：距离缓存、待传播层级与队列按同一列差迁移，原优先级、队内顺序和回滚状态保持一致。固定种子新超平坦世界中，切帧前可发的在追踪列在迁移后仍可发。同一列偶发失败时，按 epoch 比较切前、切后、重发字段，每帧最多五个失败列。独立验证 Java 编译、距离队列迁移及回滚、±4 不切且 ±5 越过阈值；Gradle 和带版本标记的实机飞行由用户验收。
+- 26.3 字节码：`ChunkMap.getChunkToSend` 从 `visibleChunkMap` 查 holder，经 `sendSync.isDone()` 后读取 `tickingChunkFuture.getNow(UNLOADED_LEVEL_CHUNK)`。票据级别经 `ChunkHolder.updateFutures` 的 `BLOCK_TICKING` 门槛间接决定 ticking future，`wasAccessibleSinceLastSave` 是保存使用的历史标志。加载图从 updating holder 取级别并检查 `toDrop`，传播提交后通过 `chunksToUpdateFutures` 刷新 future。既有汇总日志只能确认 null，具体失败分支待实机采样。
+- 实现：同一事务迁移玩家列、加载/模拟/自然生成/玩家票据图的 `computedLevels` 和优先级队列、距离缓存、玩家票据队列级别和待处理键，以及加载图依赖的 `toDrop`。已有 holder 和对象引用队列保留身份。静止门等待旧键票据回调排空。失败日志以新帧键关联切帧前后快照，每 epoch 仅输出前五个不同失败列。滞回为大于 4 段，保留 `delta`。
+- 离线验收：本地 26.3 Loom JAR 上三处源码通过 JDK 25 `javac --release 21 -proc:none`。临时夹具使用原版传播图核对跨零位移、重叠键、优先级、同级 FIFO 和回滚，覆盖三轴 ±4／±5 边界。夹具已清理。Gradle、实机掉列及门控推迟量待验收。
