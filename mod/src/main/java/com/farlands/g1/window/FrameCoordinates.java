@@ -36,6 +36,10 @@ public final class FrameCoordinates {
         return frame == null ? IDENTITY : frame;
     }
 
+    public boolean isIdentity() {
+        return originX.signum() == 0 && originZ.signum() == 0;
+    }
+
     public AbsoluteChunk absoluteChunk(int localChunkX, int localChunkZ) {
         return new AbsoluteChunk(absoluteChunkX(localChunkX), absoluteChunkZ(localChunkZ));
     }

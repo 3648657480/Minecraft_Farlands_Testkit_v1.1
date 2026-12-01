@@ -11,6 +11,84 @@ import java.util.function.Supplier;
  */
 public final class FarProjection {
 
+    public static final boolean RAW_GENERATION =
+            Boolean.parseBoolean(System.getProperty("farlands.widegen.raw", "true"));
+
+    // Aquifer centers extend a chunk to the left and sample up to three further
+    // chunks away. Reserve that halo when selecting the signed int path.
+    private static final int GENERATION_HALO = 64;
+    private static final ThreadLocal<RawOrigin> RAW_ORIGIN = new ThreadLocal<>();
+
+    public record RawOrigin(int localBlockX, int localBlockZ, long blockX, long blockZ) {
+        public long x(int local) {
+            return Math.addExact(blockX, local - localBlockX);
+        }
+
+        public long z(int local) {
+            return Math.addExact(blockZ, local - localBlockZ);
+        }
+
+        public RawOrigin column(int x, int z) {
+            return new RawOrigin(x, z, x(x), z(z));
+        }
+    }
+
+    public static boolean outsideGenerationDomain(long minBlock) {
+        return minBlock < (long) Integer.MIN_VALUE + GENERATION_HALO
+                || minBlock > (long) Integer.MAX_VALUE - GENERATION_HALO - 15;
+    }
+
+    public static RawOrigin rawOrigin() {
+        return RAW_GENERATION ? RAW_ORIGIN.get() : null;
+    }
+
+    public static <T> T withRawOrigin(RawOrigin origin, Supplier<T> task) {
+        RawOrigin previous = RAW_ORIGIN.get();
+        RAW_ORIGIN.set(origin);
+        try {
+            return task.get();
+        } finally {
+            if (previous == null) {
+                RAW_ORIGIN.remove();
+            } else {
+                RAW_ORIGIN.set(previous);
+            }
+        }
+    }
+
+    public static <T> T generateRaw(RawOrigin origin, Supplier<T> task) {
+        if (!RawSamplerBridge.PRESENT) {
+            throw new IllegalStateException("[M5-lite] Running Minecraft jar is missing the raw sampler bridge");
+        }
+        return withRawOrigin(origin, task);
+    }
+
+    private static final class RawSamplerBridge {
+        private static final boolean PRESENT = present();
+
+        private static boolean present() {
+            try {
+                Class.forName("net.minecraft.world.level.levelgen.densityfunction.generator.NoiseFunction$Sampler",
+                        false, FarProjection.class.getClassLoader()).getDeclaredField("farlands$rawSamplerBridge");
+                com.mojang.logging.LogUtils.getLogger().info("[M5-lite] 26.3 raw sampler bridge active");
+                return true;
+            } catch (ReflectiveOperationException missing) {
+                return false;
+            }
+        }
+    }
+
+    /** Point-sampler bridge used on jars built without legacy P2. */
+    public static double rawSamplerX(int local) {
+        RawOrigin origin = rawOrigin();
+        return origin == null ? (double) local : (double) origin.x(local);
+    }
+
+    public static double rawSamplerZ(int local) {
+        RawOrigin origin = rawOrigin();
+        return origin == null ? (double) local : (double) origin.z(local);
+    }
+
     private FarProjection() {
     }
 
@@ -60,6 +138,10 @@ public final class FarProjection {
      * P2 patch not active), so default generation stays bit-identical.
      */
     public static double samplerX(int v) {
+        RawOrigin raw = rawOrigin();
+        if (raw != null) {
+            return (double) raw.x(v);
+        }
         GenerationOrigin origin = GENERATION_ORIGIN.get();
         if (origin == null) {
             return (double) v;
@@ -70,6 +152,10 @@ public final class FarProjection {
 
     /** Noise sampler Z; see {@link #samplerX(int)}. */
     public static double samplerZ(int v) {
+        RawOrigin raw = rawOrigin();
+        if (raw != null) {
+            return (double) raw.z(v);
+        }
         GenerationOrigin origin = GENERATION_ORIGIN.get();
         if (origin == null) {
             return (double) v;

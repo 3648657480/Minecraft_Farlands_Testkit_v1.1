@@ -19,10 +19,29 @@
 | **UI（G2 移植）** | **paused** | 边界：仅编译验证；客户端可启动但未逐屏点验 | `TitleScreenMixin` 等 |
 | **滑动原点 int 移植** | **paused** | 边界：房主 tick、列票据与存档地址适配已接入；重启条件：本机 JDK 25 运行 `:mod:compileJava` 并取得结果 | 两个独立 JDK 测试通过；已核对 26.3 缓存 JAR 的相关 int ABI 和 mixin 注册 |
 | **B1：帧传输** | **paused** | 边界：仅 FrameChange / FrameAck 和日志。重启条件：用户运行 `:mod:compileJava` 并安排游戏内收发验收 | 26.3 缓存 JAR 的 codec 与处理入口已用 javap 核对，变更 Java 源文件通过 JDK 25 javac 编译。实机预期：同 section 无发送；首次建立帧及 X/Y/Z 原点变化每次各广播一次；客户端逐包记录并回 ACK；错序只告警，写包失败只记录 |
-| **B3a：服务端切帧** | **paused** | 边界：运行时帧仍为零。重启条件：存档地址边界验收，补齐 POI、嵌套存档坐标与其余生成阶段的非零帧坐标入参。 | 见 B3a · 04 和 05。静止门与迁移尚未接入。 |
+| **B3a：服务端切帧** | **paused** | 边界：运行时帧保持零偏移。重启条件：明确绝对生成坐标的支持范围并验证采样覆盖，补齐嵌套存档坐标、POI 与实体 I/O，同步客户端坐标，并验证失败后的保存边界。 | B3a · 06–07 的 26.3 字节码审计确认末地采样、持久 tick 和帧同步的启用条件。 |
 | **B3a：存档地址边界** | **paused** | 边界：区块存档与持久票据地址已接入。重启条件：用户运行 `:mod:compileJava` 并安排游戏内存盘和重载验收 | JDK 25 独立编译、离线 Mixin 变换和存储探针通过。见 B3a · 05。 |
 | **B3a：X/Z 地址适配** | **paused** | 边界：从服务端运行时帧取得 X/Z 偏移，当前使用零偏移帧；Y 偏移固定为 0。重启条件：用户运行 `:mod:compileJava` 并安排实机注入验收。 | 26.3 JAR ABI 与 JDK 25 独立编译通过。独立验证了正负偏移、int/long 越界、G2S2 键、worker 上下文和自检开关。 |
 | **滑动原点坐标框架** | **closed** | 独立坐标转换已验收；玩家位置接入另轮立项 | JDK 21 编译并运行 `LocalFrameTest` 通过，覆盖 10,027 组方块坐标、负坐标对齐、int/long 越界及原点切换；`MovingOriginTest` 通过 |
+| **M5-lite：远域生成采样** | **paused** | 边界：代码、独立编译和离线验证完成。重启条件：用户运行 Gradle 并安排固定种子新世界验收。 | JDK 25、10 个 Mixin 目标和合成采样探针通过，见 M5-lite · 01。 |
+
+## M5-lite · 01：26.3 远域密度与表层
+
+- 完成条件与预期：固定种子、固定 X/Z 的新世界中，近域开关两档的区块指纹逐位相同，关闭后近远域均与旧路径相同。打开时，远域按绝对 X/Z 逐点采样 finalDensity，表层和含水层的噪声得到同一绝对坐标。以运行 JAR 版本、补丁标记、坐标与密度/高度/流体及表层指纹记录验收。本轮不跑游戏，Gradle 由用户运行。
+- 共享状态：在 HEAD d8c92ef，运行时帧仍为零，B3a 切帧保持暂停。26.3 Loom JAR（hash.452767092-v2）由生成 worker 创建同一 NoiseChunk，随后运行填充、表层和 carving；三个阶段共享其采样器。已有 P2 坐标上下文为线程局部，旧路由须保留。
+
+- 26.3 远域条件：运行时 X/Z 帧任一原点非零，或任一绝对区块起点落在闭区间 `[-2,147,483,584, 2,147,483,568]` 外。区间按 16 个区块内方块与两端 64 格采样余量计算。Aquifer 最远的表面探测为中心再向外 3 个区块，中心可位于本区块前一列。零帧读取宽 ChunkPos 的真实值。采样边界保持 long，传给噪声时转 double。Y 仍以本分支现有高度域为准。
+- 密度依据：`NoiseBasedChunkGenerator.buildTerrain → supplyAsync` 发布坐标，`doFill(NoiseChunk, ChunkAccess)` 读取 `NoiseRouter.finalDensity()` 后调用 `DensitySampler.Bound.sampleVolume(DensityVolume)`。`Bound` 的两个体积入口改用原版 `sampleVolumeNaive`，`InterpolatedFunction$Sampler.sampleValue(SamplerContext, int, int, int)` 直接调用 `input.sampleValue`。`WideSamplerPatch` 接入普通、XZ/XYZ shifted 和 ShiftB 的 X/Z 转 double 位置。旧 P2 体积路径及其原有 point X 行为在关闭 raw 时保留。补丁修订为 18。
+- 表层依据：`lambda$applyCarvingMask$0` 调用 `MaterialSystem.topMaterial(..., DensitySamplerSet, BlockPos, boolean): Optional`，由调用点用 `try/finally` 发布该列。正常地表构建沿用同一 worker 范围。`MaterialRuleContext$1/$2.getAsDouble()` 和 `MaterialSystem` 的九个 `Noise.get(DDD)F` 调用在远域取绝对 X/Z。
+- 含水层依据：26.3 的构造器收 `DensityVolume`，`computeSubstance(IIID)` 以 int 网格计算，并以 `BlockPos.asLong(III)` 暂存中心。旧 `AquiferLatticePatch` 的构造描述符已失配，旧 `AquiferContextPatch` 在此类只命中随机工厂桥。远域通过 `NoiseChunk` 的 `Aquifer.Config.create` 接入 64 格对齐的相对网格，继续用原版含水层；采样还原真实方块坐标或 16/64 格粗坐标。不同 int 坐标视图共用同一个 NoiseChunk 时关闭采样器的 int 键缓存。
+- 末地依据：26.3 内置 `end/islands` 将主岛径向密度交给 `DistanceToPointFunction$Sampler.sampleValue`，外岛交给 `EndIslandFunction$Sampler.sampleValue`。外岛按绝对 X/Z 除 8 计算，以 26.3 内核从 -100 起算；离线与原版私有 `getHeightValue(SimplexNoise, int, int)` 对过四组位型。内置路由的 gradient 与显式 slice 都只用 Y，自定义数据包的横轴 gradient 和 slice 本轮未迁移。
+- 改动文件：
+  - 坐标与 worker：`FarProjection.java`、`FrameCoordinates.java`、`WideIdentity.java`、`NoiseBasedChunkGeneratorWideOriginMixin.java`。
+  - 密度：`NoiseChunkWideMixin.java`、`DensitySamplerBoundWideMixin.java`、`InterpolatedDensitySamplerWideMixin.java`、`WideSamplerPatch.java`、`FarLandsPatcher.java`。
+  - 表层：`SurfaceWide.java`、`MaterialSystemRealCoordsMixin.java`、`MaterialRuleContextNoise2dMixin.java`、`MaterialRuleContextNoise3dMixin.java`。
+  - 含水层与末地：`FarAquiferHelper.java`、`AquiferWideSamplerMixin.java`、`EndIslandMath.java`、`EndIslandFunctionSamplerMixin.java`、`DistanceToPointSamplerWideMixin.java`。新增 Mixin 注册在 `farlands-world.mixins.json`。
+- 离线验收：JDK 25 `javac --release 21 -proc:none` 编译 206 个 Java 源文件；本机 26.3 上 10 个 Mixin 目标变换，通过 4 种噪声叶子双轴 ASM 调用检查。近域对原版、开和关均得 `0x41600000`；非零帧合成缓冲按预期为 `5/8/11/14`，恰好调用 4 次点采样。表层验证放缩与异常退出后的父作用域恢复；Aquifer 验证 16/64 格采样及正负接缝的 3×3 X/Z 网格。探针仅离线运行并清理，没有启动游戏。
+- 下一轮：先运行 `gradlew.bat :mod:compileJava` 并使用修订 18 的匹配 fork JAR。固定种子 1729，使用全新世界采集零帧近域开关 A/B 的区块指纹，然后单独比较 X/Z 的正负阈值及 int 接缝两侧，记录运行日志 `[M5-lite] 26.3 raw sampler bridge active`、finalDensity/高度/流体/表层指纹。非零帧继续用受控夹具验证，实际跨帧世界留待 B3a。
 
 ## B3a · 01：切帧前结构审计（`ac94ab6`）
 
@@ -71,6 +90,30 @@
 - 票据：`ServerChunkCache.<init>` 在偏移 144 绑定本维度的 `TicketStorage` 保存类型。编码先用 `packTickets(): List` 获取快照，再转换绝对列；读取先换算回局部列，再调用 `fromPacked(List): TicketStorage`。int 域保留原版 `chunk_pos` int 数组，超出 int 时以 `{x: long, z: long}` 表示。普通保存与 flush 都在调用线程编码快照，普通保存的文件写入异步，原版调用没有静止门。
 - 结果：JDK 25 独立编译 171 个 Java 源文件；八个目标类的离线 Mixin 变换和 `fromPacked` 静态桥验证通过。临时数据从局部 `(9,4)` 命中绝对 `(32,-1)` 对应的 `r.1.-1.mca` 槽 992；远域 `(5000000009,-3999999996)` 反复替换一个 `.g2c` 文件，缺失返回空，全部 NBT 元数据和 Y 往返正确。验证了两轴阈值、字节不匹配报错、旧 G2S1/G2S2 section 容器测试和 int/long 持久票据往返。默认自检实测 `[Frame] storage ok n=100 written=100 region=50 sidecar=50`，显式 `false` 无该日志。
 - 范围与后续：普通列的 G2 双写已移除。G1S1 仍负责既有远 Y 窗口。完整区块读取使用 `.g2c`，既有 `.g2s` 缺少恢复完整区块所需的状态和元数据，未作迁移。只转换区块列键和 NBT 顶层 `xPos/zPos`，块实体、计划 tick、结构等嵌套坐标的跨帧重定位留在切帧前置工作中。Gradle 和游戏内验收待跑。
+
+## B3a · 06：X/Z 同 tick 切帧的启用边界（`d8c92ef`，2026-12-01）
+
+- 完成条件与预期：单人集成服务端、和平难度，该 level 只有房主一个实体，Y 偏移固定为 0。另有实体或旧帧工作时保持旧帧、累计 `deferred`、下一 tick 重试，连续第 101 次告警一次。静止时同 tick 依次迁移房主位置、包围盒和插值历史，三张 ChunkMap 表和 holder/chunk 身份，距离与票据索引，最后清理并计数光照、POI、方块与流体计划 tick。验收须包含 Gradle 编译和固定种子新世界的版本标记、推迟与切帧日志、三列键断言及保存重进。用户已确认 X/Z 地址适配实机累计 4000 次换算。本轮只查源码与本工作树的 26.3 Loom JAR（`hash.452767092-v2`）。
+- 静止门字节码：`ChunkMap.pendingUnloads`、`unloadQueue`、`pendingGenerationTasks` 判空，`activeChunkWrites.get() == 0`，`worldgenTaskDispatcher.hasWork() == false`。`ChunkTaskDispatcher.hasWork()` 只检查调度器和优先队列，另查 `GenerationChunkHolder.task`、`futures`、`generationRefCount`、`generationSaveSyncFuture` 以及 `ChunkHolder.getSaveSyncFuture()`。`ServerLevel.getAllEntities()` 最终读 `LevelEntityGetterAdapter.visibleEntities`，还需查实体段及待回收/待加载状态，光照和 POI 也各有独立队列。
+- 迁移字节码：`updatingChunkMap`、`visibleChunkMap`、`pendingUnloads` 均为 `Long2ObjectLinkedOpenHashMap`。两个身份字段为 `GenerationChunkHolder.pos` 与 `ChunkAccess.chunkPos`，均是 `protected final ChunkPos`，计划以 `@Shadow @Final @Mutable` 写入。`Entity.setPosRaw` 写 `position`、`blockPosition`、`chunkPosition` 后立即调用 `levelCallback.onMove()`，`Entity.setPos` 另重算包围盒。`DistanceManager.runAllUpdates` 还消费距离传播、holder future 更新及票据释放状态。`TicketStorage` 的两张表为 `tickets` 与 `deactivatedTickets`。迁移需同时维护相应派生索引。
+- 运行时反例：`LevelChunk.getBlockEntity(BlockPos, EntityCreationType)` 直接查 `blockEntities` 与 `pendingBlockEntities`。`LevelChunk$BoundTickingBlockEntity.tick` 继续从块实体取 `getBlockPos()` 查询状态。例：绝对 X=160 的箱子在 X 原点加一段后应由局部 X=144 查询，单改 chunk/holder 身份会留下 X=160 的箱子键。箱子不参与 `getAllEntities()`，即使房主唯一且队列全部排空也会触发。B3a · 05 的顶层 NBT 转换也无法补齐这些键、块实体位置与结构数据。
+- I/O 与后续生成反例：`SectionStorage.tryRead` 和 `writeChunk` 分别在偏移 18 和 51 将输入列直接交给 POI 的 `SimpleRegionStorage`。`EntityStorage.loadEntities` 在偏移 29 同样按输入列读实体文件。清缓存后仍会访问旧帧下的另一绝对列。`MaterialSystem.buildSurface` 在偏移 11、18、25 用 `ChunkAccess.getPos()` 的局部列取区块起点，现有绝对坐标适配作用于 `buildTerrain` worker。静止门只约束切换时已有的工作，后续 POI/实体加载及地表生成仍会使用错位的输入。存档重进也需明确房主位置的边界，`Entity.saveWithoutId` 写当前 `position()`，`MovingOriginStorage` 当前只持久化跟踪原点。
+- 失败处理：选同 tick 回滚。进入写阶段前准备可恢复的旧状态，全部步骤和抽样通过后再发布运行时帧与 epoch。失败恢复旧状态后抛错。若恢复无法完成，需要明确禁止保存受影响的玩家与维度后才能启用。`MinecraftServer.runServer` 在崩溃后仍调用 `stopServer`，后者调用 `PlayerList.saveAll` 及 `saveAllChunks`，仅抛错会让半迁移状态进入保存路径。本轮未接入迁移或回滚。
+- 自检与日志口径：在实际重键结果中抽最多 3 个 chunk，逐轴断言 `新局部键 + delta == 旧局部键`，失败异常带 epoch、delta 和新旧键。成功或失败均使用 `[Frame] switch epoch=N delta=(dx,0,dz) ms=T chunks=C tickets=K lightCleared=L poiCleared=P ticksCleared=X deferred=D ok=true/false`。
+- B3b：现有 `ClientPacketListenerFrameMixin` 记录后立即回 ACK，原版 `ServerGamePacketListenerImpl.handleMovePlayer` 继续读取包中的 X/Z。服务端按新帧发 chunk 后，客户端须在同一帧边界同步应用玩家位置、chunk 缓存及渲染，再回 ACK。用单轴跨段验证旧帧移动包与待发区块的处理。服务端坐标边界和失败恢复验证是启用条件。
+- 结果：运行时帧保持零偏移，未接入切帧代码。未运行 Gradle 或启动游戏。
+
+## B3a · 07：全量重标记的阻塞审计（`d8c92ef`，2026-12-01）
+
+- 完成条件与预期证据：单人集成服、和平、实体段内只有房主。旧帧工作在途或任一数据预检未通过时，旧帧继续运行且 `deferred++`。全部可迁移时在同一 tick 完成 X/Z 重标记。验收需要 Gradle 编译，以及固定种子新世界的版本标记、推迟与切帧日志、三列与一个块实体的键断言、同列保存重进和故障注入回滚。共享状态核对使用本工作树的 26.3 Loom JAR（`hash.452767092-v2`）及 JDK 25 `javap -p -s -c`。
+- 生成阻塞：`NoiseBasedChunkGenerator.lambda$buildTerrain$0` 在偏移 286 调用 `buildSurface`，因此地表已在捕获绝对原点的 worker 上。现有 `FarProjection` 上下文只是提供绝对值，`NoiseBasedChunkGenerator.chunkVolume` 仍用 `getMinBlockX/Z(): int` 构造 `DensityVolume(IIIIII)`。末地的 `EndIslandFunction$Sampler.sampleVolume` 从该 volume 读 int X/Z，`sampleValue` 于偏移 7、12 做整数除法，再把两个 int 交给 `getHeightValue`。该 sampler 不在可选 `WideSamplerPatch` 的目标中。绝对列 X=134217728 与 X=-134217728 的方块起点分别为 2147483648 与 -2147483648，转换到 int 均为 -2147483648。B3a · 05 的存档地址能区分二者，这条生成路径不能。在现有适配和密度栈约束下，按原定范围启用会把不同绝对列交给同一个末地采样输入。
+- 地表调用：`MaterialSystem.buildSurface` 在偏移 11、18、25 读 chunk 列和两个 int 方块起点，随后把坐标交给 `BiomeManager.getBiome`（279）和 `MaterialRuleContext.updateXZ`（359）。其内部 `BlockColumn` 仍用位置读写原 chunk。现有 `MaterialSystemRealCoordsMixin` 依赖已退役的 `isEpochActive()`，因此 worker 携带绝对原点并未覆盖这些调用。生成恢复时需验证采样用的绝对输入和区块查询使用的局部坐标。
+- 块实体与区块存档：`LevelChunk.getBlockEntity(BlockPos, EntityCreationType)` 在偏移 5、23 分别用 `BlockPos` 查 `blockEntities` 和取出 `pendingBlockEntities`，`tickersInLevel` 也用 `BlockPos` 作键，`BoundTickingBlockEntity.tick` 从 `BlockEntity.worldPosition` 经 getter 取位置查状态。按 `-delta * 16` 平移的还有子类型引用，例如 `TheEndGatewayBlockEntity.saveAdditional/loadAdditional` 序列化并读回 `exit_portal`。区块 NBT 还带结构起点、边界框与引用。B3a · 05 只转换顶层 `xPos/zPos`，需明确嵌套持久坐标及读回规则。
+- POI 与实体：`SectionStorage` 有 `storage`、`loadedChunks`、`dirtyChunks`、`pendingLoads`，创建与解包时把 section 键捕获到脏回调。`PoiRecord.pack` 保存内部 `BlockPos` 和剩余票数。`tryRead/writeChunk` 分别在偏移 18、51 将列原样传给 region I/O。`EntitySectionStorage` 有 `sections` 和 `sectionIds`，`PersistentEntitySectionManager$Callback` 保存 `currentSectionKey`，`ChunkMap$TrackedEntity` 保存独立的 `lastSectionPos`。`EntityStorage.loadEntities/storeEntities` 需要绝对槽位并处理内部 `Position` 与实体坐标。房主的 `Pos` 另经 `PlayerDataStorage.save → saveWithoutId` 保存，现有原点文件只存跟踪原点。清理这些容器会丢掉未落盘内容，旧磁盘副本无法恢复最新状态。
+- 计划 tick：`LevelChunk.getTicksForSerialization` 在偏移 9、17 对方块、流体两类容器调用 `LevelChunkTicks.pack(long)`，该方法同时取 `pendingTicks` 和 `tickQueue`。`SerializableChunkData.copyOf` 在偏移 467 打包并写入 `block_ticks` / `fluid_ticks`。两类都不能整表清空，磁盘可能缺最新条目，也可能还有已执行的历史条目。可丢的是一次执行机会。应保留条目、触发时间、优先级和顺序，平移条目位置并重键 `LevelTicks.allContainers`、`nextTickForContainer`，同时验证本 tick 的临时执行队列为空。
+- 静止门依据：`ChunkMap.pendingUnloads/unloadQueue/pendingGenerationTasks` 为空，`activeChunkWrites.get() == 0`，`worldgenTaskDispatcher.hasWork() == false`。`GenerationChunkHolder.task` 为空、`futures` 中非空项已完成、`generationRefCount == 0`、`generationSaveSyncFuture` 与 `ChunkHolder.getSaveSyncFuture()` 已完成。还需确认光照与 POI I/O 没有旧帧工作，实体管理器无待卸载、`PENDING` 加载及 `loadingInbox`，并遍历实体段核对唯一对象为房主。
+- 回滚、自检和同步：预检与旧状态快照先于写阶段，回滚恢复旧状态后才抛错。`MinecraftServer.runServer` 的异常路径调用 `stopServer`，后者在偏移 68、231 调用 `PlayerList.saveAll` 和 `saveAllChunks`。成功发布新帧前，从实际新索引抽样，逐轴检查三列 `新键 + delta == 旧键`，块实体按方块坐标检查 `新键 + 16 * delta == 旧键`。现有 Frame ACK 只确认收包，`ClientboundLevelChunkWithLightPacket` 用当前 chunk 键编码，`handlePlayerAction` 直接消费客户端包里的旧 `BlockPos`。服务端直接发布新帧缺少同步边界。目标日志为 `[Frame] switch epoch=N delta=(dx,0,dz) ms=T chunks=C be=B poi=P entities=E ticks=X deferred=D ok=true/false`。
+- 结果：全量重标记暂停。本轮仅记录字节码证据，未接入静止门、迁移、回滚、自检或日志。未修改运行时代码、未清理数据、未运行 Gradle 或游戏。
 
 ## 探针/调试件清单（非交付物）
 
