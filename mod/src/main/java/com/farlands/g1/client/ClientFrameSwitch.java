@@ -2,6 +2,7 @@ package com.farlands.g1.client;
 
 import com.farlands.g1.net.FrameAckPayload;
 import com.farlands.g1.net.FrameChangePayload;
+import com.farlands.g1.window.FrameCoordinates;
 import com.farlands.g1.window.FrameSwitch;
 import com.farlands.g1.window.MovingOrigin.Address;
 import com.mojang.logging.LogUtils;
@@ -11,6 +12,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.math.BigInteger;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Queue;
@@ -43,6 +45,7 @@ public final class ClientFrameSwitch {
 
     private record Pending(PacketProcessor processor, ClientPacketListener listener, ClientLevel level,
                            FrameChangePayload payload) {}
+    private record Slot(int index, LevelChunk chunk) {}
     private record Column(LevelChunk chunk, ChunkPos shifted, boolean canonical) {}
 
     private ClientFrameSwitch() {}
@@ -91,7 +94,7 @@ public final class ClientFrameSwitch {
         var level = pending.level();
         int chunks = 0;
         int entities = 0;
-        int discarded = 0;
+        int dropped = 0;
         boolean ok = false;
         try {
             var origin = new Address(new BigInteger(packet.originX()), new BigInteger(packet.originY()),
@@ -124,7 +127,21 @@ public final class ClientFrameSwitch {
             entities = loaded.size() + 1;
             // Pre-marker light tasks capture old coordinates. Finish them before publishing.
             frameLevel.farlands$drainFrameLightUpdates();
-            discarded = rekeyChunkCache(level, cache, dx, dz);
+            var missing = rekeyChunkCache(level, cache, dx, dz);
+            dropped = missing.size();
+            if (!missing.isEmpty()) {
+                var server = minecraft.getSingleplayerServer();
+                var dimension = level.dimension();
+                var oldFrame = new FrameCoordinates(previous.origin());
+                var absolute = missing.stream()
+                        .map(pos -> oldFrame.absoluteChunk(pos.x(), pos.z())).toList();
+                server.execute(() -> {
+                    var serverLevel = server.getLevel(dimension);
+                    if (serverLevel instanceof FrameSwitch.ResendAccess access) {
+                        access.farlands$requestFrameResends(absolute);
+                    }
+                });
+            }
             chunks = cache.getLoadedChunksCount();
 
             frameLevel.farlands$setFrame(new ClientFrameLevel.State(packet.epoch(), origin));
@@ -149,9 +166,9 @@ public final class ClientFrameSwitch {
             throw new IllegalStateException("[Frame] client apply failed epoch=" + packet.epoch()
                     + " origin=(" + x + "," + y + "," + z + ")", failure);
         } finally {
-            LOGGER.info("[Frame] client apply epoch={} origin=({},{},{}) ms={} chunks={} discarded={} entities={} ok={}",
+            LOGGER.info("[Frame] client apply epoch={} origin=({},{},{}) ms={} chunks={} dropped={} entities={} ok={}",
                     packet.epoch(), x, y, z, (System.nanoTime() - start) / 1_000_000,
-                    chunks, discarded, entities, ok);
+                    chunks, dropped, entities, ok);
         }
     }
 
@@ -170,38 +187,51 @@ public final class ClientFrameSwitch {
         entity.getPositionCodec().setBase(base.add(bx, 0, bz));
     }
 
-    private static int rekeyChunkCache(ClientLevel level, ClientChunkCache cache, int dx, int dz)
+    private static List<ChunkPos> rekeyChunkCache(ClientLevel level, ClientChunkCache cache, int dx, int dz)
             throws ReflectiveOperationException {
         Object storage = read(cache, "storage");
         int centerX = Math.subtractExact((int) read(storage, "viewCenterX"), dx);
         int centerZ = Math.subtractExact((int) read(storage, "viewCenterZ"), dz);
         int range = (int) read(storage, "viewRange");
         var slots = chunkSlots(storage);
-        var destinations = new Column[slots.length()];
-        var discarded = new ArrayList<LevelChunk>();
+        // A: Hold every occupied slot before changing the ring or any chunk position.
+        var snapshot = new ArrayList<Slot>();
         for (int i = 0; i < slots.length(); i++) {
             var chunk = slots.get(i);
-            if (chunk == null) {
-                continue;
+            if (chunk != null) {
+                snapshot.add(new Slot(i, chunk));
             }
+        }
+
+        var destinations = new Column[slots.length()];
+        var dropped = new LinkedHashMap<ChunkPos, LevelChunk>();
+        for (var entry : snapshot) {
+            var chunk = entry.chunk();
             var pos = chunk.getPos();
-            if (!chunk.getBlockEntitiesPos().isEmpty()) {
-                // A block entity has its own position and registration in the level.
-                discarded.add(chunk);
+            long x = (long) pos.x() - dx;
+            long z = (long) pos.z() - dz;
+            if (!chunk.getBlockEntitiesPos().isEmpty()
+                    || x != (int) x || z != (int) z) {
+                dropped.putIfAbsent(pos, chunk);
                 continue;
             }
-            var shifted = new ChunkPos(Math.subtractExact(pos.x(), dx), Math.subtractExact(pos.z(), dz));
+            var shifted = new ChunkPos((int) x, (int) z);
             int target = slotIndex(shifted, range);
             var collision = destinations[target];
-            boolean canonical = slotIndex(pos, range) == i;
-            // Vanilla packet insertion puts the current data in its canonical ring slot.
+            boolean canonical = slotIndex(pos, range) == entry.index();
+            // Prefer the old canonical slot when two entries map to the same ring index.
             if (collision == null || (canonical && !collision.canonical())) {
                 destinations[target] = new Column(chunk, shifted, canonical);
                 if (collision != null && collision.chunk() != chunk) {
-                    discarded.add(collision.chunk());
+                    dropped.putIfAbsent(collision.chunk().getPos(), collision.chunk());
                 }
             } else if (collision.chunk() != chunk) {
-                discarded.add(chunk);
+                dropped.putIfAbsent(pos, chunk);
+            }
+        }
+        for (var column : destinations) {
+            if (column != null) {
+                dropped.remove(column.chunk().getPos());
             }
         }
 
@@ -212,12 +242,11 @@ public final class ClientFrameSwitch {
             entities.stopTicking(ChunkPos.unpack(key));
         }
         var light = cache.getLightEngine();
-        for (LevelChunk chunk : discarded) {
-            // Every tracked loss is already in the server's frame resend queue.
+        for (LevelChunk chunk : dropped.values()) {
             level.unload(chunk);
             removeColumnLight(level, light, chunk.getPos());
         }
-        if (!discarded.isEmpty()) {
+        if (!dropped.isEmpty()) {
             light.runLightUpdates();
         }
         FrameSwitch.rekeyClientLighting(light, dx, dz);
@@ -232,11 +261,18 @@ public final class ClientFrameSwitch {
                 .forEach(value -> ((BlockTintCache) value).invalidateAll());
         Field position = field(ChunkAccess.class, "chunkPos");
         Method added = storageMethod(storage, "onChunkAdded", LevelChunk.class);
+        Field chunkCount = field(storage.getClass(), "chunkCount");
+
+        // B: Empty the entire ring while the snapshot and plan retain the chunks.
+        for (int i = 0; i < slots.length(); i++) {
+            slots.set(i, null);
+        }
+
+        // C: Install the winners at their new keys.
         int count = 0;
         for (int i = 0; i < destinations.length; i++) {
             var column = destinations[i];
             if (column == null) {
-                slots.set(i, null);
                 continue;
             }
             position.set(column.chunk(), column.shifted());
@@ -245,9 +281,9 @@ public final class ClientFrameSwitch {
             entities.startTicking(column.shifted());
             count++;
         }
-        field(storage.getClass(), "chunkCount").setInt(storage, count);
+        chunkCount.setInt(storage, count);
         cache.updateViewCenter(centerX, centerZ);
-        return discarded.size();
+        return List.copyOf(dropped.keySet());
     }
 
     @SuppressWarnings("unchecked")

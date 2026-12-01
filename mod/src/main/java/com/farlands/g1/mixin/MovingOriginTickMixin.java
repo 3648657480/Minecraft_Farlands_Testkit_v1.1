@@ -35,7 +35,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(ServerLevel.class)
-public class MovingOriginTickMixin implements FrameCoordinates.Access {
+public class MovingOriginTickMixin implements FrameCoordinates.Access, FrameSwitch.ResendAccess {
     @Unique private static final Logger FARLANDS_MOVING_ORIGIN_LOGGER = LogUtils.getLogger();
     @Unique private static final int FARLANDS_MIN_WINDOW_RADIUS = 8;
     @Unique private static final int FARLANDS_ORIGIN_HYSTERESIS = 2;
@@ -74,6 +74,13 @@ public class MovingOriginTickMixin implements FrameCoordinates.Access {
     @Override
     public FrameCoordinates farlands$runtimeFrame() {
         return farlands$runtimeFrame;
+    }
+
+    @Override
+    public void farlands$requestFrameResends(List<FrameCoordinates.AbsoluteChunk> columns) {
+        if (farlands$chunkResends != null) {
+            farlands$chunkResends.request((ServerLevel) (Object) this, columns);
+        }
     }
 
     @Inject(method = "tick(Ljava/util/function/BooleanSupplier;)V", at = @At("HEAD"))
@@ -117,7 +124,6 @@ public class MovingOriginTickMixin implements FrameCoordinates.Access {
                 && Math.abs((long) dz) <= FARLANDS_ORIGIN_HYSTERESIS) {
             return;
         }
-        long startedAt = System.nanoTime();
         var reason = new StringBuilder();
         if (!FrameSwitchGate.isQuiet(level, reason) || !FrameSwitch.hasSamples(level)
                 || (FARLANDS_CLIENT_APPLY && !FrameSwitchGate.isLightQuiet(level))) {
@@ -130,7 +136,7 @@ public class MovingOriginTickMixin implements FrameCoordinates.Access {
                 BigInteger.valueOf(absolute.z()));
         var nextFrame = new FrameCoordinates(origin);
         long nextEpoch = Math.incrementExact(farlands$frameEpoch);
-        int chunks = FrameSwitch.migrate(level, owner, dx, dz, nextEpoch, farlands$switchDeferred, startedAt,
+        var migration = FrameSwitch.migrate(level, owner, dx, dz, nextEpoch, farlands$switchDeferred,
                 radius, FARLANDS_CLIENT_APPLY, () -> {
                     farlands$frameEpoch = nextEpoch;
                     farlands$runtimeFrame = nextFrame;
@@ -139,9 +145,15 @@ public class MovingOriginTickMixin implements FrameCoordinates.Access {
         if (FARLANDS_CLIENT_APPLY) {
             FrameSwitch.updateTrackingCenter(level, owner);
         }
-        int queued = farlands$chunkResends == null ? 0 : farlands$chunkResends.refresh(level, dx, dz);
-        FrameSwitch.logSwitch(nextEpoch, dx, dz, startedAt, chunks, farlands$switchDeferred,
-                true, radius, queued);
+        int queued = 0;
+        long resend = 0;
+        if (farlands$chunkResends != null) {
+            long start = System.nanoTime();
+            queued = farlands$chunkResends.refresh(level, dx, dz);
+            resend = System.nanoTime() - start;
+        }
+        FrameSwitch.logSwitch(nextEpoch, dx, dz, migration, farlands$switchDeferred,
+                true, radius, queued, resend);
     }
 
     @Unique

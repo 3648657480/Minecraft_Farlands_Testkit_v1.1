@@ -19,6 +19,7 @@ import java.util.Deque;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.function.LongUnaryOperator;
 import net.minecraft.core.BlockPos;
@@ -47,7 +48,17 @@ public final class FrameSwitch {
     private final Deque<Runnable> undo = new ArrayDeque<>();
     private final List<Runnable> writes = new ArrayList<>();
     private final List<Runnable> checks = new ArrayList<>();
+    private final long[] elapsed = new long[Phase.values().length];
+    private Phase phase;
     private int chunkCount;
+
+    private enum Phase { MAPS, TICKETS, ENT, LIGHT }
+
+    public record Migration(int chunks, long maps, long tickets, long ent, long light) {}
+
+    public interface ResendAccess {
+        void farlands$requestFrameResends(List<FrameCoordinates.AbsoluteChunk> columns);
+    }
 
     private FrameSwitch(int dx, int dz) {
         this.dx = dx;
@@ -63,22 +74,24 @@ public final class FrameSwitch {
                 || !map(tickets, "deactivatedTickets").isEmpty());
     }
 
-    public static int migrate(ServerLevel level, ServerPlayer owner, int dx, int dz, long epoch,
-            long deferred, long startedAt, int radius, boolean clientApply, Runnable publish) {
+    public static Migration migrate(ServerLevel level, ServerPlayer owner, int dx, int dz, long epoch,
+            long deferred, int radius, boolean clientApply, Runnable publish) {
         FrameSwitch transaction = new FrameSwitch(dx, dz);
         try {
-            transaction.player(owner);
-            transaction.sections(level, owner);
-            transaction.chunks(level);
-            transaction.tickets(level);
+            transaction.prepare(Phase.ENT, () -> {
+                transaction.player(owner);
+                transaction.sections(level, owner);
+            });
+            transaction.prepare(Phase.MAPS, () -> transaction.chunks(level));
+            transaction.prepare(Phase.TICKETS, () -> transaction.tickets(level));
             if (clientApply) {
-                transaction.lighting(level.getChunkSource().getLightEngine());
-                transaction.chunkTracking(owner);
+                transaction.prepare(Phase.LIGHT, () -> transaction.lighting(level.getChunkSource().getLightEngine()));
+                transaction.prepare(Phase.MAPS, () -> transaction.chunkTracking(owner));
             }
             transaction.writes.forEach(Runnable::run);
             transaction.checks.forEach(Runnable::run);
             publish.run();
-            return transaction.chunkCount;
+            return transaction.migration();
         } catch (RuntimeException | Error failure) {
             while (!transaction.undo.isEmpty()) {
                 try {
@@ -89,16 +102,44 @@ public final class FrameSwitch {
                     }
                 }
             }
-            logSwitch(epoch, dx, dz, startedAt, transaction.chunkCount, deferred, false, radius, 0);
+            logSwitch(epoch, dx, dz, transaction.migration(), deferred, false, radius, 0, 0);
             throw failure;
         }
     }
 
-    public static void logSwitch(long epoch, int dx, int dz, long startedAt, int chunks,
-            long deferred, boolean ok, int radius, int resend) {
-        LOGGER.info("[Frame] switch epoch={} delta=({},0,{}) ms={} chunks={} radius={} resend={} ok={} deferred={}",
-                epoch, dx, dz, (System.nanoTime() - startedAt) / 1_000_000,
-                chunks, radius, resend, ok, deferred);
+    private Migration migration() {
+        return new Migration(chunkCount, elapsed[Phase.MAPS.ordinal()], elapsed[Phase.TICKETS.ordinal()],
+                elapsed[Phase.ENT.ordinal()], elapsed[Phase.LIGHT.ordinal()]);
+    }
+
+    private void prepare(Phase phase, Runnable action) {
+        this.phase = phase;
+        measure(phase, action);
+    }
+
+    private void measure(Phase phase, Runnable action) {
+        long start = System.nanoTime();
+        try {
+            action.run();
+        } finally {
+            elapsed[phase.ordinal()] += System.nanoTime() - start;
+        }
+    }
+
+    private void check(Runnable action) {
+        Phase current = phase;
+        checks.add(() -> measure(current, action));
+    }
+
+    public static void logSwitch(long epoch, int dx, int dz, Migration migration,
+            long deferred, boolean ok, int radius, int queued, long resend) {
+        long total = migration.maps() + migration.tickets() + migration.ent() + migration.light();
+        LOGGER.info(String.format(Locale.ROOT,
+                "[Frame] switch epoch=%d delta=(%d,0,%d) ms=%.2f [maps=%.2f tickets=%.2f ent=%.2f light=%.2f resend=%.2f]"
+                        + " radius=%d chunks=%d ok=%b queued=%d deferred=%d",
+                epoch, dx, dz, total / 1e6, migration.maps() / 1e6, migration.tickets() / 1e6,
+                migration.ent() / 1e6, migration.light() / 1e6, resend / 1e6,
+                radius, migration.chunks(), ok, queued, deferred));
     }
 
     public static void updateTrackingCenter(ServerLevel level, ServerPlayer owner) {
@@ -167,6 +208,19 @@ public final class FrameSwitch {
             shifted.addAll(visible);
             pending = shifted;
             return pending.size();
+        }
+
+        public void request(ServerLevel level, List<FrameCoordinates.AbsoluteChunk> columns) {
+            var frame = FrameCoordinates.of(level);
+            for (var column : columns) {
+                ChunkPos position;
+                try {
+                    position = new ChunkPos(frame.localChunkX(column.x()), frame.localChunkZ(column.z()));
+                } catch (ArithmeticException outsideFrame) {
+                    continue;
+                }
+                pending.add(position);
+            }
         }
 
         public void drain(ServerLevel level, long epoch) {
@@ -311,7 +365,7 @@ public final class FrameSwitch {
         SectionPos trackedPosition = (SectionPos) field(tracked, "lastSectionPos");
         set(tracked, "lastSectionPos", SectionPos.of(shiftSection(trackedPosition.asLong())));
 
-        checks.add(() -> {
+        check(() -> {
             long actual = (long) field(callback, "currentSectionKey");
             SectionPos current = SectionPos.of(actual);
             SectionPos previous = SectionPos.of(oldKey);
@@ -359,7 +413,7 @@ public final class FrameSwitch {
             if (chunk == null) {
                 continue;
             }
-            checks.add(() -> {
+            check(() -> {
                 long actual = chunk.getPos().pack();
                 require(updating.get(actual) == holder && holder.getPos().pack() == actual,
                         "chunk index", oldKey, actual);
@@ -386,7 +440,7 @@ public final class FrameSwitch {
         long newKey = shiftColumn(oldKey);
         rekey(active, this::shiftColumn);
         rekey(inactive, this::shiftColumn);
-        checks.add(() -> {
+        check(() -> {
             require(sample.get(newKey) == ticketList, "ticket index", oldKey, newKey);
             for (var current : sample.long2ObjectEntrySet()) {
                 if (current.getLongKey() == newKey) {
@@ -462,9 +516,14 @@ public final class FrameSwitch {
     }
 
     private void change(Runnable apply, Runnable restore) {
+        Phase current = phase;
         writes.add(() -> {
             undo.push(restore);
-            apply.run();
+            if (current == null) {
+                apply.run();
+            } else {
+                measure(current, apply);
+            }
         });
     }
 }
