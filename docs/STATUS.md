@@ -22,11 +22,20 @@
 | **B3a：服务端切帧** | **paused** | 边界：干净超平坦区域的四步事务由 `-Dfarlands.frame.cleanSwitch=true` 启用，默认零帧。重启条件：用户运行 Gradle，再安排固定种子新世界和版本标记的验收。客户端与其余坐标索引待后续范围。 | B3a · 10 的 JDK 25 独立编译和离线键换算、回滚夹具通过。 |
 | **B3b · 02：切帧光照** | **paused** | 服务端光照迁移与同 tick 重发已通过离线验证。重启条件：安排带运行版本标记的固定种子新世界验收。 | 两份 26.3 Loom JAR 上 JDK 25 编译及光照读值、包数据、重叠键和回滚夹具通过。 |
 | **B3b · 03：窗口半径、切帧滞回与重发预算** | **paused** | 边界：代码和离线验证已完成；重启条件：用户运行 Gradle，并用带版本标记的固定种子新世界核对视野、切帧频率与补发日志 | 两份 26.3 Loom JAR 上 JDK 25 编译及现有窗口测试通过 |
-| **B3b：客户端应用帧** | **paused** | 边界：单机干净超平坦的原地重键、追踪中心更新和补发已实现。重启条件：用户运行 Gradle，再以固定种子新世界做高速飞行验收。 | B3b · 04 与门槛①均通过两份 26.3 Loom JAR 的 JDK 25 独立编译，门槛①待静止切帧点验。 |
+| **B3b：客户端应用帧** | **paused** | 边界：单机干净超平坦的原地重键、追踪中心、补发和渲染平移已实现。重启条件：用户运行 Gradle，再安排有版本标记的固定种子新世界，检查静止切帧及高速飞行。 | 门槛①、②通过两份 26.3 Loom JAR 的 JDK 25 独立编译。门槛②通过环形槽位及八叉树离线检查，待实机验收。 |
 | **B3a：存档地址边界** | **paused** | 边界：区块存档与持久票据地址已接入。重启条件：用户运行 `:mod:compileJava` 并安排游戏内存盘和重载验收 | JDK 25 独立编译、离线 Mixin 变换和存储探针通过。见 B3a · 05。 |
 | **B3a：X/Z 地址适配** | **paused** | 边界：从服务端运行时帧取得 X/Z 偏移，当前使用零偏移帧；Y 偏移固定为 0。重启条件：用户运行 `:mod:compileJava` 并安排实机注入验收。 | 26.3 JAR ABI 与 JDK 25 独立编译通过。独立验证了正负偏移、int/long 越界、G2S2 键、worker 上下文和自检开关。 |
 | **滑动原点坐标框架** | **closed** | 独立坐标转换已验收；玩家位置接入另轮立项 | JDK 21 编译并运行 `LocalFrameTest` 通过，覆盖 10,027 组方块坐标、负坐标对齐、int/long 越界及原点切换；`MovingOriginTest` 通过 |
 | **M5-lite：远域生成采样** | **paused** | 边界：代码、独立编译和离线验证完成。重启条件：用户运行 Gradle 并安排固定种子新世界验收。 | JDK 25、10 个 Mixin 目标和合成采样探针通过，见 M5-lite · 01。 |
+
+## B3b · 门槛②：渲染切帧
+
+- 完成条件：纯 X/Z 切帧保留重叠 RenderSection、网格、dispatcher 与遮挡图，平移渲染原点和坐标索引。预期稳定窗口内无待重编译段时 rebuilt=0，关闭 renderShift 恢复原重载。验收证据为 26.3 javap、JDK 25 编译和用户安排的实机画面及日志。
+- 共享状态（HEAD 62f08c8）：客户端在包队列帧边界重键区块与光照。渲染环形索引以坐标取模，遮挡图有异步全量任务；dispatcher 编译任务持旧帧区域，提取器另有脏段环。
+- 实现：`ClientRenderShift` 将 X/Z 局部坐标减去帧差，平移渲染环、脏段环、遮挡等待键及八叉树分支边界。保留 RenderSection.index 与遮挡图数组下标。相机排序基准和捕获视锥同步平移。默认开启 `farlands.frame.renderShift`，关闭则走原重载。
+- 26.3 字节码：`RenderSection.setSectionNode` 在 1 调用 reset，在 6 写 sectionNode，在 44 写 renderOrigin，在 81 写 bb。`RotatingSectionStorage.getValue(III)` 在 25/36 对 X/Z 取模，`getSectionIndex` 在 14 完成线性下标；迭代器 hasNext 在 11–14 用 length-1，平移用完整 forEach。`SectionToNodeMap.get` 在 1 读 index，`Octree.Branch.visitNodes` 在 9–12 读取绝对包围盒。
+- 工作队列：`runTask` 在 67 调用 doTask、76 标记完成，两处提交入口都受 worker 门控制。`CompileTask.doTask` 在 18 读 sectionNode，85 读创建时捕获的 region，100 编译；旧帧待执行任务改按新坐标标脏。原网格继续绘制。仅丢失列的 section 重置；丢列导致遮挡拓扑变化时请求原版异步图更新，旧图继续使用至发布。
+- 验收：JDK 25 对两份 26.3 Loom JAR 独立编译通过，离线验证半径 0/2/7、负坐标、跨环宽、零差值及连续平移的槽位身份，并验证八叉树根和分支包围盒原地平移。探针已移除。Gradle 由用户运行，实机画面与日志待验收。
 
 ## M5-lite · 01：26.3 远域密度与表层
 

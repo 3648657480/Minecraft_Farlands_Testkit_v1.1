@@ -1,0 +1,313 @@
+package com.farlands.g1.client;
+
+import com.mojang.logging.LogUtils;
+import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongList;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.RotatingSectionStorage;
+import net.minecraft.client.SectionUpdateTracker;
+import net.minecraft.client.renderer.SectionOcclusionGraph;
+import net.minecraft.client.renderer.chunk.SectionRenderDispatcher.RenderSection;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.levelgen.structure.BoundingBox;
+
+public final class ClientRenderShift {
+    public static final boolean ENABLED = ClientFrameSwitch.APPLY
+            && Boolean.parseBoolean(System.getProperty("farlands.frame.renderShift", "true"));
+
+    public interface Workers {
+        ReentrantReadWriteLock farlands$frameGate();
+    }
+
+    private static final Field SECTION_NODE = ClientFrameSwitch.field(RenderSection.class, "sectionNode");
+    private static final Field BOUNDS = ClientFrameSwitch.field(RenderSection.class, "bb");
+    private static final Field COMPILE = ClientFrameSwitch.field(RenderSection.class, "lastCompileTask");
+    private static final Field RESORT = ClientFrameSwitch.field(RenderSection.class, "lastResortTransparencyTask");
+    private static final Field DIRTY_NODE = ClientFrameSwitch.field(SectionUpdateTracker.SectionDirtyState.class, "sectionNode");
+    private static final Field RING_NODES = ClientFrameSwitch.field(RotatingSectionStorage.class, "nodes");
+    private static final Field RING_CENTER = ClientFrameSwitch.field(RotatingSectionStorage.class, "centerSectionPos");
+    private static final Method CANCEL_TASKS = cancelTasksMethod();
+
+    private ClientRenderShift() {}
+
+    static List<ChunkPos> rekey(Minecraft minecraft, long epoch, int dx, int dz, ChunkRekey operation)
+            throws ReflectiveOperationException {
+        long start = System.nanoTime();
+        var renderer = minecraft.levelRenderer;
+        var view = renderer.viewArea();
+        var dispatcher = renderer.sectionRenderDispatcher();
+        var tracker = (SectionUpdateTracker) read(minecraft.levelExtractor, "sectionUpdateTracker");
+        long bx = -16L * dx;
+        long bz = -16L * dz;
+        if (view == null || dispatcher == null || tracker == null
+                || !canShift(view.getCameraSectionPos(), view.getViewDistance(), dx, dz)
+                || !canShift((RotatingSectionStorage<?>) read(tracker, "storage"), dx, dz)
+                || bx != (int) bx || bz != (int) bz) {
+            var dropped = operation.run();
+            reset(minecraft, epoch);
+            return dropped;
+        }
+
+        var graph = renderer.sectionOcclusionGraph();
+        var lock = ((Workers) dispatcher).farlands$frameGate().writeLock();
+        lock.lock();
+        int rebuilt = 0;
+        List<ChunkPos> dropped;
+        try {
+            awaitGraph(graph);
+            var renderRing = (RotatingSectionStorage<?>) read(view, "sections");
+            var dirtyRing = (RotatingSectionStorage<?>) read(tracker, "storage");
+            // Drain and rekey with every worker paused and old-frame dirty marks still addressable.
+            long rekeyStart = System.nanoTime();
+            dropped = operation.run();
+            start += System.nanoTime() - rekeyStart;
+            for (var value : allValues(dirtyRing)) {
+                var dirty = (SectionUpdateTracker.SectionDirtyState) value;
+                DIRTY_NODE.setLong(dirty, sectionKey(dirty.getSectionNode(), dx, dz));
+            }
+            rotate(dirtyRing, dx, dz);
+
+            var droppedKeys = new LongOpenHashSet();
+            for (var pos : dropped) {
+                droppedKeys.add(ChunkPos.pack(pos.x() - dx, pos.z() - dz));
+            }
+            var resort = new ArrayList<RenderSection>();
+            for (var value : allValues(renderRing)) {
+                var section = (RenderSection) value;
+                boolean recompile = pending(COMPILE.get(section));
+                boolean reSort = pending(RESORT.get(section));
+                CANCEL_TASKS.invoke(section);
+
+                long key = sectionKey(section.getSectionNode(), dx, dz);
+                boolean lostColumn = droppedKeys.contains(ChunkPos.fromSectionNode(key));
+                if (lostColumn) {
+                    section.reset();
+                }
+                var origin = (BlockPos.MutableBlockPos) section.getRenderOrigin();
+                origin.set(Math.toIntExact(origin.getX() + bx), origin.getY(), Math.toIntExact(origin.getZ() + bz));
+                BOUNDS.set(section, section.getBoundingBox().move(bx, 0, bz));
+                SECTION_NODE.setLong(section, key);
+                if (recompile || lostColumn) {
+                    tracker.setDirty(SectionPos.x(key), SectionPos.y(key), SectionPos.z(key), false);
+                    rebuilt++;
+                }
+                if (reSort && !lostColumn) {
+                    resort.add(section);
+                }
+            }
+            // clearCompileQueue cancels every current entry, so inspect pending flags first.
+            dispatcher.clearCompileQueue();
+            rotate(renderRing, dx, dz);
+            shiftGraph(graph, dx, dz, (int) bx, (int) bz, droppedKeys);
+            var lastSort = (BlockPos) read(renderer, "lastTranslucentSortBlockPos");
+            if (lastSort != null) {
+                write(renderer, "lastTranslucentSortBlockPos", lastSort.offset((int) bx, 0, (int) bz));
+            }
+            var camera = minecraft.gameRenderer.mainCamera();
+            var captured = camera.getCapturedFrustum();
+            if (captured != null) {
+                captured.prepare(captured.getCamX() + bx, captured.getCamY(), captured.getCamZ() + bz);
+            }
+            var cameraPosition = (AtomicReference<?>) read(dispatcher, "cameraPosition");
+            dispatcher.setCameraPosition(((net.minecraft.world.phys.Vec3) cameraPosition.get()).add(bx, 0, bz));
+            resort.forEach(RenderSection::resortTransparency);
+        } finally {
+            lock.unlock();
+        }
+        log(epoch, view.size(), rebuilt, start);
+        return dropped;
+    }
+
+    static void reset(Minecraft minecraft, long epoch) {
+        long start = System.nanoTime();
+        var renderer = minecraft.levelRenderer;
+        int rebuilt = renderer.viewArea() == null ? 0 : renderer.viewArea().size();
+        renderer.resetLevelRenderData();
+        minecraft.levelExtractor.allChanged();
+        log(epoch, 0, rebuilt, start);
+    }
+
+    @FunctionalInterface
+    interface ChunkRekey {
+        List<ChunkPos> run() throws ReflectiveOperationException;
+    }
+
+    private static List<RotatingSectionStorage.Value> allValues(RotatingSectionStorage<?> ring) {
+        var values = new ArrayList<RotatingSectionStorage.Value>(ring.size());
+        // 26.3's iterator stops at length - 1. forEach visits the entire backing array.
+        ring.forEach(values::add);
+        return values;
+    }
+
+    private static boolean canShift(RotatingSectionStorage<?> ring, int dx, int dz) {
+        return canShift(ring.centerSectionPos(), ring.radius(), dx, dz);
+    }
+
+    private static boolean canShift(SectionPos center, int radius, int dx, int dz) {
+        if (center.x() == Integer.MIN_VALUE) {
+            return false;
+        }
+        long x = (long) center.x() - dx;
+        long z = (long) center.z() - dz;
+        return fitsSectionKey(x - radius, z - radius) && fitsSectionKey(x + radius, z + radius);
+    }
+
+    private static boolean fitsSectionKey(long x, long z) {
+        if (x != (int) x || z != (int) z) {
+            return false;
+        }
+        long key = SectionPos.asLong((int) x, 0, (int) z);
+        return SectionPos.x(key) == x && SectionPos.z(key) == z;
+    }
+
+    private static void rotate(RotatingSectionStorage<?> ring, int dx, int dz) throws IllegalAccessException {
+        var nodes = (Object[]) RING_NODES.get(ring);
+        var old = nodes.clone();
+        int width = 2 * ring.radius() + 1;
+        int height = ring.height();
+        int xOffset = Math.floorMod(dx, width);
+        int zOffset = Math.floorMod(dz, width);
+        for (int z = 0; z < width; z++) {
+            int targetZ = Math.floorMod(z - zOffset, width);
+            for (int y = 0; y < height; y++) {
+                int sourceRow = (z * height + y) * width;
+                int targetRow = (targetZ * height + y) * width;
+                for (int x = 0; x < width; x++) {
+                    nodes[targetRow + Math.floorMod(x - xOffset, width)] = old[sourceRow + x];
+                }
+            }
+        }
+        var center = ring.centerSectionPos();
+        RING_CENTER.set(ring, SectionPos.of(center.x() - dx, center.y(), center.z() - dz));
+    }
+
+    private static void awaitGraph(SectionOcclusionGraph graph) throws ReflectiveOperationException {
+        var future = (Future<?>) read(graph, "fullUpdateTask");
+        if (future != null) {
+            try {
+                future.get();
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("Interrupted waiting for the occlusion graph", interrupted);
+            } catch (java.util.concurrent.ExecutionException failed) {
+                throw new IllegalStateException("Occlusion graph update failed", failed.getCause());
+            }
+            write(graph, "fullUpdateTask", null);
+        }
+    }
+
+    private static void shiftGraph(SectionOcclusionGraph graph, int dx, int dz, int bx, int bz,
+                                   LongOpenHashSet dropped) throws IllegalAccessException {
+        var empty = (LongOpenHashSet) read(graph, "emptySections");
+        var loaded = (LongOpenHashSet) read(graph, "loadedChunks");
+        long[] oldEmpty = empty.toLongArray();
+        long[] oldLoaded = loaded.toLongArray();
+        empty.clear();
+        loaded.clear();
+        for (long key : oldEmpty) {
+            long shifted = sectionKey(key, dx, dz);
+            if (!dropped.contains(ChunkPos.fromSectionNode(shifted))) {
+                empty.add(shifted);
+            }
+        }
+        for (long key : oldLoaded) {
+            long shifted = chunkKey(key, dx, dz);
+            if (!dropped.contains(shifted)) {
+                loaded.add(shifted);
+            }
+        }
+
+        var state = ((AtomicReference<?>) read(graph, "currentGraph")).get();
+        if (state != null) {
+            var storage = read(state, "storage");
+            @SuppressWarnings("unchecked")
+            var waiting = (Long2ObjectMap<LongList>) read(storage, "sectionsWaitingForChunkLoads");
+            var oldWaiting = new Long2ObjectOpenHashMap<>(waiting);
+            waiting.clear();
+            for (var entry : oldWaiting.long2ObjectEntrySet()) {
+                var sections = entry.getValue();
+                for (int i = 0; i < sections.size(); i++) {
+                    sections.set(i, sectionKey(sections.getLong(i), dx, dz));
+                }
+                waiting.put(chunkKey(entry.getLongKey(), dx, dz), sections);
+            }
+
+            var tree = read(storage, "sectionTree");
+            var camera = (BlockPos) read(tree, "cameraSectionCenter");
+            write(tree, "cameraSectionCenter", camera.offset(bx, 0, bz));
+            var root = read(tree, "root");
+            shiftBranch(root, root.getClass(), bx, bz);
+        }
+
+        write(graph, "prevCamX", (double) read(graph, "prevCamX") + bx / 8.0);
+        write(graph, "prevCamZ", (double) read(graph, "prevCamZ") + bz / 8.0);
+        ((AtomicBoolean) read(graph, "needsFrustumUpdate")).set(true);
+        if (!dropped.isEmpty()) {
+            // Dropped columns change topology. Let vanilla refresh visibility with the shifted graph still installed.
+            graph.invalidate();
+        }
+    }
+
+    private static void shiftBranch(Object branch, Class<?> branchClass, int bx, int bz)
+            throws IllegalAccessException {
+        ((BoundingBox) read(branch, "boundingBox")).move(bx, 0, bz);
+        write(branch, "bbCenterX", (int) read(branch, "bbCenterX") + bx);
+        write(branch, "bbCenterZ", (int) read(branch, "bbCenterZ") + bz);
+        for (Object child : (Object[]) read(branch, "nodes")) {
+            if (branchClass.isInstance(child)) {
+                shiftBranch(child, branchClass, bx, bz);
+            }
+        }
+    }
+
+    private static boolean pending(Object task) throws IllegalAccessException {
+        return task != null && !((AtomicBoolean) ClientFrameSwitch.field(task.getClass().getSuperclass(),
+                "isCompleted").get(task)).get()
+                && !((AtomicBoolean) ClientFrameSwitch.field(task.getClass().getSuperclass(),
+                "isCancelled").get(task)).get();
+    }
+
+    private static long sectionKey(long key, int dx, int dz) {
+        return SectionPos.asLong(SectionPos.x(key) - dx, SectionPos.y(key), SectionPos.z(key) - dz);
+    }
+
+    private static long chunkKey(long key, int dx, int dz) {
+        var pos = ChunkPos.unpack(key);
+        return ChunkPos.pack(pos.x() - dx, pos.z() - dz);
+    }
+
+    private static Object read(Object owner, String name) throws IllegalAccessException {
+        return ClientFrameSwitch.field(owner.getClass(), name).get(owner);
+    }
+
+    private static void write(Object owner, String name, Object value) throws IllegalAccessException {
+        ClientFrameSwitch.field(owner.getClass(), name).set(owner, value);
+    }
+
+    private static Method cancelTasksMethod() {
+        try {
+            var method = RenderSection.class.getDeclaredMethod("cancelTasks");
+            method.setAccessible(true);
+            return method;
+        } catch (NoSuchMethodException failure) {
+            throw new ExceptionInInitializerError(failure);
+        }
+    }
+
+    private static void log(long epoch, int sections, int rebuilt, long start) {
+        LogUtils.getLogger().info("[Frame] render shift epoch={} sections={} rebuilt={} ms={}",
+                epoch, sections, rebuilt, (System.nanoTime() - start) / 1_000_000);
+    }
+}

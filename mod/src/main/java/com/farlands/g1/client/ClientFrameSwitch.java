@@ -125,9 +125,14 @@ public final class ClientFrameSwitch {
             }
             loaded.addAll(level.dragonParts());
             entities = loaded.size() + 1;
-            // Pre-marker light tasks capture old coordinates. Finish them before publishing.
-            frameLevel.farlands$drainFrameLightUpdates();
-            var missing = rekeyChunkCache(level, cache, dx, dz);
+            ClientRenderShift.ChunkRekey rekey = () -> {
+                // Pre-marker light tasks capture old coordinates. Finish them before publishing.
+                frameLevel.farlands$drainFrameLightUpdates();
+                return rekeyChunkCache(level, cache, dx, dz);
+            };
+            var missing = ClientRenderShift.ENABLED
+                    ? ClientRenderShift.rekey(minecraft, packet.epoch(), dx, dz, rekey)
+                    : rekey.run();
             dropped = missing.size();
             if (!missing.isEmpty()) {
                 var server = minecraft.getSingleplayerServer();
@@ -155,7 +160,10 @@ public final class ClientFrameSwitch {
             for (Entity entity : loaded) {
                 move(entity, bx, bz);
             }
-            resetRenderer(minecraft, level);
+            clearRenderEffects(minecraft, level);
+            if (!ClientRenderShift.ENABLED) {
+                ClientRenderShift.reset(minecraft, packet.epoch());
+            }
             minecraft.particleEngine.clearParticles();
             minecraft.getSoundManager().stop();
             pending.listener().getConnection().send(
@@ -310,7 +318,7 @@ public final class ClientFrameSwitch {
         }
     }
 
-    private static void resetRenderer(Minecraft minecraft, ClientLevel level) throws IllegalAccessException {
+    private static void clearRenderEffects(Minecraft minecraft, ClientLevel level) throws IllegalAccessException {
         minecraft.hitResult = null;
         minecraft.crosshairPickEntity = null;
         if (minecraft.gameMode != null) {
@@ -322,10 +330,8 @@ public final class ClientFrameSwitch {
         ((Map<?, ?>) read(level, "destroyingBlocks")).clear();
         ((Map<?, ?>) read(level, "destructionProgress")).clear();
         ((Queue<?>) read(minecraft.levelExtractor, "transientBlockQueue")).clear();
-        minecraft.levelRenderer.resetLevelRenderData();
         ((Map<?, ?>) read(minecraft.levelRenderer, "transientBlocks")).clear();
         ((Queue<?>) read(minecraft.levelRenderer, "transientBlockRemovalQueue")).clear();
-        minecraft.levelExtractor.allChanged();
     }
 
     private static void shiftLastSentPosition(LocalPlayer player, String name, double delta) throws IllegalAccessException {
@@ -340,7 +346,7 @@ public final class ClientFrameSwitch {
         return method;
     }
 
-    private static Field field(Class<?> type, String name) {
+    static Field field(Class<?> type, String name) {
         try {
             var field = type.getDeclaredField(name);
             field.setAccessible(true);

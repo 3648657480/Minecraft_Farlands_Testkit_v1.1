@@ -9,6 +9,7 @@
         "ClientLevelFrameMixin",
         "MinecraftFrameMixin",
         "LevelRendererFrameMixin",
+        "SectionRenderDispatcherFrameMixin",
         "PacketProcessorFrameMixin",
         "FarEntityAttackMixin",
         "ClientScreenshotProbeMixin",
