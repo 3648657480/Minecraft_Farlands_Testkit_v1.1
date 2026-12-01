@@ -1,7 +1,6 @@
 package com.farlands.g1.window;
 
 import static com.farlands.g1.window.FrameSwitchGate.field;
-import static com.farlands.g1.window.FrameSwitchGate.findField;
 
 import com.mojang.logging.LogUtils;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
@@ -10,7 +9,6 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import it.unimi.dsi.fastutil.longs.LongSortedSet;
-import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -60,6 +58,15 @@ import org.slf4j.Logger;
 /** Server-thread transaction for runtime frame changes. */
 public final class FrameSwitch {
     private static final Logger LOGGER = LogUtils.getLogger();
+    private static final int MAX_SKIPPED = 10;
+
+    private final Map<Object, Boolean> skipped = new IdentityHashMap<>();
+
+    private static final class FieldWriteAborted extends RuntimeException {
+        FieldWriteAborted(int skipped) {
+            super("field writes skipped=" + skipped);
+        }
+    }
 
     private final int dx;
     private final int dz;
@@ -129,15 +136,27 @@ public final class FrameSwitch {
                 prepare(Phase.LIGHT, () -> lighting(level.getChunkSource().getLightEngine()));
                 prepare(Phase.MAPS, () -> chunkTracking(owner));
             }
-            writes.forEach(Runnable::run);
+            applyWrites();
             checks.forEach(Runnable::run);
             publish.run();
             return migration();
         } catch (RuntimeException | Error failure) {
             rollback(failure);
             logSwitch(epoch, dx, dz, migration(), deferred, false, radius, 0, 0);
+            if (failure instanceof FieldWriteAborted && failure.getSuppressed().length == 0) {
+                LOGGER.debug("[Frame] switch deferred epoch={} skipped={}", epoch, skipped.size());
+                return null;
+            }
             throw new IllegalStateException("[Frame] epoch=" + epoch + " delta=(" + dx + ",0," + dz + ") "
                     + failure.getMessage(), failure);
+        }
+    }
+
+    private void applyWrites() {
+        writes.forEach(Runnable::run);
+        if (!skipped.isEmpty()) {
+            // Shared indexes cannot publish alongside an object in the old frame.
+            throw new FieldWriteAborted(skipped.size());
         }
     }
 
@@ -435,14 +454,19 @@ public final class FrameSwitch {
         transaction.writes.forEach(Runnable::run);
     }
 
-    public static void rekeyClientBlockEntities(List<LevelChunk> chunks, int dx, int dz) {
+    public static boolean rekeyClientBlockEntities(List<LevelChunk> chunks, int dx, int dz) {
         var transaction = new FrameSwitch(dx, dz);
         try {
             transaction.prepare(Phase.BE, () -> new FrameSwitchState(transaction, dx, dz).blockEntities(chunks));
-            transaction.writes.forEach(Runnable::run);
+            chunks.forEach(chunk -> transaction.set(chunk, "chunkPos", transaction.shift(chunk.getPos())));
+            transaction.applyWrites();
             transaction.checks.forEach(Runnable::run);
+            return true;
         } catch (RuntimeException | Error failure) {
             transaction.rollback(failure);
+            if (failure instanceof FieldWriteAborted && failure.getSuppressed().length == 0) {
+                return false;
+            }
             throw failure;
         }
     }
@@ -831,16 +855,33 @@ public final class FrameSwitch {
     }
 
     void set(Object owner, String name, Object value) {
-        Field target = findField(owner, name);
+        var access = FrameFields.access(owner.getClass(), name);
         Object old = field(owner, name);
-        change(() -> write(target, owner, value), () -> write(target, owner, old));
+        Phase current = phase;
+        Runnable apply = () -> {
+            if (skipped.containsKey(owner)) {
+                return;
+            }
+            try {
+                FrameFields.writeField(owner, access, value);
+            } catch (IllegalAccessException | RuntimeException failure) {
+                FrameFields.logSkip(access.field());
+                skipped.put(owner, true);
+                if (skipped.size() > MAX_SKIPPED) {
+                    throw new FieldWriteAborted(skipped.size());
+                }
+                return;
+            }
+            undo.push(() -> restoreField(owner, access, old));
+        };
+        writes.add(current == null ? apply : () -> measure(current, apply));
     }
 
-    private static void write(Field field, Object owner, Object value) {
+    private static void restoreField(Object owner, FrameFields.Access access, Object value) {
         try {
-            field.set(owner, value);
+            FrameFields.writeField(owner, access, value);
         } catch (IllegalAccessException e) {
-            throw new IllegalStateException("Cannot write frame field " + field.getName(), e);
+            throw new IllegalStateException("Cannot restore frame field " + access.field(), e);
         }
     }
 

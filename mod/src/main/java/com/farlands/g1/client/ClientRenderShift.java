@@ -1,6 +1,7 @@
 package com.farlands.g1.client;
 
 import com.mojang.logging.LogUtils;
+import com.farlands.g1.window.FrameFields;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongList;
@@ -64,6 +65,7 @@ public final class ClientRenderShift {
         var lock = ((Workers) dispatcher).farlands$frameGate().writeLock();
         lock.lock();
         int rebuilt = 0;
+        boolean resetGraph = false;
         List<ChunkPos> dropped;
         try {
             awaitGraph(graph);
@@ -110,7 +112,12 @@ public final class ClientRenderShift {
             // clearCompileQueue cancels every current entry, so inspect pending flags first.
             dispatcher.clearCompileQueue();
             rotate(renderRing, dx, dz);
-            shiftGraph(graph, dx, dz, (int) bx, (int) bz, droppedKeys);
+            try {
+                shiftGraph(graph, dx, dz, (int) bx, (int) bz, droppedKeys);
+            } catch (GraphFieldWriteFailure failure) {
+                resetGraph = true;
+                return dropped;
+            }
             var lastSort = (BlockPos) read(renderer, "lastTranslucentSortBlockPos");
             if (lastSort != null) {
                 write(renderer, "lastTranslucentSortBlockPos", lastSort.offset((int) bx, 0, (int) bz));
@@ -125,6 +132,9 @@ public final class ClientRenderShift {
             resort.forEach(RenderSection::resortTransparency);
         } finally {
             lock.unlock();
+            if (resetGraph) {
+                reset(minecraft, epoch);
+            }
         }
         log(epoch, view.size(), rebuilt, start);
         return dropped;
@@ -246,7 +256,7 @@ public final class ClientRenderShift {
 
             var tree = read(storage, "sectionTree");
             var camera = (BlockPos) read(tree, "cameraSectionCenter");
-            write(tree, "cameraSectionCenter", camera.offset(bx, 0, bz));
+            writeGraphField(tree, "cameraSectionCenter", camera.offset(bx, 0, bz));
             var root = read(tree, "root");
             shiftBranch(root, root.getClass(), bx, bz);
         }
@@ -263,8 +273,8 @@ public final class ClientRenderShift {
     private static void shiftBranch(Object branch, Class<?> branchClass, int bx, int bz)
             throws IllegalAccessException {
         ((BoundingBox) read(branch, "boundingBox")).move(bx, 0, bz);
-        write(branch, "bbCenterX", (int) read(branch, "bbCenterX") + bx);
-        write(branch, "bbCenterZ", (int) read(branch, "bbCenterZ") + bz);
+        writeGraphField(branch, "bbCenterX", (int) read(branch, "bbCenterX") + bx);
+        writeGraphField(branch, "bbCenterZ", (int) read(branch, "bbCenterZ") + bz);
         for (Object child : (Object[]) read(branch, "nodes")) {
             if (branchClass.isInstance(child)) {
                 shiftBranch(child, branchClass, bx, bz);
@@ -294,6 +304,22 @@ public final class ClientRenderShift {
 
     private static void write(Object owner, String name, Object value) throws IllegalAccessException {
         ClientFrameSwitch.field(owner.getClass(), name).set(owner, value);
+    }
+
+    private static final class GraphFieldWriteFailure extends RuntimeException {
+        GraphFieldWriteFailure(Exception cause) {
+            super(cause);
+        }
+    }
+
+    private static void writeGraphField(Object owner, String name, Object value) {
+        var field = FrameFields.findField(owner.getClass(), name);
+        try {
+            FrameFields.writeField(owner, field, value);
+        } catch (IllegalAccessException | RuntimeException failure) {
+            FrameFields.logSkip(field);
+            throw new GraphFieldWriteFailure(failure);
+        }
     }
 
     private static Method cancelTasksMethod() {

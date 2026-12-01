@@ -43,6 +43,7 @@ import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.storage.SectionStorage;
 import net.minecraft.world.entity.ai.village.poi.PoiRecord;
 import net.minecraft.world.entity.ai.village.poi.PoiSection;
+import net.minecraft.world.level.gameevent.BlockPositionSource;
 import net.minecraft.world.level.gameevent.vibrations.VibrationInfo;
 import net.minecraft.world.level.gameevent.vibrations.VibrationSelector;
 import net.minecraft.world.level.gameevent.vibrations.VibrationSystem;
@@ -174,7 +175,7 @@ final class FrameSwitchState {
 
     private void moveVibrations(BlockEntity entity, VibrationSystem system) {
         var user = system.getVibrationUser();
-        moveBlockField(user.getPositionSource(), "pos");
+        movePositionSource(user);
         if (entity instanceof SculkSensorBlockEntity) {
             moveBlockField(user, "blockPos");
         }
@@ -193,10 +194,17 @@ final class FrameSwitchState {
 
     private void moveCatalyst(SculkCatalystBlockEntity catalyst) {
         var listener = field(catalyst, "catalystListener");
-        moveBlockField(field(listener, "positionSource"), "pos");
+        movePositionSource(listener);
         var spreader = field(listener, "sculkSpreader");
         for (Object cursor : (List<?>) field(spreader, "cursors")) {
             moveBlockField(cursor, "pos");
+        }
+    }
+
+    private void movePositionSource(Object listener) {
+        if (field(listener, "positionSource") instanceof BlockPositionSource source) {
+            // Record components cannot be written through Field or sun.misc.Unsafe.
+            transaction.set(listener, "positionSource", new BlockPositionSource(shift(source.pos())));
         }
     }
 

@@ -161,7 +161,7 @@ public class MovingOriginTickMixin implements FrameCoordinates.Access, FrameSwit
                     farlands$runtimeFrame = nextFrame;
                 });
         if (migration == null) {
-            farlands$deferSwitch("poi");
+            farlands$deferSwitch("migration");
             return;
         }
         if (farlands$chunkResends != null) {

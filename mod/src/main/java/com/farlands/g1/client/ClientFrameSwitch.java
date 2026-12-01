@@ -30,7 +30,6 @@ import net.minecraft.network.protocol.common.ServerboundCustomPayloadPacket;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.LightLayer;
-import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.lighting.LevelLightEngine;
 import net.minecraft.world.level.entity.TransientEntitySectionManager;
@@ -245,7 +244,12 @@ public final class ClientFrameSwitch {
                 retained.add(column.chunk());
             }
         }
-        FrameSwitch.rekeyClientBlockEntities(retained, dx, dz);
+        if (!FrameSwitch.rekeyClientBlockEntities(retained, dx, dz)) {
+            for (var chunk : retained) {
+                dropped.put(chunk.getPos(), chunk);
+            }
+            java.util.Arrays.fill(destinations, null);
+        }
 
         var entities = (TransientEntitySectionManager<?>) read(level, "entityStorage");
         var ticking = (LongSet) read(entities, "tickingChunks");
@@ -271,7 +275,6 @@ public final class ClientFrameSwitch {
         }
         ((Map<?, ?>) read(level, "tintCaches")).values()
                 .forEach(value -> ((BlockTintCache) value).invalidateAll());
-        Field position = field(ChunkAccess.class, "chunkPos");
         Method added = storageMethod(storage, "onChunkAdded", LevelChunk.class);
         Field chunkCount = field(storage.getClass(), "chunkCount");
 
@@ -287,7 +290,6 @@ public final class ClientFrameSwitch {
             if (column == null) {
                 continue;
             }
-            position.set(column.chunk(), column.shifted());
             slots.set(i, column.chunk());
             added.invoke(storage, column.chunk());
             entities.startTicking(column.shifted());
