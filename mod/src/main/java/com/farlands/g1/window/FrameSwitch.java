@@ -39,13 +39,14 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.chunk.ChunkAccess;
+import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.lighting.DataLayerStorageMap;
 import net.minecraft.world.level.lighting.DynamicGraphMinFixedPoint;
 import net.minecraft.world.level.lighting.LevelLightEngine;
 import net.minecraft.world.phys.Vec3;
 import org.slf4j.Logger;
 
-/** Server-thread transaction for the clean flat-world frame path. */
+/** Server-thread transaction for runtime frame changes. */
 public final class FrameSwitch {
     private static final Logger LOGGER = LogUtils.getLogger();
 
@@ -58,9 +59,12 @@ public final class FrameSwitch {
     private Phase phase;
     private int chunkCount;
 
-    private enum Phase { MAPS, TICKETS, ENT, LIGHT }
+    private final Map<ChunkAccess, Boolean> movedChunks = new IdentityHashMap<>();
 
-    public record Migration(int chunks, long maps, long tickets, long ent, long light) {}
+    private enum Phase { MAPS, TICKETS, ENT, LIGHT, BE, POI, TICKS }
+
+    public record Migration(int chunks, long maps, long tickets, long ent, long light,
+            long be, long poi, long ticks) {}
 
     public interface ResendAccess {
         void farlands$requestFrameResends(List<FrameCoordinates.AbsoluteChunk> columns);
@@ -87,39 +91,64 @@ public final class FrameSwitch {
     public static Migration migrate(ServerLevel level, ServerPlayer owner, int dx, int dz, long epoch,
             long deferred, int radius, boolean clientApply, Runnable publish) {
         FrameSwitch transaction = new FrameSwitch(dx, dz);
-        try {
-            transaction.prepare(Phase.ENT, () -> {
-                transaction.player(owner);
-                transaction.sections(level, owner);
-            });
-            transaction.prepare(Phase.MAPS, () -> transaction.chunks(level));
-            transaction.prepare(Phase.TICKETS, () -> transaction.tickets(level));
-            if (clientApply) {
-                transaction.prepare(Phase.LIGHT, () -> transaction.lighting(level.getChunkSource().getLightEngine()));
-                transaction.prepare(Phase.MAPS, () -> transaction.chunkTracking(owner));
+        Object poi = field(level.getChunkSource().chunkMap, "poiManager");
+        synchronized (field(poi, "loadLock")) {
+            // A prefetch can register after the initial quiet check.
+            if (FrameSwitchGate.hasPoiReadInFlight(poi)) {
+                return null;
             }
-            transaction.writes.forEach(Runnable::run);
-            transaction.checks.forEach(Runnable::run);
+            return transaction.execute(level, owner, poi, epoch, deferred, radius, clientApply, publish);
+        }
+    }
+
+    private Migration execute(ServerLevel level, ServerPlayer owner, Object poi, long epoch,
+            long deferred, int radius, boolean clientApply, Runnable publish) {
+        try {
+            prepare(Phase.ENT, () -> {
+                player(owner);
+                sections(level, owner);
+            });
+            prepare(Phase.MAPS, () -> chunks(level));
+            prepare(Phase.TICKETS, () -> tickets(level));
+            var state = new FrameSwitchState(this, dx, dz);
+            prepare(Phase.BE, () -> {
+                state.blockEntities(movedChunks.keySet());
+                state.blockEvents(level);
+            });
+            prepare(Phase.POI, () -> state.pointsOfInterest(poi));
+            prepare(Phase.TICKS, () -> state.scheduledTicks(movedChunks.keySet(), level));
+            if (clientApply) {
+                prepare(Phase.LIGHT, () -> lighting(level.getChunkSource().getLightEngine()));
+                prepare(Phase.MAPS, () -> chunkTracking(owner));
+            }
+            writes.forEach(Runnable::run);
+            checks.forEach(Runnable::run);
             publish.run();
-            return transaction.migration();
+            return migration();
         } catch (RuntimeException | Error failure) {
-            while (!transaction.undo.isEmpty()) {
-                try {
-                    transaction.undo.pop().run();
-                } catch (RuntimeException | Error rollbackFailure) {
-                    if (rollbackFailure != failure) {
-                        failure.addSuppressed(rollbackFailure);
-                    }
+            rollback(failure);
+            logSwitch(epoch, dx, dz, migration(), deferred, false, radius, 0, 0);
+            throw new IllegalStateException("[Frame] epoch=" + epoch + " delta=(" + dx + ",0," + dz + ") "
+                    + failure.getMessage(), failure);
+        }
+    }
+
+    private void rollback(Throwable failure) {
+        while (!undo.isEmpty()) {
+            try {
+                undo.pop().run();
+            } catch (RuntimeException | Error rollbackFailure) {
+                if (rollbackFailure != failure) {
+                    failure.addSuppressed(rollbackFailure);
                 }
             }
-            logSwitch(epoch, dx, dz, transaction.migration(), deferred, false, radius, 0, 0);
-            throw failure;
         }
     }
 
     private Migration migration() {
         return new Migration(chunkCount, elapsed[Phase.MAPS.ordinal()], elapsed[Phase.TICKETS.ordinal()],
-                elapsed[Phase.ENT.ordinal()], elapsed[Phase.LIGHT.ordinal()]);
+                elapsed[Phase.ENT.ordinal()], elapsed[Phase.LIGHT.ordinal()],
+                elapsed[Phase.BE.ordinal()], elapsed[Phase.POI.ordinal()], elapsed[Phase.TICKS.ordinal()]);
     }
 
     private void prepare(Phase phase, Runnable action) {
@@ -136,20 +165,22 @@ public final class FrameSwitch {
         }
     }
 
-    private void check(Runnable action) {
+    void check(Runnable action) {
         Phase current = phase;
         checks.add(() -> measure(current, action));
     }
 
     public static void logSwitch(long epoch, int dx, int dz, Migration migration,
             long deferred, boolean ok, int radius, int queued, long resend) {
-        long total = migration.maps() + migration.tickets() + migration.ent() + migration.light();
+        long total = migration.maps() + migration.tickets() + migration.ent() + migration.light()
+                + migration.be() + migration.poi() + migration.ticks();
         LOGGER.info(String.format(Locale.ROOT,
-                "[Frame] switch epoch=%d delta=(%d,0,%d) ms=%.2f [maps=%.2f tickets=%.2f ent=%.2f light=%.2f resend=%.2f]"
-                        + " repair=distance-v1 radius=%d chunks=%d ok=%b queued=%d deferred=%d",
+                "[Frame] switch epoch=%d delta=(%d,0,%d) ms=%.2f [maps=%.2f tickets=%.2f ent=%.2f light=%.2f be=%.2f poi=%.2f ticks=%.2f]"
+                        + " chunks=%d ok=%b repair=state-v1 radius=%d resend=%.2f queued=%d deferred=%d",
                 epoch, dx, dz, total / 1e6, migration.maps() / 1e6, migration.tickets() / 1e6,
-                migration.ent() / 1e6, migration.light() / 1e6, resend / 1e6,
-                radius, migration.chunks(), ok, queued, deferred));
+                migration.ent() / 1e6, migration.light() / 1e6, migration.be() / 1e6,
+                migration.poi() / 1e6, migration.ticks() / 1e6, migration.chunks(), ok,
+                radius, resend / 1e6, queued, deferred));
     }
 
     public static void updateTrackingCenter(ServerLevel level, ServerPlayer owner) {
@@ -396,6 +427,18 @@ public final class FrameSwitch {
         transaction.writes.forEach(Runnable::run);
     }
 
+    public static void rekeyClientBlockEntities(List<LevelChunk> chunks, int dx, int dz) {
+        var transaction = new FrameSwitch(dx, dz);
+        try {
+            transaction.prepare(Phase.BE, () -> new FrameSwitchState(transaction, dx, dz).blockEntities(chunks));
+            transaction.writes.forEach(Runnable::run);
+            transaction.checks.forEach(Runnable::run);
+        } catch (RuntimeException | Error failure) {
+            transaction.rollback(failure);
+            throw failure;
+        }
+    }
+
     private void lighting(LevelLightEngine light) {
         rekeyLightLayer(field(light, "blockEngine"), false);
         rekeyLightLayer(field(light, "skyEngine"), true);
@@ -524,7 +567,6 @@ public final class FrameSwitch {
         Object chunkMap = level.getChunkSource().chunkMap;
         Long2ObjectMap<ChunkHolder> updating = map(chunkMap, "updatingChunkMap");
         var seenHolders = new IdentityHashMap<ChunkHolder, Boolean>();
-        var seenChunks = new IdentityHashMap<ChunkAccess, Boolean>();
         for (String name : List.of("updatingChunkMap", "visibleChunkMap", "pendingUnloads")) {
             Long2ObjectMap<ChunkHolder> index = map(chunkMap, name);
             rekey(index, this::shiftColumn);
@@ -534,7 +576,7 @@ public final class FrameSwitch {
                 }
                 set(holder, "pos", shift(holder.getPos()));
                 for (ChunkAccess chunk : FrameSwitchGate.chunks(holder)) {
-                    if (seenChunks.put(chunk, true) == null) {
+                    if (movedChunks.put(chunk, true) == null) {
                         set(chunk, "chunkPos", shift(chunk.getPos()));
                     }
                 }
@@ -604,29 +646,32 @@ public final class FrameSwitch {
     }
 
     private void rekeyDistanceGraph(Object tracker) {
-        rekey(lightIndex(tracker, "computedLevels"), this::shiftDistanceKey);
-        var queues = (LongSet[]) field(field(tracker, "priorityQueue"), "queues");
-        for (LongSet queue : queues) {
-            rekeySet(queue, this::shiftDistanceKey);
-        }
+        rekeyDistanceGraph(tracker, this::shiftColumn);
     }
 
-    private long shiftDistanceKey(long key) {
-        long shifted = shiftColumn(key);
-        require(key != DynamicGraphMinFixedPoint.SOURCE && shifted != DynamicGraphMinFixedPoint.SOURCE,
-                "distance graph source collision", key, shifted);
-        return shifted;
+    void rekeyDistanceGraph(Object tracker, LongUnaryOperator shift) {
+        LongUnaryOperator graphShift = key -> {
+            long moved = shift.applyAsLong(key);
+            require(key != DynamicGraphMinFixedPoint.SOURCE && moved != DynamicGraphMinFixedPoint.SOURCE,
+                    "distance graph source collision", key, moved);
+            return moved;
+        };
+        rekey(lightIndex(tracker, "computedLevels"), graphShift);
+        var queues = (LongSet[]) field(field(tracker, "priorityQueue"), "queues");
+        for (LongSet queue : queues) {
+            rekeySet(queue, graphShift);
+        }
     }
 
     private ChunkPos shift(ChunkPos position) {
         return new ChunkPos(Math.subtractExact(position.x(), dx), Math.subtractExact(position.z(), dz));
     }
 
-    private long shiftColumn(long key) {
+    long shiftColumn(long key) {
         return shift(ChunkPos.unpack(key)).pack();
     }
 
-    private long shiftSection(long key) {
+    long shiftSection(long key) {
         int x = Math.subtractExact(SectionPos.x(key), dx);
         int y = SectionPos.y(key);
         int z = Math.subtractExact(SectionPos.z(key), dz);
@@ -653,7 +698,7 @@ public final class FrameSwitch {
         return (Long2ObjectMap<V>) field(owner, name);
     }
 
-    private <V> void rekey(Map<Long, V> target, LongUnaryOperator shift) {
+    <V> void rekey(Map<Long, V> target, LongUnaryOperator shift) {
         var old = new Long2ObjectLinkedOpenHashMap<>(target);
         var shifted = new Long2ObjectLinkedOpenHashMap<V>();
         for (var entry : old.long2ObjectEntrySet()) {
@@ -667,7 +712,7 @@ public final class FrameSwitch {
         target.putAll(source);
     }
 
-    private void set(Object owner, String name, Object value) {
+    void set(Object owner, String name, Object value) {
         Field target = findField(owner, name);
         Object old = field(owner, name);
         change(() -> write(target, owner, value), () -> write(target, owner, old));
@@ -681,7 +726,7 @@ public final class FrameSwitch {
         }
     }
 
-    private void change(Runnable apply, Runnable restore) {
+    void change(Runnable apply, Runnable restore) {
         Phase current = phase;
         writes.add(() -> {
             undo.push(restore);

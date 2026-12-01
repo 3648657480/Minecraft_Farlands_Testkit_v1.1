@@ -3,7 +3,6 @@ package com.farlands.g1.window;
 import java.lang.reflect.Field;
 import java.util.LinkedHashSet;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -13,7 +12,6 @@ import net.minecraft.server.level.ChunkHolder;
 import net.minecraft.server.level.ChunkResult;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.ImposterProtoChunk;
-import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.server.level.ChunkTaskDispatcher;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -59,10 +57,8 @@ public final class FrameSwitchGate {
         }
         Object poi = field(chunkMap, "poiManager");
         synchronized (field(poi, "loadLock")) {
-            if (hasWork(poi, "pendingLoads") || hasWork(poi, "dirtyChunks")
-                    || ((Map<?, ?>) field(poi, "storage")).values().stream().anyMatch(value ->
-                            ((Optional<?>) value).filter(section -> hasWork(section, "records")).isPresent())) {
-                reason.append("poi-records-or-work");
+            if (hasPoiReadInFlight(poi)) {
+                reason.append("poi-read-in-flight");
                 return false;
             }
         }
@@ -73,19 +69,6 @@ public final class FrameSwitchGate {
                     reason.append("holder-work");
                     return false;
                 }
-                for (ChunkAccess chunk : chunks(holder)) {
-                    if (!chunk.getBlockEntitiesPos().isEmpty()) {
-                        reason.append("block-entities");
-                        return false;
-                    }
-                    boolean scheduled = chunk instanceof LevelChunk full
-                            ? hasTicks(full.getBlockTicks()) || hasTicks(full.getFluidTicks())
-                            : chunk.getBlockTicks().count() != 0 || chunk.getFluidTicks().count() != 0;
-                    if (scheduled) {
-                        reason.append("scheduled-ticks");
-                        return false;
-                    }
-                }
             }
         }
         if (onlyOwner(level) == null) {
@@ -93,6 +76,11 @@ public final class FrameSwitchGate {
             return false;
         }
         return true;
+    }
+
+    static boolean hasPoiReadInFlight(Object poi) {
+        return ((Map<?, ?>) field(poi, "pendingLoads")).values().stream()
+                .anyMatch(value -> !((CompletableFuture<?>) value).isDone());
     }
 
     public static boolean isLightQuiet(ServerLevel level) {
@@ -146,10 +134,6 @@ public final class FrameSwitchGate {
             }
         }
         return chunks;
-    }
-
-    private static boolean hasTicks(Object ticks) {
-        return hasWork(ticks, "pendingTicks") || hasWork(ticks, "tickQueue");
     }
 
     private static boolean holderQuiet(ChunkHolder holder) {

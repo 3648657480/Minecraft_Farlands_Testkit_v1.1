@@ -96,7 +96,7 @@ public class MovingOriginTickMixin implements FrameCoordinates.Access, FrameSwit
         for (ServerPlayer player : level.players()) {
             if (server.isSingleplayerOwner(player.nameAndId())) {
                 int radius = Math.max(FARLANDS_MIN_WINDOW_RADIUS, server.getPlayerList().getViewDistance() + 4);
-                if (FARLANDS_CLEAN_SWITCH && level.isFlat()) {
+                if (FARLANDS_CLEAN_SWITCH) {
                     if (FARLANDS_CLIENT_APPLY && (farlands$chunkResends == null
                             || !farlands$chunkResends.isFor(player))) {
                         farlands$chunkResends = new FrameSwitch.ChunkResends(player);
@@ -145,6 +145,10 @@ public class MovingOriginTickMixin implements FrameCoordinates.Access, FrameSwit
                     farlands$frameEpoch = nextEpoch;
                     farlands$runtimeFrame = nextFrame;
                 });
+        if (migration == null) {
+            farlands$switchDeferred++;
+            return;
+        }
         if (farlands$chunkResends != null) {
             farlands$chunkResends.captureAfterSwitch(level);
         }

@@ -19,7 +19,7 @@
 | **UI（G2 移植）** | **paused** | 边界：仅编译验证；客户端可启动但未逐屏点验 | `TitleScreenMixin` 等 |
 | **滑动原点 int 移植** | **paused** | 边界：房主 tick、列票据与存档地址适配已接入；重启条件：本机 JDK 25 运行 `:mod:compileJava` 并取得结果 | 两个独立 JDK 测试通过；已核对 26.3 缓存 JAR 的相关 int ABI 和 mixin 注册 |
 | **B1：帧传输** | **paused** | 边界：仅 FrameChange / FrameAck 和日志。重启条件：用户运行 `:mod:compileJava` 并安排游戏内收发验收 | 26.3 缓存 JAR 的 codec 与处理入口已用 javap 核对，变更 Java 源文件通过 JDK 25 javac 编译。实机预期：同 section 无发送；首次建立帧及 X/Y/Z 原点变化每次各广播一次；客户端逐包记录并回 ACK；错序只告警，写包失败只记录 |
-| **B3a：服务端切帧** | **closed（干净区域）** | 边界：仅超平坦/无 BE/无 POI/无计划 tick 时切帧；其余世界门控推迟。重启条件：迁移 BE/POI/计划 tick 后放开这些限制 | 实机通过（2026-12-01）：无整体重载、无掉列（droppedUnsendable 归零）、clientChunks 稳定、无飞出范围；tag `moving-origin-clean-area-ok`。关键修复：DistanceManager 距离 tracker 迁移、render origin 平移、F3 绝对坐标 |
+| **B3a：服务端切帧** | **paused** | 边界：BE、POI、计划 tick 的事务与非超平坦入口已实现并离线验证。重启条件：用户运行 Gradle，再在带版本标记的固定种子新世界验证带状态切帧与复读。 | 干净区域实机通过（tag `moving-origin-clean-area-ok`）。两份 26.3 Loom JAR 的 JDK 25 独立编译与状态迁移回滚夹具通过，见 B3a · 11。 |
 | **B3b · 02：切帧光照** | **paused** | 服务端光照迁移与同 tick 重发已通过离线验证。重启条件：安排带运行版本标记的固定种子新世界验收。 | 两份 26.3 Loom JAR 上 JDK 25 编译及光照读值、包数据、重叠键和回滚夹具通过。 |
 | **B3b · 03：窗口半径、切帧滞回与重发预算** | **paused** | 边界：代码和离线验证已完成；重启条件：用户运行 Gradle，并用带版本标记的固定种子新世界核对视野、切帧频率与补发日志 | 两份 26.3 Loom JAR 上 JDK 25 编译及现有窗口测试通过 |
 | **B3b：客户端应用帧** | **paused** | 边界：单机干净超平坦的原地重键、追踪中心、补发和渲染平移已实现。重启条件：用户运行 Gradle，再安排有版本标记的固定种子新世界，检查静止切帧及高速飞行。 | 门槛①、②通过两份 26.3 Loom JAR 的 JDK 25 独立编译。门槛②通过环形槽位及八叉树离线检查，待实机验收。 |
@@ -27,6 +27,18 @@
 | **B3a：X/Z 地址适配** | **paused** | 边界：从服务端运行时帧取得 X/Z 偏移，当前使用零偏移帧；Y 偏移固定为 0。重启条件：用户运行 `:mod:compileJava` 并安排实机注入验收。 | 26.3 JAR ABI 与 JDK 25 独立编译通过。独立验证了正负偏移、int/long 越界、G2S2 键、worker 上下文和自检开关。 |
 | **滑动原点坐标框架** | **closed** | 独立坐标转换已验收；玩家位置接入另轮立项 | JDK 21 编译并运行 `LocalFrameTest` 通过，覆盖 10,027 组方块坐标、负坐标对齐、int/long 越界及原点切换；`MovingOriginTest` 通过 |
 | **M5-lite：远域生成采样** | **paused** | 边界：代码、独立编译和离线验证完成。重启条件：用户运行 Gradle 并安排固定种子新世界验收。 | JDK 25、10 个 Mixin 目标和合成采样探针通过，见 M5-lite · 01。 |
+
+## B3a · 11：带状态切帧
+
+- 完成条件：提交新帧前抽查 BE、POI、计划 tick 坐标按 Δ×16 平移，保留记录数、调度时间和优先级，失败逆序回滚。验收依据为 26.3 javap、JDK 25 编译及用户后续实机日志。
+- 共享状态（HEAD 60b061a）：干净区域已经实机验收。服务端在 tick 入口暂缓切帧直到 holder、任务、光照和实体门通过。POI 读写已有绝对地址转换，脏回调按当前帧重算。
+
+- 事务写入顺序：房主和实体段 → 区块身份 → 票据 → BE 与方块事件 → POI → 方块及流体 tick → 光照与追踪。发布前执行坐标自检。失败按逆序恢复，日志含 `ok=false`、epoch、Δ 和各阶段耗时。成功用 `repair=state-v1` 标记。
+- BE：`LevelChunk.getBlockEntity` 在 1/19 读取 live/pending 表，`updateBlockEntityTicker` 在 34 读 ticker 表。 `BlockEntity.getBlockPos` 在 1 读 `worldPosition`，`BoundTickingBlockEntity.getPos` 在 4 读取 BE 位置。特殊引用包括折跃门 `exit_portal`（`saveAdditional` 18/24，`loadAdditional` 20/45）、蜂巢 `flower_pos` 与蜂实体 `bees[].entity_data.flower_pos/hive_pos`、测试方块 `errors[].pos`、幽匿催发体 `cursors[].pos`、幽匿感测体及尖啸体的监听器位置和当前/候选振动位置、潮涌核心 `effectBlocks`、嘎枝之心 `emitterTarget`。结构方块 `structurePos` 和渲染盒 `localPos` 是相对量，UUID 引用和用户自定义载荷保留原语义。
+- POI：`SectionStorage.unpackPendingLoads` 在 44 调用 `getNow`，在 61/71 读取并解包列键，在 83 消费 packed payload。已完成的请求重键并复制平移 payload。仍在读盘/解码的 future 会推迟切帧，持 `loadLock` 复查后执行事务。`setDirty` 在 46/50/53 把 section 键转换为列键。`PoiRecord.pack` 在 5 读取位置，`hashCode` 在 1/4 读取并哈希位置，因此也重建 `byType`。`SectionStorageFrameMixin` 已覆盖 `getOrCreate` 54 和 `lambda$unpackChunk$1` 12 的脏回调，按当前帧恢复新 section 键。region 读写仍由同一 mixin 转为绝对列。
+- Tick：`LevelChunkTicks.schedule` 在 1 读取去重表，`scheduleUnchecked` 在 1 读队列，`unpack` 在 1 读取 pending 表并在 71 置空。`LevelTicks.addContainer` 在 6/29 读取两套列索引，`updateContainerScheduling` 在 5/8 从 tick 位置生成列键。保持类型、延迟、触发时刻、优先级和子顺序。 `LevelTicks.tick` 在 67 清理临时队列，切帧发生在 `ServerLevel.tick` 入口。
+- 入口：服务端和客户端共用切帧开关，普通地形也进入现有帧协议。客户端保留列复用 BE 位置迁移，避免仅因含 BE 将列送往重载。保留单机未公开、房主唯一实体、等待传送 ACK、区块任务/写盘、票据、光照等闸门。
+- 离线验收：两份 26.3 Loom JAR 上 JDK 25 编译通过。夹具按 Δ=(7,0,-3) 验证 BE、POI 哈希索引、已完成 POI 读请求、pending/queued/proto tick、下一次触发索引、逆序恢复及 BE 标签双向转换。没有运行 Gradle、客户端或服务端。
 
 ## B3b · 门槛②：渲染切帧
 

@@ -40,7 +40,6 @@ public final class ClientFrameSwitch {
     private static final Logger LOGGER = LogUtils.getLogger();
     public static final boolean APPLY = Boolean.parseBoolean(System.getProperty("farlands.frame.clientApply", "true"));
     private static final boolean CLEAN = Boolean.parseBoolean(System.getProperty("farlands.frame.cleanSwitch", "true"));
-    private static final Field FLAT = field(ClientLevel.ClientLevelData.class, "isFlat");
     private static final ThreadLocal<Pending> PENDING = new ThreadLocal<>();
 
     private record Pending(PacketProcessor processor, ClientPacketListener listener, ClientLevel level,
@@ -51,10 +50,9 @@ public final class ClientFrameSwitch {
     private ClientFrameSwitch() {}
 
     public static boolean enabled(Minecraft minecraft, ClientLevel level) {
-        // B1 also sends FrameChange in worlds whose runtime origin stays zero.
+        // The diagnostic origin path also sends FrameChange when runtime switching is disabled.
         var server = minecraft.getSingleplayerServer();
-        return APPLY && CLEAN && level != null && server != null && !server.isPublished()
-                && (boolean) read(FLAT, level.getLevelData());
+        return APPLY && CLEAN && level != null && server != null && !server.isPublished();
     }
 
     public static String describeOrigin(byte[] bytes) {
@@ -222,8 +220,7 @@ public final class ClientFrameSwitch {
             var pos = chunk.getPos();
             long x = (long) pos.x() - dx;
             long z = (long) pos.z() - dz;
-            if (!chunk.getBlockEntitiesPos().isEmpty()
-                    || x != (int) x || z != (int) z) {
+            if (x != (int) x || z != (int) z) {
                 dropped.putIfAbsent(pos, chunk);
                 continue;
             }
@@ -241,11 +238,14 @@ public final class ClientFrameSwitch {
                 dropped.putIfAbsent(pos, chunk);
             }
         }
+        var retained = new ArrayList<LevelChunk>();
         for (var column : destinations) {
             if (column != null) {
                 dropped.remove(column.chunk().getPos());
+                retained.add(column.chunk());
             }
         }
+        FrameSwitch.rekeyClientBlockEntities(retained, dx, dz);
 
         var entities = (TransientEntitySectionManager<?>) read(level, "entityStorage");
         var ticking = (LongSet) read(entities, "tickingChunks");
