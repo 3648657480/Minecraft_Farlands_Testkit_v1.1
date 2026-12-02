@@ -52,7 +52,7 @@ public abstract class NoiseBasedChunkGeneratorWideOriginMixin {
             boolean identityFrame = frame.isIdentity();
             long x = farlands$minBlock(identityFrame ? WideIdentity.chunkX(local) : absolute.x(), "X");
             long z = farlands$minBlock(identityFrame ? WideIdentity.chunkZ(local) : absolute.z(), "Z");
-            if (!identityFrame || FarProjection.outsideGenerationDomain(x)
+            if (FarProjection.outsideGenerationDomain(x)
                     || FarProjection.outsideGenerationDomain(z)) {
                 var origin = new RawOrigin(local.getMinBlockX(), local.getMinBlockZ(), x, z);
                 return CompletableFuture.supplyAsync(() -> FarProjection.generateRaw(origin, task), executor);
