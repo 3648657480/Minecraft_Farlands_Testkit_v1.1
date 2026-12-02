@@ -21,49 +21,7 @@ import net.minecraft.world.level.levelgen.synth.SimplexNoise;
  */
 public final class EndIslandMath {
 
-    private static final ThreadLocal<OuterSample> OUTER_SAMPLE = ThreadLocal.withInitial(OuterSample::new);
-
-    private static final class OuterSample {
-        SimplexNoise noise;
-        long sectionX;
-        long sectionZ;
-        float height;
-    }
-
     private EndIslandMath() {
-    }
-
-    /** 26.3's outer island leaf. Central-island distance is a separate router input. */
-    public static float outerHeightValue(SimplexNoise noise, long sectionX, long sectionZ) {
-        // Vertical samples reuse the same outer-island lookup.
-        OuterSample last = OUTER_SAMPLE.get();
-        if (last.noise == noise && last.sectionX == sectionX && last.sectionZ == sectionZ) {
-            return last.height;
-        }
-        long chunkX = sectionX / 2;
-        long chunkZ = sectionZ / 2;
-        int subX = (int) (sectionX % 2);
-        int subZ = (int) (sectionZ % 2);
-        float height = -100.0F;
-        for (int xo = -12; xo <= 12; xo++) {
-            for (int zo = -12; zo <= 12; zo++) {
-                long x = chunkX + xo;
-                long z = chunkZ + zo;
-                if ((Math.abs(x) > 64 || Math.abs(z) > 64 || x * x + z * z > 4096L)
-                        && noise.get((double) x, (double) z) < -0.9F) {
-                    float size = (Mth.abs((float) x) * 3439.0F + Mth.abs((float) z) * 147.0F) % 13.0F + 9.0F;
-                    float dx = subX - xo * 2;
-                    float dz = subZ - zo * 2;
-                    float candidate = 100.0F - Mth.sqrt(dx * dx + dz * dz) * size;
-                    height = Math.max(height, Mth.clamp(candidate, -100.0F, 80.0F));
-                }
-            }
-        }
-        last.noise = noise;
-        last.sectionX = sectionX;
-        last.sectionZ = sectionZ;
-        last.height = height;
-        return height;
     }
 
     /** Real-coordinate entry point: {@code sectionX = realBlockX / 8}. */

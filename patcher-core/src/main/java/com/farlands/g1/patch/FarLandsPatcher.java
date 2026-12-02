@@ -41,7 +41,7 @@ public final class FarLandsPatcher {
      * to the patch set (not just the wide/continuity/epoch/unlock flags) must
      * bump it, otherwise dev runs silently reuse a stale patched jar.
      */
-    public static final int PATCH_REVISION = 18;
+    public static final int PATCH_REVISION = 19;
 
     private final List<ClassPatch> patches = new ArrayList<>();
     /** Skip tally (patch -> classes whose patch threw) for version-port mismatch reports. */
@@ -149,7 +149,9 @@ public final class FarLandsPatcher {
             p.register(new AquiferContextPatch());
             p.register(new AquiferLatticePatch());
         }
-        p.register(new WideSamplerPatch(sampleWide));
+        if (sampleWide) {
+            p.register(new WideSamplerPatch());
+        }
         p.register(new GsuPatch());
         if (!flag("farlands.no_aabb", false)) {
             p.register(new AabbClipPatch());

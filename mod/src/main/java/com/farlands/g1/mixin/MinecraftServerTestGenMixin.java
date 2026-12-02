@@ -1082,8 +1082,8 @@ public abstract class MinecraftServerTestGenMixin {
         int minZ = absolute ? frame.localChunkZ(-16) : -16;
         int maxZ = absolute ? frame.localChunkZ(16) : 16;
         System.out.printf(Locale.ROOT,
-                "[Scan] start version=testgen-scan-v1 dimension=%s seed=%d raw=%b origin=(%s,%s,%s) center=(%d,%d)%n",
-                level.dimension().identifier(), level.getSeed(), FarProjection.RAW_GENERATION,
+                "[Scan] start version=testgen-scan-v2 dimension=%s seed=%d origin=(%s,%s,%s) center=(%d,%d)%n",
+                level.dimension().identifier(), level.getSeed(),
                 origin.x(), origin.y(), origin.z(), frame.absoluteChunkX(centerX), frame.absoluteChunkZ(centerZ));
         System.out.flush();
 
@@ -1144,15 +1144,13 @@ public abstract class MinecraftServerTestGenMixin {
         int maxX = Math.addExact(centerX, radius);
         int width = Math.addExact(Math.multiplyExact(radius, 2), 1);
         long absoluteZ = frame.absoluteChunkZ(z);
-        boolean raw = FarProjection.RAW_GENERATION;
         System.out.printf(Locale.ROOT,
-                "[Seam] start version=testgen-seam-v1 dimension=%s seed=%d raw=%b origin=(%s,%s,%s) center=(%d,%d) radius=%d%n",
-                level.dimension().identifier(), level.getSeed(), raw, origin.x(), origin.y(), origin.z(),
+                "[Seam] start version=testgen-seam-v2 dimension=%s seed=%d origin=(%s,%s,%s) center=(%d,%d) radius=%d%n",
+                level.dimension().identifier(), level.getSeed(), origin.x(), origin.y(), origin.z(),
                 frame.absoluteChunkX(centerX), absoluteZ, radius);
         System.out.flush();
 
-        long rawBefore = FarProjection.testgenPathCount(true);
-        long interpBefore = FarProjection.testgenPathCount(false);
+        long interpBefore = FarProjection.testgenInterpolationCount();
         var source = level.getChunkSource();
         int[][] heights = new int[width][];
         for (int index = 0; index < width; index++) {
@@ -1208,9 +1206,8 @@ public abstract class MinecraftServerTestGenMixin {
                     rightX - 1, absoluteZ, rightX, absoluteZ, sum / 16.0, max,
                     Arrays.hashCode(left) == Arrays.hashCode(right), Arrays.equals(left, right), mirror);
         }
-        System.out.printf(Locale.ROOT, "[Seam] done chunks=%d pathRaw=%d pathInterp=%d%n", width,
-                FarProjection.testgenPathCount(true) - rawBefore,
-                FarProjection.testgenPathCount(false) - interpBefore);
+        System.out.printf(Locale.ROOT, "[Seam] done chunks=%d pathInterp=%d%n", width,
+                FarProjection.testgenInterpolationCount() - interpBefore);
         System.out.flush();
         if (!Boolean.getBoolean("farlands.testgen.keep")) {
             server.halt(false);
@@ -1232,34 +1229,25 @@ public abstract class MinecraftServerTestGenMixin {
         // For even widths, the extra row and column are on the negative sides.
         int minX = Math.subtractExact(centerX, grid / 2);
         int minZ = Math.subtractExact(centerZ, grid / 2);
-        int maxX = Math.addExact(minX, grid - 1);
-        int maxZ = Math.addExact(minZ, grid - 1);
+        Math.addExact(minX, grid - 1);
+        Math.addExact(minZ, grid - 1);
         int count = Math.multiplyExact(grid, grid);
         long[] elapsed = new long[count];
         var source = level.getChunkSource();
         var origin = frame.sectionOrigin();
-        boolean raw = FarProjection.RAW_GENERATION;
         long seed = level.getSeed();
         System.out.printf(Locale.ROOT,
-            "[Bench] start version=testgen-grid-v3 dimension=%s center=(%d,%d) min=(%d,%d) grid=%d%n",
+            "[Bench] start version=testgen-grid-v4 dimension=%s center=(%d,%d) min=(%d,%d) grid=%d%n",
             level.dimension().identifier(), centerX, centerZ, minX, minZ, grid);
         if (hasBenchmarkOrigin) {
             long absoluteMinX = Math.multiplyExact(frame.absoluteChunkX(minX), SectionPos.SECTION_SIZE);
             long absoluteMinZ = Math.multiplyExact(frame.absoluteChunkZ(minZ), SectionPos.SECTION_SIZE);
-            long absoluteMaxX = Math.multiplyExact(frame.absoluteChunkX(maxX), SectionPos.SECTION_SIZE);
-            long absoluteMaxZ = Math.multiplyExact(frame.absoluteChunkZ(maxZ), SectionPos.SECTION_SIZE);
-            if (FarProjection.outsideGenerationDomain(absoluteMinX)
-                    || FarProjection.outsideGenerationDomain(absoluteMinZ)
-                    || FarProjection.outsideGenerationDomain(absoluteMaxX)
-                    || FarProjection.outsideGenerationDomain(absoluteMaxZ)) {
-                System.out.printf(Locale.ROOT, "[Bench] frame origin=(%s,%s,%s) absoluteMin=(%d,%d)%n",
-                        origin.x(), origin.y(), origin.z(), absoluteMinX, absoluteMinZ);
-            }
+            System.out.printf(Locale.ROOT, "[Bench] frame origin=(%s,%s,%s) absoluteMin=(%d,%d)%n",
+                    origin.x(), origin.y(), origin.z(), absoluteMinX, absoluteMinZ);
         }
         System.out.flush();
 
-        long rawBefore = FarProjection.testgenPathCount(true);
-        long interpBefore = FarProjection.testgenPathCount(false);
+        long interpBefore = FarProjection.testgenInterpolationCount();
         int index = 0;
         long start = System.nanoTime();
         for (int dx = 0; dx < grid; dx++) {
@@ -1271,16 +1259,15 @@ public abstract class MinecraftServerTestGenMixin {
             }
         }
         long total = System.nanoTime() - start;
-        long pathRaw = FarProjection.testgenPathCount(true) - rawBefore;
-        long pathInterp = FarProjection.testgenPathCount(false) - interpBefore;
+        long pathInterp = FarProjection.testgenInterpolationCount() - interpBefore;
         Arrays.sort(elapsed);
         // Nearest rank: ceil(percentile * count / 100), converted to a zero-based index.
         long p50 = elapsed[(int) ((50L * count - 1) / 100)];
         long p95 = elapsed[(int) ((95L * count - 1) / 100)];
         System.out.printf(Locale.ROOT,
-            "[Bench] grid=%d n=%d totalMs=%.3f p50=%.3f p95=%.3f max=%.3f chunksPerSec=%.3f raw=%b origin=(%s,%s,%s) seed=%d pathRaw=%d pathInterp=%d%n",
+            "[Bench] grid=%d n=%d totalMs=%.3f p50=%.3f p95=%.3f max=%.3f chunksPerSec=%.3f origin=(%s,%s,%s) seed=%d pathInterp=%d%n",
             grid, count, total / 1e6, p50 / 1e6, p95 / 1e6, elapsed[count - 1] / 1e6,
-            count * 1e9 / total, raw, origin.x(), origin.y(), origin.z(), seed, pathRaw, pathInterp);
+            count * 1e9 / total, origin.x(), origin.y(), origin.z(), seed, pathInterp);
         if (hasBenchmarkOrigin) {
             var chunk = source.getChunk(centerX, centerZ, ChunkStatus.FULL, false);
             System.out.printf(Locale.ROOT, "[Bench] center topY=%d%n",
