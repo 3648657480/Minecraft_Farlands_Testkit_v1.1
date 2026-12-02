@@ -248,6 +248,7 @@ public final class FrameSwitch {
 
     /** Server-thread backlog of already tracked columns, in current frame coordinates. */
     public static final class ChunkResends {
+        public static final boolean BULK = Boolean.getBoolean("farlands.frame.bulkResend");
         private static final long BUDGET_NS = 3_000_000L;
         private static final int MAX_SENDS_PER_TICK = 32;
         private static final long WARN_AFTER_NS = 10_000_000_000L;
@@ -271,6 +272,9 @@ public final class FrameSwitch {
         }
 
         public int refresh(ServerLevel level, int dx, int dz) {
+            if (pending.isEmpty() && !BULK) {
+                return 0;
+            }
             var chunkMap = level.getChunkSource().chunkMap;
             boolean wasEmpty = pending.isEmpty();
             var shifted = new LinkedHashSet<ChunkPos>();
@@ -282,11 +286,13 @@ public final class FrameSwitch {
                     dropStale(current);
                 }
             }
-            owner.getChunkTrackingView().forEach(pos -> {
-                if (chunkMap.isChunkTracked(owner, pos.x(), pos.z())) {
-                    shifted.add(pos);
-                }
-            });
+            if (BULK) {
+                owner.getChunkTrackingView().forEach(pos -> {
+                    if (chunkMap.isChunkTracked(owner, pos.x(), pos.z())) {
+                        shifted.add(pos);
+                    }
+                });
+            }
             pending = shifted;
             diagnosedColumns.clear();
             startBacklog(wasEmpty);

@@ -170,6 +170,8 @@ public final class ClientFrameSwitch {
                                     future.cause());
                         }
                     });
+            LOGGER.info("[Frame] resend-plan bulk={} keep={} dropped={} epoch={}",
+                    FrameSwitch.ChunkResends.BULK, chunks, dropped, packet.epoch());
             ok = true;
         } catch (ReflectiveOperationException | RuntimeException | Error failure) {
             throw new IllegalStateException("[Frame] client apply failed epoch=" + packet.epoch()
