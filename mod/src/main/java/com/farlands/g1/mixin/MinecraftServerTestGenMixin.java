@@ -1145,7 +1145,7 @@ public abstract class MinecraftServerTestGenMixin {
         int width = Math.addExact(Math.multiplyExact(radius, 2), 1);
         long absoluteZ = frame.absoluteChunkZ(z);
         System.out.printf(Locale.ROOT,
-                "[Seam] start version=testgen-seam-v2 dimension=%s seed=%d origin=(%s,%s,%s) center=(%d,%d) radius=%d%n",
+                "[Seam] start version=testgen-seam-v3 dimension=%s seed=%d origin=(%s,%s,%s) center=(%d,%d) radius=%d%n",
                 level.dimension().identifier(), level.getSeed(), origin.x(), origin.y(), origin.z(),
                 frame.absoluteChunkX(centerX), absoluteZ, radius);
         System.out.flush();

@@ -50,6 +50,7 @@
         "OreVeinRuleRealRandomMixin",
         "FlowingFluidNativeMixin",
         "AquiferFluidNativeMixin",
+        "AquiferConfigFrameMixin",
         "NoiseBasedChunkGeneratorFluidNativeMixin",
         "ChunkAccessWindowMixin",
         "ChunkSkyLightSourcesWindowMixin",

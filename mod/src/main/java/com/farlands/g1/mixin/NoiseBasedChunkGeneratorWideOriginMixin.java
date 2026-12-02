@@ -3,6 +3,7 @@ package com.farlands.g1.mixin;
 import com.farlands.g1.util.FarProjection;
 import com.farlands.g1.util.WideIdentity;
 import com.farlands.g1.window.FrameCoordinates;
+import com.farlands.g1.window.LocalGenerationBounds;
 import java.math.BigInteger;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -12,6 +13,7 @@ import net.minecraft.core.Holder;
 import net.minecraft.core.SectionPos;
 import net.minecraft.server.level.WorldGenRegion;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.LevelHeightAccessor;
 import net.minecraft.world.level.StructureManager;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.BiomeManager;
@@ -19,14 +21,23 @@ import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
 import net.minecraft.world.level.levelgen.RandomState;
 import net.minecraft.world.level.levelgen.blending.Blender;
+import net.minecraft.world.level.levelgen.Heightmap;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /** Carries the absolute X/Z input into the terrain worker with the original local chunk. */
 @Mixin(NoiseBasedChunkGenerator.class)
 public abstract class NoiseBasedChunkGeneratorWideOriginMixin {
+
+    @Inject(method = "getBaseHeight", at = @At("HEAD"))
+    private void farlands$checkHeightCoordinates(int x, int z, Heightmap.Types type,
+            LevelHeightAccessor level, RandomState randomState, CallbackInfoReturnable<Integer> cir) {
+        LocalGenerationBounds.require(x, z, "NoiseBasedChunkGenerator.getBaseHeight");
+    }
 
     @Redirect(method = "buildTerrain", at = @At(value = "INVOKE",
             target = "Ljava/util/concurrent/CompletableFuture;supplyAsync(Ljava/util/function/Supplier;"

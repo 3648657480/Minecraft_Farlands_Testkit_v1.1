@@ -1,8 +1,10 @@
 package com.farlands.g1.mixin;
 
 import com.farlands.g1.window.FrameCoordinates;
+import com.farlands.g1.window.LocalGenerationBounds;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import com.mojang.brigadier.exceptions.DynamicCommandExceptionType;
 import com.mojang.logging.LogUtils;
 import java.util.Collection;
 import java.util.Set;
@@ -10,6 +12,7 @@ import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.arguments.coordinates.Coordinates;
 import net.minecraft.commands.arguments.coordinates.Vec3Argument;
 import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.commands.LookAt;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -30,6 +33,9 @@ public class TeleportCommandMixin {
     @Unique private static final boolean FARLANDS_CHECK_TELEPORT =
             Boolean.parseBoolean(System.getProperty("farlands.frame.teleport.check", "true"));
     @Unique private static final double FARLANDS_TELEPORT_EPSILON = 1e-6;
+    @Unique private static final DynamicCommandExceptionType FARLANDS_OUTSIDE_FRAME =
+            new DynamicCommandExceptionType(detail -> Component.literal(
+                    "Teleport target is outside the current frame's local generation bounds: " + detail));
 
     @Shadow
     private static void performTeleport(CommandSourceStack source, Entity entity, ServerLevel level,
@@ -71,6 +77,10 @@ public class TeleportCommandMixin {
     private static void farlands$teleport(CommandSourceStack source, Entity entity, ServerLevel level,
             Vec3 target, Vec3 local, FrameCoordinates frame, Set<Relative> relatives,
             float yaw, float pitch, LookAt lookAt) throws CommandSyntaxException {
+        // Teleport can enqueue destination chunks before a tick can publish a new frame.
+        if (!LocalGenerationBounds.contains(local.x, local.z)) {
+            throw FARLANDS_OUTSIDE_FRAME.create("local=" + local + ", origin=" + frame.sectionOrigin());
+        }
         performTeleport(source, entity, level, local.x, local.y, local.z, relatives, yaw, pitch, lookAt);
         if (!(entity instanceof ServerPlayer player) || player.isRemoved()) {
             return;
@@ -112,13 +122,7 @@ public class TeleportCommandMixin {
         return new Vec3(frame.blocks().blockXFromLocal(0), 0, frame.blocks().blockZFromLocal(0));
     }
 
-    /**
-     * The epoch world's local window reaches ~+/-1.07G blocks, far beyond
-     * vanilla's +/-30M spawnable-bounds guard, so the guard is bypassed in
-     * every mode: epoch/relocation is the common infrastructure that makes
-     * far coordinates reachable at all (all three states share it; they
-     * differ only in the terrain generator).
-     */
+    /** Horizontal bounds are checked after projecting the target into the destination frame. */
     @Redirect(
         method = "performTeleport",
         at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/Level;isInSpawnableBounds(Lnet/minecraft/core/BlockPos;)Z")
