@@ -6,7 +6,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 public final class GlobalWorldGenExecutors {
     public static final boolean ENABLED = Boolean.parseBoolean(
-            System.getProperty("farlands.worldgen.parallel", "true"));
+            System.getProperty("farlands.worldgen.parallel", "false"));
     public static final int PARALLELISM = Math.max(2, Runtime.getRuntime().availableProcessors() / 2);
 
     private GlobalWorldGenExecutors() {
