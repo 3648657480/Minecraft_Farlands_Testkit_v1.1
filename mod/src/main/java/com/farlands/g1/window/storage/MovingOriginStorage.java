@@ -15,36 +15,54 @@ public final class MovingOriginStorage {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final Address ZERO = new Address(BigInteger.ZERO, BigInteger.ZERO, BigInteger.ZERO);
 
+    private static final String RUNTIME_PREFIX = "frame-v1 ";
+
     private final Path originFile;
     private Address origin = ZERO;
-    private Address writtenOrigin;
+    private Address runtimeOrigin = ZERO;
+    private String writtenOrigin;
 
     public MovingOriginStorage(Path directory) {
         originFile = directory.resolve("farlands-origin.txt");
         try {
-            String[] coordinates = Files.readString(originFile).strip().split("\s+");
+            String saved = Files.readString(originFile).strip();
+            boolean runtime = saved.startsWith(RUNTIME_PREFIX);
+            String[] coordinates = (runtime ? saved.substring(RUNTIME_PREFIX.length()) : saved).split("\\s+");
             if (coordinates.length != 3) {
                 throw new IOException("Expected three section coordinates");
             }
             origin = new Address(new BigInteger(coordinates[0]), new BigInteger(coordinates[1]),
                     new BigInteger(coordinates[2]));
-            writtenOrigin = origin;
+            if (runtime) {
+                if (origin.y().signum() != 0) {
+                    throw new IOException("Runtime frame must be horizontal");
+                }
+                runtimeOrigin = origin;
+            }
+            // Untagged files record a window centre from the old tracking path.
+            writtenOrigin = saved;
         } catch (NoSuchFileException ignored) {
-            // A new level starts at zero.
+            LOGGER.warn("[FarStore] missing origin path={}, starting in zero frame", originFile);
         } catch (IOException | RuntimeException e) {
             LOGGER.error("[FarStore] read origin failed path={}", originFile, e);
-            // Preserve the unreadable file until the level commits a different origin.
-            writtenOrigin = ZERO;
+            throw new IllegalStateException("Cannot establish world frame from " + originFile, e);
         }
         LOGGER.info("[FarStore] origin path={} section={}", originFile, origin);
+    }
+
+    public Address runtimeOrigin() {
+        return runtimeOrigin;
     }
 
     public void setOrigin(Address section) {
         origin = section;
     }
 
-    public void saveOrigin() {
-        if (origin.equals(writtenOrigin)) {
+    public void saveOrigin(Address runtime) {
+        Address section = runtime == null ? origin : runtime;
+        String saved = (runtime == null ? "" : RUNTIME_PREFIX)
+                + section.x() + " " + section.y() + " " + section.z();
+        if (saved.equals(writtenOrigin)) {
             return;
         }
         try {
@@ -52,10 +70,10 @@ public final class MovingOriginStorage {
             Files.createDirectories(directory);
             Path temp = Files.createTempFile(directory, "farlands-origin-", ".tmp");
             try {
-                Files.writeString(temp, origin.x() + " " + origin.y() + " " + origin.z() + "\n");
+                Files.writeString(temp, saved + "\n");
                 Files.move(temp, originFile, StandardCopyOption.ATOMIC_MOVE,
                         StandardCopyOption.REPLACE_EXISTING);
-                writtenOrigin = origin;
+                writtenOrigin = saved;
             } finally {
                 Files.deleteIfExists(temp);
             }

@@ -11,6 +11,7 @@ import com.farlands.g1.window.MovingOrigin.Origin;
 import com.farlands.g1.window.MovingOriginColumnLoader;
 import com.farlands.g1.window.Section;
 import com.farlands.g1.window.storage.MovingOriginStorage;
+import com.mojang.datafixers.DataFixer;
 import com.mojang.logging.LogUtils;
 import java.math.BigInteger;
 import java.util.LinkedHashMap;
@@ -34,6 +35,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(ServerLevel.class)
@@ -62,16 +64,24 @@ public class MovingOriginTickMixin implements FrameCoordinates.Access, FrameSwit
     @Unique private Address farlands$lastFrameOrigin;
     @Unique private long farlands$frameEpoch;
 
-    @Inject(method = "<init>", at = @At("RETURN"))
-    private void farlands$loadOrigin(MinecraftServer server, Executor executor, LevelStorageAccess storage,
-            ServerLevelData levelData, ResourceKey<Level> dimension, LevelStem stem, boolean debug,
-            long seed, List<CustomSpawner> spawners, boolean tickTime, CallbackInfo ci) {
+    @Redirect(method = "<init>", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/server/MinecraftServer;getFixerUpper()Lcom/mojang/datafixers/DataFixer;"),
+            require = 1, allow = 1)
+    private DataFixer farlands$loadOrigin(MinecraftServer target, MinecraftServer server,
+            Executor executor, LevelStorageAccess storage, ServerLevelData levelData, ResourceKey<Level> dimension,
+            LevelStem stem, boolean debug, long seed, List<CustomSpawner> spawners, boolean tickTime) {
+        // Publish the disk frame before EntityStorage and ServerChunkCache (including its ticket codec) exist.
         farlands$storage = new MovingOriginStorage(storage.getDimensionPath(dimension));
+        farlands$runtimeFrame = new FrameCoordinates(farlands$storage.runtimeOrigin());
+        FARLANDS_MOVING_ORIGIN_LOGGER.info("[Frame] entity-save-v1 startup dimension={} section={}",
+                dimension.identifier(), farlands$runtimeFrame.sectionOrigin());
+        return target.getFixerUpper();
     }
 
     @Inject(method = "saveLevelData(Z)V", at = @At("HEAD"))
     private void farlands$saveOrigin(boolean flush, CallbackInfo ci) {
-        farlands$storage.saveOrigin();
+        farlands$storage.saveOrigin(FARLANDS_CLEAN_SWITCH || !farlands$runtimeFrame.isIdentity()
+                ? farlands$runtimeFrame.sectionOrigin() : null);
     }
 
     @Override

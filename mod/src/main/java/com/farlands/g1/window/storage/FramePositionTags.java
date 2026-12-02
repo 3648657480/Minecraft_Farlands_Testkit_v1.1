@@ -27,6 +27,7 @@ public final class FramePositionTags {
                 }
             }
         }
+        FrameEntityPositions.entities(tag, "entities", frame, save);
         return tag;
     }
 

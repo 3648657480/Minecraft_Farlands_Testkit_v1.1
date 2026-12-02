@@ -28,6 +28,18 @@
 | **滑动原点坐标框架** | **closed** | 独立坐标转换已验收；玩家位置接入另轮立项 | JDK 21 编译并运行 `LocalFrameTest` 通过，覆盖 10,027 组方块坐标、负坐标对齐、int/long 越界及原点切换；`MovingOriginTest` 通过 |
 | **M5-lite：远域生成采样** | **paused** | 边界：代码、独立编译和离线验证完成。重启条件：用户运行 Gradle 并安排固定种子新世界验收。 | JDK 25、10 个 Mixin 目标和合成采样探针通过，见 M5-lite · 01。 |
 | **结构键帧换算** | **closed** | 结构起点、引用与存在性缓存的跨帧查找 | 旧包离线复现，26.3 fork 与两份 Loom JAR 各 25 项断言通过，Gradle 构建及安装验收通过 |
+| **实体存档坐标** | **closed** | 存档边界与启动帧 | 见实体存档坐标 01 |
+
+## 实体存档坐标 01
+
+- 共享状态始于 HEAD `a80ba8f`，已跟踪文件干净。游戏原 JAR SHA-256 为 `3367F17828FF59FB3DB8456D8DB621D32C28371F80D54082ADA458886FE790EA`。保留已有未跟踪夹具和提示文件。
+- 开工前的验收定义为磁盘 Pos 与实体列使用绝对坐标，重进先建立运行帧再一次性解码。玩家与一个生物的绝对位置误差各小于 1e-6，零帧原值逐位保留，缺原点每维度一条 warn。验收依据为 26.3 javap、Gradle 构建、安装哈希和运行断言。使用固定种子 1729 的新世界，先记录固定点地形统计和版本标记。
+- `PlayerDataStorage.save` @26 调用 `Entity.saveWithoutId`，后者 @38/@56 写载具或实体的运行时 Pos，@92 单独写 Rotation。现于玩家 NBT 写盘边界转换 Pos。`PrepareSpawnTask.start` @115 解码位置以申请局部票据，`Ready.spawn` @112 加载玩家，@135 按准备阶段的位置与角度落位。两个阶段各自读取原始绝对 Pos 的副本，落位后断言。
+- `EntityStorage.storeEntities` @116/@127 原来将局部列写入 Position 与 region 槽，`loadEntities` @29 也按局部列读，反序列化 @205 加载实体。现将磁盘槽、Position 和空列缓存改用绝对列，解码 Pos 后将局部列交给只索引内存 section 的 `EntitySectionStorage` 所在管理链路。`SerializableChunkData` 的 legacy/proto 小写 entities 原未被 `FramePositionTags` 遍历，现与 Passengers 一并转换。
+- `ServerLevel.<init>` 原在返回时读取追踪位置，运行帧仍从零开始。现于 @184 取 DataFixer 时建立运行帧，早于 @239 构造 EntityStorage 和 @313 构造 ServerChunkCache。原点文件用 `frame-v1` 区分运行帧与旧三字段追踪位置。缺文件时每维度记录一条 warn，随后用零帧。旧版偏移帧中写出的局部记录缺少来源帧，无法可靠还原。集成服务器的客户端直接继承帧元数据。
+- 仓库外探针在种子 1729 的新世界中，固定绝对点 (50.25, -28.75) 在零帧与偏移帧 (3, 0, -2) 下的 motion-blocking 地表高度均为 63。版本标记为 `entity-save-v1`。冻结的猪写到绝对列 (3, -2)，磁盘 Pos 为 (50.25, 65.5, -28.75)，独立进程重开后局部 Pos 为 (2.25, 65.5, 3.25)，绝对误差为 0.0。玩家经实际 PlayerDataStorage 写出绝对 Pos (50.25, 69.5, -28.75)，Rotation 为 (27.25, -12.5)。
+- `gradlew.bat :mod:build` 输出 `BUILD SUCCESSFUL in 7s`，有既有 Unsafe 和重映射告警。已覆盖 `26.3-A FarLands/mods/farlands-g1-mod-1.0.3.jar`，安装文件与构建件 SHA-256 同为 `8FFCA8536A20BD6DA9BCC7676291C5C8720B7119868187E2E90977EADA96DC25`。
+- 玩家读档使用带 raw sampler bridge 的 26.3 Loom JAR。仓库外探针运行真实 `PrepareSpawnTask.start` 与 `Ready.spawn`，跳过图形连接及等区块环节。恢复局部 Pos (2.25, 69.5, 3.25)，绝对位置断言误差 0.0，Rotation 两个 float 的原始位均一致。图形操作已停止，完整客户端重进仍未验证。图形复验恢复条件为在隔离世界中完成进服、保存退出和重进，核对客户端画面与服务端断言。
 
 ## 结构键帧换算 · 01
 
