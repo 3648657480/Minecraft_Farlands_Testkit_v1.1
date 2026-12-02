@@ -12,14 +12,18 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import com.farlands.g1.util.FarConfig;
+import com.farlands.g1.util.FarProjection;
+import com.farlands.g1.window.FrameCoordinates;
 
+import java.util.Arrays;
+import java.util.Locale;
 import java.util.function.BooleanSupplier;
 
 /**
  * Headless test hook: when the {@code farlands.testgen} system property is
  * set (format {@code chunkX,chunkZ}), forces a FULL generation of that
- * chunk once the server ticks and prints the result. Lets the E line
- * iterate on the generation domain without a client or a player.
+ * chunk once the server ticks and prints the result. A positive
+ * {@code farlands.testgen.grid} instead times a centered square of FULL requests.
  */
 @Mixin(MinecraftServer.class)
 public abstract class MinecraftServerTestGenMixin {
@@ -165,6 +169,17 @@ public abstract class MinecraftServerTestGenMixin {
     private static void runTestGen(MinecraftServer self) {
         String spec = FarConfig.testgen();
         if (spec == null || spec.isEmpty()) return;
+        int grid = Integer.getInteger("farlands.testgen.grid", 0);
+        if (grid > 0) {
+            try {
+                farlands$runBenchmark(self, farlands$testLevel(self), spec, grid);
+            } catch (RuntimeException e) {
+                System.out.println("[Bench] FAILED: " + e);
+                e.printStackTrace(System.out);
+                System.out.flush();
+            }
+            return;
+        }
         // P3/S4: 2560-bit section-key round-trip at 2^53 / 2^88 / 2^1016.
         // Opt-in via -Dfarlands.testgen.sectionkey=1; needs the farlands.wide2560 patch set.
         String sectionKeyProbe = System.getProperty("farlands.testgen.sectionkey");
@@ -1028,6 +1043,55 @@ public abstract class MinecraftServerTestGenMixin {
             System.out.println("[FarLands-Test] gen FAILED: " + t);
             t.printStackTrace(System.out);
             System.out.flush();
+        }
+    }
+
+    @Unique
+    private static void farlands$runBenchmark(MinecraftServer server, ServerLevel level, String spec, int grid) {
+        String[] center = spec.split(",", -1);
+        if (center.length != 2) {
+            throw new IllegalArgumentException("Grid mode requires farlands.testgen=chunkX,chunkZ");
+        }
+        int centerX = Integer.parseInt(center[0].trim());
+        int centerZ = Integer.parseInt(center[1].trim());
+        // For even widths, the extra row and column are on the negative sides.
+        int minX = Math.subtractExact(centerX, grid / 2);
+        int minZ = Math.subtractExact(centerZ, grid / 2);
+        Math.addExact(minX, grid - 1);
+        Math.addExact(minZ, grid - 1);
+        int count = Math.multiplyExact(grid, grid);
+        long[] elapsed = new long[count];
+        var source = level.getChunkSource();
+        var origin = FrameCoordinates.of(level).sectionOrigin();
+        boolean raw = FarProjection.RAW_GENERATION;
+        long seed = level.getSeed();
+        System.out.printf(Locale.ROOT,
+            "[Bench] start version=testgen-grid-v1 dimension=%s center=(%d,%d) min=(%d,%d) grid=%d%n",
+            level.dimension().identifier(), centerX, centerZ, minX, minZ, grid);
+        System.out.flush();
+
+        int index = 0;
+        long start = System.nanoTime();
+        for (int dx = 0; dx < grid; dx++) {
+            for (int dz = 0; dz < grid; dz++) {
+                long scheduled = System.nanoTime();
+                // This blocking call pumps the chunk executor until the FULL request is ready.
+                source.getChunk(minX + dx, minZ + dz, ChunkStatus.FULL, true);
+                elapsed[index++] = System.nanoTime() - scheduled;
+            }
+        }
+        long total = System.nanoTime() - start;
+        Arrays.sort(elapsed);
+        // Nearest rank: ceil(percentile * count / 100), converted to a zero-based index.
+        long p50 = elapsed[(int) ((50L * count - 1) / 100)];
+        long p95 = elapsed[(int) ((95L * count - 1) / 100)];
+        System.out.printf(Locale.ROOT,
+            "[Bench] grid=%d n=%d totalMs=%.3f p50=%.3f p95=%.3f max=%.3f chunksPerSec=%.3f raw=%b origin=(%s,%s,%s) seed=%d%n",
+            grid, count, total / 1e6, p50 / 1e6, p95 / 1e6, elapsed[count - 1] / 1e6,
+            count * 1e9 / total, raw, origin.x(), origin.y(), origin.z(), seed);
+        System.out.flush();
+        if (!Boolean.getBoolean("farlands.testgen.keep")) {
+            server.halt(false);
         }
     }
 
