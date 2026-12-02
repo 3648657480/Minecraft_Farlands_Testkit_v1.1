@@ -25,6 +25,21 @@
 
 - 实测：JDK 25 离线构建成功。同一构建和 fork 在两套空目录中均确认创建新世界、零帧和 `testgen-grid-v2`。true 在基准开始后进入 raw sampler bridge，随后 `ChunkMap.applyStep` 报 `Parent chunk missing`。false 未出现 bridge 日志，两份线程转储均显示服务端线程在 `ServerChunkCache.getChunk` 内等待 FULL。两个进程均由本轮终止，未得到计数和性能摘要。日志与转储保存在临时目录 `g1-bench-paths-82b410ec`。
 
+## testgen 基准帧原点 · 03
+
+- **closed**。共享基线 HEAD `e7ded7a`，受跟踪文件干净，已有未跟踪提示文档和探针目录。02 保持暂停，本轮只改变基准运行帧。
+- 实施前预期与完成条件：沿用 02 的 26.3-A FarLands fork、种子 1729、主世界绝对区块 (134217727,0)、grid=1、raw=true、视距与模拟距离 4，使用一个全新世界。原点设为 (134217727,0,0)，目标局部区块为 (0,0)，绝对最小方块坐标为 (2147483632,0)。预期刷出新版运行标记、远域原点行及含路径计数的单样本 FULL 摘要，正常保存停服。验收记录原始日志与目标地形高度，构建成功后中文提交。
+- 首次启动在创建区块之前退出：服务端创建新世界时已写出 `level.dat`，文件存在性误判。修正为在 `createLevels` 入口检查主世界初始化标记，构建后用空目录按相同参数重试。
+- 用法：新世界的网格基准可加 `-Dfarlands.testgen.origin=sectionX,sectionY,sectionZ`。`farlands.testgen` 的中心此时按绝对区块坐标解释，选定维度在构造时发布帧，调度使用换算后的局部区块坐标。省略新属性时沿用原来的帧与局部坐标语义。
+- 验收：JDK 25 `gradlew.bat --offline :mod:build` 成功。临时目录 `g1-bench-origin-59a2a4f0` 中的构建 JAR SHA-256 为 `C21F49470B47D6E7918F62F5372CAE69961FC04BE31F54C31C7B2CC1B4AECDB2`。服务端发布指定帧，完成 FULL 请求，三个维度保存后正常退出，日志未出现 `Parent chunk missing`。
+
+```text
+[Bench] start version=testgen-grid-v3 dimension=minecraft:overworld center=(0,0) min=(0,0) grid=1
+[Bench] frame origin=(134217727,0,0) absoluteMin=(2147483632,0)
+[Bench] grid=1 n=1 totalMs=9331.539 p50=9331.538 p95=9331.538 max=9331.538 chunksPerSec=0.107 raw=true origin=(134217727,0,0) seed=1729 pathRaw=25 pathInterp=0
+[Bench] center topY=62
+```
+
 ## 战线
 
 | 战线 | 状态 | 边界 / 重启条件 | 验收证据 |

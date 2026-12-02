@@ -1,5 +1,6 @@
 package com.farlands.g1.mixin;
 
+import net.minecraft.core.SectionPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.chunk.ChunkAccess;
@@ -157,12 +158,7 @@ public abstract class MinecraftServerTestGenMixin {
 
     @Unique
     private static ServerLevel farlands$testLevel(MinecraftServer self) {
-        String dim = System.getProperty("farlands.testgen.dim", "overworld");
-        return switch (dim) {
-            case "the_end", "end", "ender" -> self.getLevel(net.minecraft.world.level.Level.END);
-            case "the_nether", "nether" -> self.getLevel(net.minecraft.world.level.Level.NETHER);
-            default -> self.overworld();
-        };
+        return self.getLevel(FarConfig.testgenDimension());
     }
 
     @Unique
@@ -1052,22 +1048,39 @@ public abstract class MinecraftServerTestGenMixin {
         if (center.length != 2) {
             throw new IllegalArgumentException("Grid mode requires farlands.testgen=chunkX,chunkZ");
         }
-        int centerX = Integer.parseInt(center[0].trim());
-        int centerZ = Integer.parseInt(center[1].trim());
+        var frame = FrameCoordinates.of(level);
+        boolean hasBenchmarkOrigin = System.getProperty("farlands.testgen.origin") != null;
+        int centerX = hasBenchmarkOrigin ? frame.localChunkX(Long.parseLong(center[0].trim()))
+                : Integer.parseInt(center[0].trim());
+        int centerZ = hasBenchmarkOrigin ? frame.localChunkZ(Long.parseLong(center[1].trim()))
+                : Integer.parseInt(center[1].trim());
         // For even widths, the extra row and column are on the negative sides.
         int minX = Math.subtractExact(centerX, grid / 2);
         int minZ = Math.subtractExact(centerZ, grid / 2);
-        Math.addExact(minX, grid - 1);
-        Math.addExact(minZ, grid - 1);
+        int maxX = Math.addExact(minX, grid - 1);
+        int maxZ = Math.addExact(minZ, grid - 1);
         int count = Math.multiplyExact(grid, grid);
         long[] elapsed = new long[count];
         var source = level.getChunkSource();
-        var origin = FrameCoordinates.of(level).sectionOrigin();
+        var origin = frame.sectionOrigin();
         boolean raw = FarProjection.RAW_GENERATION;
         long seed = level.getSeed();
         System.out.printf(Locale.ROOT,
-            "[Bench] start version=testgen-grid-v2 dimension=%s center=(%d,%d) min=(%d,%d) grid=%d%n",
+            "[Bench] start version=testgen-grid-v3 dimension=%s center=(%d,%d) min=(%d,%d) grid=%d%n",
             level.dimension().identifier(), centerX, centerZ, minX, minZ, grid);
+        if (hasBenchmarkOrigin) {
+            long absoluteMinX = Math.multiplyExact(frame.absoluteChunkX(minX), SectionPos.SECTION_SIZE);
+            long absoluteMinZ = Math.multiplyExact(frame.absoluteChunkZ(minZ), SectionPos.SECTION_SIZE);
+            long absoluteMaxX = Math.multiplyExact(frame.absoluteChunkX(maxX), SectionPos.SECTION_SIZE);
+            long absoluteMaxZ = Math.multiplyExact(frame.absoluteChunkZ(maxZ), SectionPos.SECTION_SIZE);
+            if (FarProjection.outsideGenerationDomain(absoluteMinX)
+                    || FarProjection.outsideGenerationDomain(absoluteMinZ)
+                    || FarProjection.outsideGenerationDomain(absoluteMaxX)
+                    || FarProjection.outsideGenerationDomain(absoluteMaxZ)) {
+                System.out.printf(Locale.ROOT, "[Bench] frame origin=(%s,%s,%s) absoluteMin=(%d,%d)%n",
+                        origin.x(), origin.y(), origin.z(), absoluteMinX, absoluteMinZ);
+            }
+        }
         System.out.flush();
 
         long rawBefore = FarProjection.testgenPathCount(true);
@@ -1093,6 +1106,11 @@ public abstract class MinecraftServerTestGenMixin {
             "[Bench] grid=%d n=%d totalMs=%.3f p50=%.3f p95=%.3f max=%.3f chunksPerSec=%.3f raw=%b origin=(%s,%s,%s) seed=%d pathRaw=%d pathInterp=%d%n",
             grid, count, total / 1e6, p50 / 1e6, p95 / 1e6, elapsed[count - 1] / 1e6,
             count * 1e9 / total, raw, origin.x(), origin.y(), origin.z(), seed, pathRaw, pathInterp);
+        if (hasBenchmarkOrigin) {
+            var chunk = source.getChunk(centerX, centerZ, ChunkStatus.FULL, false);
+            System.out.printf(Locale.ROOT, "[Bench] center topY=%d%n",
+                    chunk.getHeight(Heightmap.Types.WORLD_SURFACE, 0, 0));
+        }
         System.out.flush();
         if (!Boolean.getBoolean("farlands.testgen.keep")) {
             server.halt(false);

@@ -4,6 +4,8 @@ import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Properties;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.level.Level;
 
 /**
  * Configuration model, split into two disjoint scopes:
@@ -521,6 +523,14 @@ public final class FarConfig {
 
     public static String testgen() {
         return testgen;
+    }
+
+    public static ResourceKey<Level> testgenDimension() {
+        return switch (System.getProperty("farlands.testgen.dim", "overworld")) {
+            case "the_end", "end", "ender" -> Level.END;
+            case "the_nether", "nether" -> Level.NETHER;
+            default -> Level.OVERWORLD;
+        };
     }
 
     public static boolean testgenStop() {

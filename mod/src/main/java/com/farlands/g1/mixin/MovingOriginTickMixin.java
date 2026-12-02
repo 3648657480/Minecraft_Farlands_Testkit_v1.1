@@ -1,5 +1,6 @@
 package com.farlands.g1.mixin;
 
+import com.farlands.g1.util.FarConfig;
 import com.farlands.g1.window.BootTiming;
 import com.farlands.g1.window.BootTiming.Phase;
 import com.farlands.g1.net.FrameChangePayload;
@@ -84,7 +85,19 @@ public class MovingOriginTickMixin implements FrameCoordinates.Access, FrameSwit
             farlands$constructionTiming.start(Phase.ORIGIN_READ);
         }
         farlands$storage = new MovingOriginStorage(storage.getDimensionPath(dimension));
-        farlands$runtimeFrame = new FrameCoordinates(farlands$storage.runtimeOrigin());
+        var origin = farlands$storage.runtimeOrigin();
+        String benchmarkOrigin = System.getProperty("farlands.testgen.origin");
+        if (benchmarkOrigin != null && FarConfig.testgen() != null
+                && Integer.getInteger("farlands.testgen.grid", 0) > 0
+                && dimension.equals(FarConfig.testgenDimension())) {
+            String[] section = benchmarkOrigin.split(",", -1);
+            if (section.length != 3) {
+                throw new IllegalArgumentException("Expected farlands.testgen.origin=sectionX,sectionY,sectionZ");
+            }
+            origin = new Address(new BigInteger(section[0].trim()), new BigInteger(section[1].trim()),
+                    new BigInteger(section[2].trim()));
+        }
+        farlands$publishFrame(new FrameCoordinates(origin), farlands$frameEpoch);
         if (farlands$constructionTiming != null) {
             farlands$constructionTiming.end(Phase.ORIGIN_READ);
         }
@@ -136,6 +149,12 @@ public class MovingOriginTickMixin implements FrameCoordinates.Access, FrameSwit
     @Override
     public FrameCoordinates farlands$runtimeFrame() {
         return farlands$runtimeFrame;
+    }
+
+    @Unique
+    private void farlands$publishFrame(FrameCoordinates frame, long epoch) {
+        farlands$frameEpoch = epoch;
+        farlands$runtimeFrame = frame;
     }
 
     @Override
@@ -239,10 +258,7 @@ public class MovingOriginTickMixin implements FrameCoordinates.Access, FrameSwit
         var nextFrame = new FrameCoordinates(origin);
         long nextEpoch = Math.incrementExact(farlands$frameEpoch);
         var migration = FrameSwitch.migrate(level, owner, dx, dz, nextEpoch, farlands$switchDeferred,
-                radius, FARLANDS_CLIENT_APPLY, nextFrame, () -> {
-                    farlands$frameEpoch = nextEpoch;
-                    farlands$runtimeFrame = nextFrame;
-                });
+                radius, FARLANDS_CLIENT_APPLY, nextFrame, () -> farlands$publishFrame(nextFrame, nextEpoch));
         if (migration == null) {
             farlands$deferSwitch("migration");
             return;
