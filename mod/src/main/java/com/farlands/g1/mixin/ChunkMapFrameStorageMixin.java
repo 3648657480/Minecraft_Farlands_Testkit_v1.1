@@ -1,6 +1,8 @@
 package com.farlands.g1.mixin;
 
 import com.farlands.g1.window.FrameCoordinates;
+import com.farlands.g1.window.FrameCoordinates.AbsoluteChunk;
+import com.farlands.g1.window.FrameStructureKeys.StorageAccess;
 import com.farlands.g1.window.storage.FarSectionStore;
 import com.farlands.g1.window.storage.FrameChunkStorage;
 import com.mojang.datafixers.DataFixer;
@@ -12,6 +14,7 @@ import java.util.concurrent.Executor;
 import java.util.function.Supplier;
 import net.minecraft.SharedConstants;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.StreamTagVisitor;
 import net.minecraft.server.level.ChunkMap;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Util;
@@ -21,6 +24,7 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.TicketStorage;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.chunk.LightChunkGetter;
+import net.minecraft.world.level.chunk.storage.ChunkScanAccess;
 import net.minecraft.world.level.chunk.storage.IOWorker;
 import net.minecraft.world.level.chunk.storage.RegionStorageInfo;
 import net.minecraft.world.level.chunk.storage.SimpleRegionStorage;
@@ -38,7 +42,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(ChunkMap.class)
-public abstract class ChunkMapFrameStorageMixin extends SimpleRegionStorage {
+public abstract class ChunkMapFrameStorageMixin extends SimpleRegionStorage implements StorageAccess {
     @Shadow @Final private ServerLevel level;
     @Shadow private CompoundTag upgradeChunkTag(CompoundTag tag) {
         throw new AssertionError();
@@ -100,6 +104,18 @@ public abstract class ChunkMapFrameStorageMixin extends SimpleRegionStorage {
             if (!SharedConstants.DEBUG_DONT_SAVE_WORLD) {
                 FrameChunkStorage.writeSidecar(farlands$frameStore, absolute, snapshot.get());
             }
+            return null;
+        });
+    }
+
+    @Override
+    public CompletableFuture<Void> farlands$scanStructureChunk(ChunkScanAccess scanner, AbsoluteChunk absolute,
+            StreamTagVisitor visitor) {
+        if (FrameChunkStorage.usesRegion(absolute)) {
+            return scanner.scanChunk(new ChunkPos((int) absolute.x(), (int) absolute.z()), visitor);
+        }
+        return farlands$submitSidecar(() -> {
+            FrameChunkStorage.readSidecar(farlands$frameStore, absolute).ifPresent(tag -> tag.acceptAsRoot(visitor));
             return null;
         });
     }

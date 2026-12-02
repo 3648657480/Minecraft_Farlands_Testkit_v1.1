@@ -1,23 +1,65 @@
 package com.farlands.g1.mixin;
 
 import com.farlands.g1.window.FrameCoordinates;
+import com.farlands.g1.window.FrameStructureGeometry;
+import com.farlands.g1.window.FrameStructureKeys;
 import com.farlands.g1.window.storage.FramePositionTags;
+import it.unimi.dsi.fastutil.longs.LongSet;
+import java.util.Map;
+import net.minecraft.core.RegistryAccess;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.LevelHeightAccessor;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.PalettedContainerFactory;
 import net.minecraft.world.level.chunk.storage.SerializableChunkData;
+import net.minecraft.world.level.levelgen.structure.Structure;
+import net.minecraft.world.level.levelgen.structure.StructureStart;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
+import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(SerializableChunkData.class)
 public class SerializableChunkDataFrameMixin {
     @Unique private FrameCoordinates farlands$snapshotFrame;
+
+    @Shadow
+    private static Map<Structure, LongSet> unpackStructureReferences(RegistryAccess registries, ChunkPos owner,
+            CompoundTag data) {
+        throw new AssertionError();
+    }
+
+    @Redirect(method = "read", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/world/level/chunk/ChunkAccess;setAllStarts(Ljava/util/Map;)V"),
+            require = 1, allow = 1)
+    private void farlands$bindLoadedStarts(ChunkAccess chunk, Map<Structure, StructureStart> starts,
+            ServerLevel level) {
+        var frame = FrameCoordinates.of(level);
+        ChunkPos owner = chunk.getPos();
+        starts.replaceAll((structure, saved) -> {
+            StructureStart start = FrameStructureGeometry.restore(saved, owner);
+            FrameStructureKeys.bindStart(start, frame, owner);
+            return start;
+        });
+        chunk.setAllStarts(starts);
+    }
+
+    @Redirect(method = "read", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/world/level/chunk/storage/SerializableChunkData;unpackStructureReferences("
+                    + "Lnet/minecraft/core/RegistryAccess;Lnet/minecraft/world/level/ChunkPos;"
+                    + "Lnet/minecraft/nbt/CompoundTag;)Ljava/util/Map;"),
+            require = 1, allow = 1)
+    private Map<Structure, LongSet> farlands$readAbsoluteReferences(RegistryAccess registries, ChunkPos localOwner,
+            CompoundTag data, ServerLevel level) {
+        return unpackStructureReferences(registries,
+                FrameStructureKeys.absolutePosition(FrameCoordinates.of(level), localOwner), data);
+    }
 
     @Inject(method = "copyOf", at = @At("RETURN"))
     private static void farlands$capture(ServerLevel level, ChunkAccess chunk,

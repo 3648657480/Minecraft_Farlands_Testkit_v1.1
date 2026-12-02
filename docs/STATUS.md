@@ -3,7 +3,7 @@
 > 规则见 `AGENTS.md` R11：每条战线只能是 **closed / paused / in progress** 之一；
 > 状态变更与代码同一次提交；探针/调试渲染不是交付物。
 
-更新：2026-12-01
+更新：2026-12-02
 
 ## 战线
 
@@ -27,6 +27,18 @@
 | **B3a：X/Z 地址适配** | **paused** | 边界：从服务端运行时帧取得 X/Z 偏移，当前使用零偏移帧；Y 偏移固定为 0。重启条件：用户运行 `:mod:compileJava` 并安排实机注入验收。 | 26.3 JAR ABI 与 JDK 25 独立编译通过。独立验证了正负偏移、int/long 越界、G2S2 键、worker 上下文和自检开关。 |
 | **滑动原点坐标框架** | **closed** | 独立坐标转换已验收；玩家位置接入另轮立项 | JDK 21 编译并运行 `LocalFrameTest` 通过，覆盖 10,027 组方块坐标、负坐标对齐、int/long 越界及原点切换；`MovingOriginTest` 通过 |
 | **M5-lite：远域生成采样** | **paused** | 边界：代码、独立编译和离线验证完成。重启条件：用户运行 Gradle 并安排固定种子新世界验收。 | JDK 25、10 个 Mixin 目标和合成采样探针通过，见 M5-lite · 01。 |
+| **结构键帧换算** | **closed** | 结构起点、引用与存在性缓存的跨帧查找 | 旧包离线复现，26.3 fork 与两份 Loom JAR 各 25 项断言通过，Gradle 构建及安装验收通过 |
+
+## 结构键帧换算 · 01
+
+- 共享状态基于 HEAD `9847fa3`。跟踪文件干净，已有未跟踪提示文档与离线夹具。服务端在生成任务空闲后执行重键事务。生成 region 使用局部列键。每列的结构引用与每维度的存在性缓存分别保存。
+- 完成条件为零帧保留原版键和查找次序，正负 X/Z 位移后起点绝对列不变，FEATURES 与 Beardifier 均请求当前 region 内的局部列。验收涵盖读写、缓存、切帧抽查与回滚、移除 EMPTY 回退、Gradle 构建及安装哈希和时间。
+- 26.3 中 `ChunkAccess.structureStarts` 以结构类型为每列的内部键，`StructureManager.setStartForStructure` 在 @3 委托给该列。`ChunkGenerator.createReferences` 在 @82 打包局部列并在 @176 写入引用。`StructureManager.fillStartsForStructure` 在 @35 解包、@59 按当前 region 取列，`applyBiomeDecoration` 在 @143 直接调用它，Beardifier 经谓词版 `startsForStructure` 调用它。旧引用键在切帧后仍按局部列解包，因此会越过 region 的依赖半径。
+- 写入和载入起点时绑定绝对列，结构引用写入绝对列，遍历时从绝对列还原局部列。`StructureCheck.checkStart`、`tryLoadFromStorage`、`onStructureLoad`、`incrementReference` 的打包点依次为 @1、@218、@1、@1。缓存和 @77 的按盘查询走绝对列。非零帧重新计算依赖局部坐标的推断，零帧沿用原版推断缓存。
+- `SerializableChunkData.read` 在 @627 安装起点、@642 读取并按距离筛选引用。按绝对列筛选，起点几何按现有 `ChunkX/ChunkZ` 所表达的保存帧恢复。切帧在原有区块迁移阶段平移结构几何与 Jigsaw 连接点，保留事务阶段顺序。现有检查阶段抽查一个有效起点及其归属列，失败回滚。有样本时记录 `[Frame] structure column ok`，成功切帧标记为 `repair=structure-keys-v1`。
+- 离线夹具加载实际构建产物，由 Fabric Loader 0.19.5 应用 Mixin，未启动游戏。种子 1729，固定中心列 `(102,-87)`、起点 `(103,-87)`。旧安装包在首轮位移后复现 FEATURES 的 `Requested chunk unavailable during world generation`。新包分别在游戏目录的 26.3 fork 和两份 Loom JAR 上通过 25 项断言。帧差依次为 `(100,-90)` 和 `(-173,209)`，Beardifier 样本位型保持 `bec45f75`。断言涵盖实际 region 查找、缓存和区域扫描、NBT 读回、Jigsaw、结构抽查与故障回滚。夹具仅在仓库外用作验收探针。
+- `gradlew.bat :mod:build` 输出 `BUILD SUCCESSFUL in 7s`，`compileJava` 和 `remapJar` 均成功，7 项任务中 3 项执行、4 项已最新。仍有既有的 Unsafe 和重映射告警。`26.3-A FarLands/mods/farlands-g1-mod-1.0.3.jar` 已覆盖，修改时间由 2026-12-02 14:35:50.986 更新为 2026-12-02 14:56:07.441（UTC+8），SHA-256 与构建产物一致，为 `99270915b99b89a76472d424f2f9b9ef1828cf6eeb44969988db60f97d09bf1f`。
+- 实机续验以种子 1729 的全新普通地形世界为准，固定绝对列记录零帧版本标记、结构起点及整列地形指纹，再核对连续切帧与 FEATURES 推进。早期已在非零帧写盘的引用可能混用旧帧坐标，现有记录无法可靠推断每条引用的来源帧。`ChunkPos.pack(int,int)` @2–15 的现有 64 位布局限定每轴有符号 32 位。
 
 ## B3a · final 字段写入
 
@@ -58,6 +70,8 @@
 - 验收：JDK 25 对两份 26.3 Loom JAR 独立编译通过，离线验证半径 0/2/7、负坐标、跨环宽、零差值及连续平移的槽位身份，并验证八叉树根和分支包围盒原地平移。探针已移除。Gradle 由用户运行，实机画面与日志待验收。
 
 ## M5-lite · 02：切帧后的结构地形适配
+
+本节记录历史回退。结构键帧换算已撤除该回退。
 
 - 本轮状态：**paused**。边界：离线验收完成。重启条件：用户运行 Gradle，再按下述固定种子条件做实机验收。共享状态（HEAD 506359c）：TERRAIN 使用原版 region，直接依赖包含半径 8 的 STRUCTURE_STARTS。切帧会迁移区块位置，结构引用仍使用生成时缓存的列键。
 - 完成条件：缺失起点时仅 raw Beardifier 回退为空；可用起点及无 raw 路径调用原版。诊断默认关闭。验收为 26.3 javap、JDK 25 离线编译及后续用户实机验证。实机预期：种子 1729 固定列的全新世界，先记录零帧版本标记和地形指纹，切帧后失配列记录 center/radius/missing 并完成 TERRAIN，零帧同列指纹与基线逐位一致。

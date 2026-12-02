@@ -52,6 +52,7 @@ import net.minecraft.world.level.entity.EntitySection;
 import net.minecraft.world.level.lighting.DataLayerStorageMap;
 import net.minecraft.world.level.lighting.DynamicGraphMinFixedPoint;
 import net.minecraft.world.level.lighting.LevelLightEngine;
+import net.minecraft.world.level.levelgen.structure.StructureStart;
 import net.minecraft.world.phys.Vec3;
 import org.slf4j.Logger;
 
@@ -107,7 +108,7 @@ public final class FrameSwitch {
     }
 
     public static Migration migrate(ServerLevel level, ServerPlayer owner, int dx, int dz, long epoch,
-            long deferred, int radius, boolean clientApply, Runnable publish) {
+            long deferred, int radius, boolean clientApply, FrameCoordinates nextFrame, Runnable publish) {
         FrameSwitch transaction = new FrameSwitch(dx, dz);
         Object poi = field(level.getChunkSource().chunkMap, "poiManager");
         synchronized (field(poi, "loadLock")) {
@@ -115,15 +116,15 @@ public final class FrameSwitch {
             if (FrameSwitchGate.hasPoiReadInFlight(poi)) {
                 return null;
             }
-            return transaction.execute(level, owner, poi, epoch, deferred, radius, clientApply, publish);
+            return transaction.execute(level, owner, poi, epoch, deferred, radius, clientApply, nextFrame, publish);
         }
     }
 
     private Migration execute(ServerLevel level, ServerPlayer owner, Object poi, long epoch,
-            long deferred, int radius, boolean clientApply, Runnable publish) {
+            long deferred, int radius, boolean clientApply, FrameCoordinates nextFrame, Runnable publish) {
         try {
             prepare(Phase.ENT, () -> entities(level, owner));
-            prepare(Phase.MAPS, () -> chunks(level));
+            prepare(Phase.MAPS, () -> chunks(level, nextFrame));
             prepare(Phase.TICKETS, () -> tickets(level));
             var state = new FrameSwitchState(this, dx, dz);
             prepare(Phase.BE, () -> {
@@ -203,7 +204,7 @@ public final class FrameSwitch {
                 + migration.be() + migration.poi() + migration.ticks();
         LOGGER.info(String.format(Locale.ROOT,
                 "[Frame] switch epoch=%d delta=(%d,0,%d) ms=%.2f [maps=%.2f tickets=%.2f ent=%.2f light=%.2f be=%.2f poi=%.2f ticks=%.2f]"
-                        + " chunks=%d ok=%b repair=entities-v1 radius=%d resend=%.2f queued=%d deferred=%d",
+                        + " chunks=%d ok=%b repair=structure-keys-v1 radius=%d resend=%.2f queued=%d deferred=%d",
                 epoch, dx, dz, total / 1e6, migration.maps() / 1e6, migration.tickets() / 1e6,
                 migration.ent() / 1e6, migration.light() / 1e6, migration.be() / 1e6,
                 migration.poi() / 1e6, migration.ticks() / 1e6, migration.chunks(), ok,
@@ -705,10 +706,12 @@ public final class FrameSwitch {
         }
     }
 
-    private void chunks(ServerLevel level) {
+    private void chunks(ServerLevel level, FrameCoordinates nextFrame) {
         Object chunkMap = level.getChunkSource().chunkMap;
         Long2ObjectMap<ChunkHolder> updating = map(chunkMap, "updatingChunkMap");
         var seenHolders = new IdentityHashMap<ChunkHolder, Boolean>();
+        var seenStarts = new IdentityHashMap<StructureStart, Boolean>();
+        FrameCoordinates oldFrame = FrameCoordinates.of(level);
         for (String name : List.of("updatingChunkMap", "visibleChunkMap", "pendingUnloads")) {
             Long2ObjectMap<ChunkHolder> index = map(chunkMap, name);
             rekey(index, this::shiftColumn);
@@ -719,7 +722,28 @@ public final class FrameSwitch {
                 set(holder, "pos", shift(holder.getPos()));
                 for (ChunkAccess chunk : FrameSwitchGate.chunks(holder)) {
                     if (movedChunks.put(chunk, true) == null) {
-                        set(chunk, "chunkPos", shift(chunk.getPos()));
+                        ChunkPos newOwner = shift(chunk.getPos());
+                        set(chunk, "chunkPos", newOwner);
+                        for (var entry : chunk.getAllStarts().entrySet()) {
+                            StructureStart start = entry.getValue();
+                            if (start == null || !start.isValid() || seenStarts.put(start, true) != null) {
+                                continue;
+                            }
+                            if (seenStarts.size() == 1) {
+                                var absolute = FrameStructureKeys.checkStart(start, oldFrame, chunk.getPos());
+                                check(() -> {
+                                    require(chunk.getStartForStructure(entry.getKey()) == start,
+                                            "structure start missing", 1, 0);
+                                    var actual = FrameStructureKeys.checkStart(start, nextFrame, chunk.getPos());
+                                    if (!absolute.equals(actual)) {
+                                        throw new IllegalStateException("[Frame] structure column changed from "
+                                                + absolute + " to " + actual);
+                                    }
+                                    LOGGER.info("[Frame] structure column ok absolute={}", actual);
+                                });
+                            }
+                            FrameStructureGeometry.prepare(this, start, newOwner);
+                        }
                     }
                 }
             }

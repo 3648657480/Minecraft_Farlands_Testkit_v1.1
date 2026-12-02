@@ -156,7 +156,7 @@ public class MovingOriginTickMixin implements FrameCoordinates.Access, FrameSwit
             farlands$chunkResends.captureBeforeSwitch(level, dx, dz);
         }
         var migration = FrameSwitch.migrate(level, owner, dx, dz, nextEpoch, farlands$switchDeferred,
-                radius, FARLANDS_CLIENT_APPLY, () -> {
+                radius, FARLANDS_CLIENT_APPLY, nextFrame, () -> {
                     farlands$frameEpoch = nextEpoch;
                     farlands$runtimeFrame = nextFrame;
                 });
