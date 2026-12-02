@@ -112,6 +112,7 @@ public final class ClientFrameSwitch {
             int dz = origin.z().subtract(previous.origin().z()).intValueExact();
             long bx = -16L * dx;
             long bz = -16L * dz;
+            boolean farTeleport = Math.abs((long) dx) > 1_000_000L || Math.abs((long) dz) > 1_000_000L;
 
             var cache = level.getChunkSource();
             List<Entity> loaded = new ArrayList<>();
@@ -122,12 +123,28 @@ public final class ClientFrameSwitch {
             }
             loaded.addAll(level.dragonParts());
             entities = loaded.size() + 1;
+            if (farTeleport) {
+                // The server has unloaded the old frame. Its packed section keys cannot be
+                // translated across this distance; discard caches before the absolute TP packet.
+                frameLevel.farlands$drainFrameLightUpdates();
+                Object storage = read(cache, "storage");
+                var slots = chunkSlots(storage);
+                List<ChunkPos> oldColumns = new ArrayList<>();
+                for (int index = 0; index < slots.length(); index++) {
+                    if (slots.get(index) != null) oldColumns.add(slots.get(index).getPos());
+                }
+                oldColumns.forEach(cache::drop);
+                loaded.stream().filter(entity -> level.getEntity(entity.getId()) == entity)
+                        .forEach(entity -> level.removeEntity(entity.getId(), Entity.RemovalReason.UNLOADED_TO_CHUNK));
+                loaded.clear();
+                cache.updateViewCenter(0, 0);
+            }
             ClientRenderShift.ChunkRekey rekey = () -> {
                 // Pre-marker light tasks capture old coordinates. Finish them before publishing.
                 frameLevel.farlands$drainFrameLightUpdates();
-                return rekeyChunkCache(level, cache, dx, dz);
+                return rekeyChunkCache(level, cache, farTeleport ? 0 : dx, farTeleport ? 0 : dz);
             };
-            boolean shiftRender = ClientRenderShift.ENABLED && ClientRenderShift.inGame(minecraft);
+            boolean shiftRender = !farTeleport && ClientRenderShift.ENABLED && ClientRenderShift.inGame(minecraft);
             var missing = shiftRender
                     ? ClientRenderShift.rekey(minecraft, packet.epoch(), dx, dz, rekey)
                     : rekey.run();
@@ -149,12 +166,14 @@ public final class ClientFrameSwitch {
 
             frameLevel.farlands$setFrame(new ClientFrameLevel.State(packet.epoch(), origin));
             double oldY = player.getY();
-            move(player, bx, bz);
+            if (!farTeleport) move(player, bx, bz);
             if (Double.compare(player.getY(), oldY) != 0) {
                 throw new IllegalStateException("[Frame] client player Y changed from " + oldY + " to " + player.getY());
             }
-            shiftLastSentPosition(player, "xLast", bx);
-            shiftLastSentPosition(player, "zLast", bz);
+            if (!farTeleport) {
+                shiftLastSentPosition(player, "xLast", bx);
+                shiftLastSentPosition(player, "zLast", bz);
+            }
             for (Entity entity : loaded) {
                 move(entity, bx, bz);
             }

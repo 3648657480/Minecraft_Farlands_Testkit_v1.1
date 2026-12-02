@@ -14,6 +14,17 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(ServerGamePacketListenerImpl.class)
 public class ServerGamePacketListenerImplMixin {
+    @org.spongepowered.asm.mixin.Shadow public net.minecraft.server.level.ServerPlayer player;
+
+    @Inject(method = "tickPlayer", at = @At("HEAD"), cancellable = true)
+    private void farlands$holdStagedPlayer(CallbackInfoReturnable<Boolean> cir) {
+        if (com.farlands.g1.window.FarTeleport.isStaged(player)) cir.setReturnValue(false);
+    }
+
+    @Inject(method = "hasClientLoaded", at = @At("HEAD"), cancellable = true)
+    private void farlands$holdStagedActions(CallbackInfoReturnable<Boolean> cir) {
+        if (com.farlands.g1.window.FarTeleport.isStaged(player)) cir.setReturnValue(false);
+    }
     @Unique private static final Logger FARLANDS_FRAME_LOGGER = LogUtils.getLogger();
 
     @Inject(method = "handleCustomPayload(Lnet/minecraft/network/protocol/common/ServerboundCustomPayloadPacket;)V",

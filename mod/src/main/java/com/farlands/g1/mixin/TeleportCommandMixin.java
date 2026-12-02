@@ -33,6 +33,7 @@ public class TeleportCommandMixin {
     @Unique private static final boolean FARLANDS_CHECK_TELEPORT =
             Boolean.parseBoolean(System.getProperty("farlands.frame.teleport.check", "true"));
     @Unique private static final double FARLANDS_TELEPORT_EPSILON = 1e-6;
+    @Unique private static final ThreadLocal<Boolean> FARLANDS_TP_STAGED = ThreadLocal.withInitial(() -> false);
     @Unique private static final DynamicCommandExceptionType FARLANDS_OUTSIDE_FRAME =
             new DynamicCommandExceptionType(detail -> Component.literal(
                     "Teleport target is outside the current frame's local generation bounds: " + detail));
@@ -77,9 +78,51 @@ public class TeleportCommandMixin {
     private static void farlands$teleport(CommandSourceStack source, Entity entity, ServerLevel level,
             Vec3 target, Vec3 local, FrameCoordinates frame, Set<Relative> relatives,
             float yaw, float pitch, LookAt lookAt) throws CommandSyntaxException {
+        FARLANDS_TP_STAGED.set(false);
         // Teleport can enqueue destination chunks before a tick can publish a new frame.
         if (!LocalGenerationBounds.contains(local.x, local.z)) {
-            throw FARLANDS_OUTSIDE_FRAME.create("local=" + local + ", origin=" + frame.sectionOrigin());
+            if (!Double.isFinite(target.x) || !Double.isFinite(target.y) || !Double.isFinite(target.z)) {
+                throw FARLANDS_OUTSIDE_FRAME.create("non-finite target");
+            }
+            var origin = new com.farlands.g1.window.MovingOrigin.Address(
+                    java.math.BigDecimal.valueOf(target.x).divide(java.math.BigDecimal.valueOf(16),
+                            0, java.math.RoundingMode.FLOOR).toBigIntegerExact(), java.math.BigInteger.ZERO,
+                    java.math.BigDecimal.valueOf(target.z).divide(java.math.BigDecimal.valueOf(16),
+                            0, java.math.RoundingMode.FLOOR).toBigIntegerExact());
+            Vec3 from = entity.position().add(farlands$blockOffset(FrameCoordinates.of((ServerLevel) entity.level())));
+            long start = System.nanoTime();
+            LookAt deferredLookAt = lookAt instanceof LookAt.LookAtPosition at
+                    ? new LookAt.LookAtPosition(at.position().add(farlands$blockOffset(FrameCoordinates.of(source.getLevel())))
+                            .subtract(farlands$blockOffset(new FrameCoordinates(origin)))) : lookAt;
+            java.util.EnumSet<Relative> absoluteRelatives = java.util.EnumSet.noneOf(Relative.class);
+            absoluteRelatives.addAll(relatives);
+            absoluteRelatives.remove(Relative.X);
+            absoluteRelatives.remove(Relative.Y);
+            absoluteRelatives.remove(Relative.Z);
+            ((com.farlands.g1.window.FarTeleport.Access) level).farlands$requestTeleport(
+                    new com.farlands.g1.window.FarTeleport(source, entity, level,
+                            new FrameCoordinates(origin), target, () -> {
+                        FrameCoordinates next = FrameCoordinates.of(level);
+                        Vec3 nextLocal = target.subtract(farlands$blockOffset(next));
+                        farlands$teleport(source, entity, level, target, nextLocal, next,
+                                absoluteRelatives, yaw, pitch, deferredLookAt);
+                        Entity actual = entity.isRemoved() ? level.getEntityInAnyDimension(entity.getUUID()) : entity;
+                        Vec3 offset = farlands$blockOffset(next);
+                        if (actual == null || actual.level() != level
+                                || !(Math.abs(actual.getX() + offset.x - target.x) < FARLANDS_TELEPORT_EPSILON
+                                && Math.abs(actual.getY() - target.y) < FARLANDS_TELEPORT_EPSILON
+                                && Math.abs(actual.getZ() + offset.z - target.z) < FARLANDS_TELEPORT_EPSILON)) {
+                            throw new IllegalStateException("[Frame] far teleport mismatch target=" + target);
+                        }
+                        source.sendSuccess(() -> Component.literal("Teleported " + actual.getName().getString()
+                                + " to absolute " + target), true);
+                        FARLANDS_TELEPORT_LOGGER.info(
+                                "[Frame] tp-far from=({},{},{}) to=({},{},{}) origin=({},{},{}) staged=true ms={}",
+                                from.x, from.y, from.z, target.x, target.y, target.z,
+                                origin.x(), origin.y(), origin.z(), (System.nanoTime() - start) / 1_000_000.0);
+                    }));
+            FARLANDS_TP_STAGED.set(true);
+            return;
         }
         performTeleport(source, entity, level, local.x, local.y, local.z, relatives, yaw, pitch, lookAt);
         if (!(entity instanceof ServerPlayer player) || player.isRemoved()) {
@@ -98,6 +141,31 @@ public class TeleportCommandMixin {
                         + " target=" + target + " actualLocal=" + actualLocal + " origin=(" + origin.x() + ",0," + origin.z() + ")");
             }
         }
+    }
+
+    @Redirect(method = {"teleportToPos", "teleportToEntity"}, require = 2, allow = 2,
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/server/commands/CommandResponseTracker;track(Ljava/lang/Object;)V"))
+    private static void farlands$trackCompletedTeleport(
+            net.minecraft.server.commands.CommandResponseTracker<Object> tracker, Object entity) {
+        boolean staged = FARLANDS_TP_STAGED.get();
+        FARLANDS_TP_STAGED.remove();
+        if (!staged) tracker.track(entity);
+    }
+
+    @Redirect(method = {"teleportToPos", "teleportToEntity"}, require = 2, allow = 2,
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/server/commands/CommandResponseTracker;sendFeedback("
+                    + "Lnet/minecraft/commands/CommandSourceStack;Z"
+                    + "Lnet/minecraft/server/commands/CommandResponseTracker$MessagesWithArg;Ljava/lang/Object;)I"))
+    private static <T> int farlands$feedbackAfterTeleport(
+            net.minecraft.server.commands.CommandResponseTracker<Object> tracker,
+            CommandSourceStack source, boolean broadcast,
+            net.minecraft.server.commands.CommandResponseTracker.MessagesWithArg<? super Object, T> messages,
+            T target) throws CommandSyntaxException {
+        if (tracker.totalValue() == 0) {
+            source.sendSuccess(() -> Component.literal("Teleport queued; waiting for destination frame"), false);
+            return 1;
+        }
+        return tracker.sendFeedback(source, broadcast, messages, target);
     }
 
     @Redirect(method = "lambda$register$6", at = @At(value = "INVOKE",

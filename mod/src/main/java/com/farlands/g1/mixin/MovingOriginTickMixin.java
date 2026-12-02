@@ -43,7 +43,45 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(ServerLevel.class)
-public class MovingOriginTickMixin implements FrameCoordinates.Access, FrameSwitch.ResendAccess {
+public class MovingOriginTickMixin implements FrameCoordinates.Access, FrameSwitch.ResendAccess,
+        com.farlands.g1.window.FarTeleport.Access {
+    @Unique private com.farlands.g1.window.FarTeleport farlands$pendingTeleport;
+
+    @Override
+    public void farlands$requestTeleport(com.farlands.g1.window.FarTeleport request)
+            throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        if (farlands$pendingTeleport != null) {
+            throw new com.mojang.brigadier.exceptions.SimpleCommandExceptionType(
+                    net.minecraft.network.chat.Component.literal("A destination-frame teleport is already pending")).create();
+        }
+        farlands$clearColumnLoader((ServerLevel) (Object) this);
+        request.retainSource();
+        farlands$pendingTeleport = request;
+    }
+
+    @Override
+    public void farlands$publishTeleportFrame(FrameCoordinates frame) {
+        farlands$publishFrame(frame, Math.incrementExact(farlands$frameEpoch));
+        farlands$lastFrameOrigin = frame.sectionOrigin();
+        farlands$sendFrameChange((ServerLevel) (Object) this, frame.sectionOrigin(), farlands$frameEpoch);
+        farlands$pendingTeleport.sendMarker(farlands$frameEpoch);
+    }
+
+    @Inject(method = "tick(Ljava/util/function/BooleanSupplier;)V", at = @At("HEAD"))
+    private void farlands$finishFarTeleport(BooleanSupplier hasTimeLeft, CallbackInfo ci) {
+        if (farlands$pendingTeleport != null && farlands$pendingTeleport.tick()) {
+            farlands$pendingTeleport = null;
+        }
+    }
+
+    @Inject(method = "save", at = @At("HEAD"))
+    private void farlands$cancelTeleportBeforeSave(net.minecraft.util.ProgressListener progress,
+            boolean flush, boolean skipSave, CallbackInfo ci) {
+        if (farlands$pendingTeleport != null) {
+            farlands$pendingTeleport.cancel("level save interrupted the pending teleport");
+            farlands$pendingTeleport = null;
+        }
+    }
     @Unique private static final Logger FARLANDS_MOVING_ORIGIN_LOGGER = LogUtils.getLogger();
     @Unique private static final int FARLANDS_MIN_WINDOW_RADIUS = 8;
     @Unique private static final int FARLANDS_ORIGIN_HYSTERESIS = 4;
@@ -103,7 +141,7 @@ public class MovingOriginTickMixin implements FrameCoordinates.Access, FrameSwit
         if (farlands$constructionTiming != null) {
             farlands$constructionTiming.end(Phase.ORIGIN_READ);
         }
-        FARLANDS_MOVING_ORIGIN_LOGGER.info("[Frame] entity-save-v1 startup dimension={} section={} perf=frame-diagnostics-v1 save=zero-frame-v1 load=lookahead-v1",
+        FARLANDS_MOVING_ORIGIN_LOGGER.info("[Frame] entity-save-v1 startup dimension={} section={} perf=frame-diagnostics-v1 save=zero-frame-v1 load=lookahead-v1 tp=tp-far-v1",
                 dimension.identifier(), farlands$runtimeFrame.sectionOrigin());
         return target.getFixerUpper();
     }
