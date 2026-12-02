@@ -3,12 +3,9 @@ package com.farlands.g1.window;
 import static com.farlands.g1.window.FrameSwitchGate.field;
 
 import com.farlands.g1.window.storage.FramePositionTags;
-import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
-import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2LongMap;
 import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
-import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import it.unimi.dsi.fastutil.objects.ObjectOpenCustomHashSet;
 import java.math.BigInteger;
@@ -22,7 +19,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.PriorityQueue;
 import java.util.Set;
-import java.util.concurrent.CompletableFuture;
 import java.util.function.Function;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
@@ -236,27 +232,27 @@ final class FrameSwitchState {
             // PoiManager shadows SectionStorage's index with its own column set.
             var loaded = SectionStorage.class.getDeclaredField("loadedChunks");
             loaded.setAccessible(true);
-            moveColumns((LongSet) loaded.get(poi));
+            transaction.rekeySet((LongSet) loaded.get(poi), transaction::shiftColumn);
         } catch (ReflectiveOperationException failure) {
             throw new IllegalStateException("Cannot read SectionStorage.loadedChunks", failure);
         }
-        moveColumns((LongSet) field(poi, "loadedChunks"));
-        moveColumns((LongSet) field(poi, "dirtyChunks"));
-        movePendingLoads((Long2ObjectMap<CompletableFuture<Optional<?>>>) field(poi, "pendingLoads"));
-        transaction.rekeyDistanceGraph(field(poi, "distanceTracker"), transaction::shiftSection);
-        transaction.rekey((Map<Long, ?>) field(field(poi, "distanceTracker"), "levels"),
-                transaction::shiftSection);
+        transaction.rekeySet((LongSet) field(poi, "loadedChunks"), transaction::shiftColumn);
+        transaction.rekeySet((LongSet) field(poi, "dirtyChunks"), transaction::shiftColumn);
+        transaction.rekey((Long2ObjectMap<?>) field(poi, "pendingLoads"), transaction::shiftColumn);
+        Object tracker = field(poi, "distanceTracker");
+        transaction.rekeyDistanceGraph(tracker, transaction::shiftSection);
+        transaction.rekeyBytes(tracker, "levels", transaction::shiftSection);
     }
 
     private void movePoiSection(PoiSection section) {
-        Map<?, Set<PoiRecord>> byType = (Map<?, Set<PoiRecord>>) field(section, "byType");
-        for (Set<PoiRecord> group : byType.values()) {
-            var records = new ArrayList<>(group);
-            // Rollback rehashes only after the original record positions have been restored.
-            transaction.change(() -> {}, () -> replace(group, records));
+        var records = ((Map<?, PoiRecord>) field(section, "records")).values();
+        var byType = (Map<?, Set<PoiRecord>>) field(section, "byType");
+        if (records.isEmpty() && byType.isEmpty()) {
+            return;
         }
+        // Vanilla can retain a record in byType after a conflicting add at the same position.
         Set<PoiRecord> seen = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
-        seen.addAll(((Map<?, PoiRecord>) field(section, "records")).values());
+        seen.addAll(records);
         byType.values().forEach(seen::addAll);
         for (PoiRecord record : seen) {
             var old = record.getPos();
@@ -266,41 +262,9 @@ final class FrameSwitchState {
                 transaction.check(() -> verify("POI", old, record.pack().pos()));
             }
         }
-        for (Set<PoiRecord> group : byType.values()) {
-            var records = new ArrayList<>(group);
-            // The short intra-section keys stay valid. The byType sets hash absolute local positions.
-            transaction.change(() -> replace(group, records), () -> {});
-        }
-    }
-
-    private void moveColumns(LongSet target) {
-        replaceContents(target, target.longStream().map(transaction::shiftColumn).boxed().toList());
-    }
-
-    private void movePendingLoads(Long2ObjectMap<CompletableFuture<Optional<?>>> target) {
-        var old = new Long2ObjectLinkedOpenHashMap<>(target);
-        var moved = new Long2ObjectLinkedOpenHashMap<CompletableFuture<Optional<?>>>();
-        old.long2ObjectEntrySet().forEach(entry -> moved.put(transaction.shiftColumn(entry.getLongKey()),
-                CompletableFuture.completedFuture(entry.getValue().join().map(this::shiftPackedPoi))));
-        transaction.change(() -> replace(target, moved), () -> replace(target, old));
-    }
-
-    private Object shiftPackedPoi(Object packed) {
-        var sections = (Int2ObjectMap<PoiSection.Packed>) field(packed, "sectionsByY");
-        var moved = new Int2ObjectOpenHashMap<PoiSection.Packed>();
-        sections.int2ObjectEntrySet().forEach(entry -> {
-            var section = entry.getValue();
-            moved.put(entry.getIntKey(), new PoiSection.Packed(section.isValid(),
-                    section.records().stream().map(record -> new PoiRecord.Packed(
-                            shift(record.pos()), record.poiType(), record.freeTickets())).toList()));
-        });
-        try {
-            var constructor = packed.getClass().getDeclaredConstructor(Int2ObjectMap.class, boolean.class);
-            constructor.setAccessible(true);
-            return constructor.newInstance(moved, field(packed, "versionChanged"));
-        } catch (ReflectiveOperationException failure) {
-            throw new IllegalStateException("Cannot translate pending POI payload", failure);
-        }
+        var index = (PoiSectionFrame) section;
+        boolean old = index.farlands$needsRehash();
+        transaction.change(() -> index.farlands$setNeedsRehash(true), () -> index.farlands$setNeedsRehash(old));
     }
 
     void scheduledTicks(Set<ChunkAccess> chunks, ServerLevel level) {

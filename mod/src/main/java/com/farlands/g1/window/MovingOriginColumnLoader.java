@@ -16,7 +16,8 @@ import org.slf4j.Logger;
 /** Owns the temporary column requests for one level, on the server thread. */
 public final class MovingOriginColumnLoader {
     private static final Logger LOGGER = LogUtils.getLogger();
-    private static final int REQUESTS_PER_TICK = 8;
+    private static final int MAX_REQUESTS_PER_TICK = 32;
+    private static final long REQUEST_BUDGET_NS = 3_000_000L;
     private static final int TIMEOUT_TICKS = 600;
     private static final int TICKET_RADIUS = 0;
     // TicketStorage matches types by identity. This one loads FULL without
@@ -67,7 +68,7 @@ public final class MovingOriginColumnLoader {
             }
         }
 
-        int requested = 0;
+        List<Map.Entry<Column, PendingColumn>> toRequest = new ArrayList<>();
         int loaded = 0;
         List<Column> stalled = new ArrayList<>();
         var entries = pending.entrySet().iterator();
@@ -82,10 +83,8 @@ public final class MovingOriginColumnLoader {
                     }
                     loaded++;
                 } else if (work.requestedAt == 0) {
-                    if (requested < REQUESTS_PER_TICK) {
-                        chunks.addTicketWithRadius(WINDOW_TICKET, column.position(), TICKET_RADIUS);
-                        work.requestedAt = tick;
-                        requested++;
+                    if (toRequest.size() < MAX_REQUESTS_PER_TICK) {
+                        toRequest.add(entry);
                     }
                     continue;
                 } else if (tick - work.requestedAt < TIMEOUT_TICKS) {
@@ -97,14 +96,25 @@ public final class MovingOriginColumnLoader {
             release(chunks, column, work);
             entries.remove();
         }
+        long requestStart = System.nanoTime();
+        int requested = 0;
+        for (var entry : toRequest) {
+            if (System.nanoTime() - requestStart >= REQUEST_BUDGET_NS) {
+                break;
+            }
+            chunks.addTicketWithRadius(WINDOW_TICKET, entry.getKey().position(), TICKET_RADIUS);
+            entry.getValue().requestedAt = tick;
+            requested++;
+        }
+        long requestNanos = System.nanoTime() - requestStart;
         maxTickNanos = Math.max(maxTickNanos, System.nanoTime() - startedAt);
 
         for (Column column : stalled) {
             LOGGER.warn("[MovingOrigin] stalled column=({},{})", column.x(), column.z());
         }
         if (pendingChanged || requested != 0 || loaded != 0 || pending.size() != previousPending) {
-            LOGGER.info("[MovingOrigin] level={} requested=+{} loaded=+{} pending={} maxTickNs={}",
-                    level.dimension().identifier(), requested, loaded, pending.size(), maxTickNanos);
+            LOGGER.info("[MovingOrigin] level={} requested=+{} loaded=+{} pending={} requestNs={} maxTickNs={}",
+                    level.dimension().identifier(), requested, loaded, pending.size(), requestNanos, maxTickNanos);
         }
     }
 

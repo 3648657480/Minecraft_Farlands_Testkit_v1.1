@@ -57,6 +57,8 @@
         "SerializableChunkDataFarStoreMixin",
     "SerializableChunkDataFrameMixin",
     "SectionStorageFrameMixin",
+    "PackedPoiFrameMixin",
+    "PoiSectionFrameMixin",
         "LevelChunkPostLoadFarStoreMixin"
     ],
     "injectors": { "defaultRequire": 1 }

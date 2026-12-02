@@ -1,15 +1,20 @@
 package com.farlands.g1.mixin;
 
 import com.farlands.g1.window.FrameCoordinates;
+import com.farlands.g1.window.PackedPoiFrame;
 import com.farlands.g1.window.storage.FramePositionTags;
+import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.BiFunction;
 import java.util.function.Function;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.ai.village.poi.PoiManager;
+import net.minecraft.world.entity.ai.village.poi.PoiRecord;
+import net.minecraft.world.entity.ai.village.poi.PoiSection;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.LevelHeightAccessor;
 import net.minecraft.world.level.chunk.storage.SectionStorage;
@@ -19,7 +24,10 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Coerce;
+import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(SectionStorage.class)
 public abstract class SectionStorageFrameMixin {
@@ -40,6 +48,38 @@ public abstract class SectionStorageFrameMixin {
         }
         return storage.read(farlands$absolute(frame, local))
                 .thenApply(result -> result.map(tag -> FramePositionTags.poi(tag, frame, false)));
+    }
+
+    @Inject(method = "tryRead", at = @At("RETURN"), cancellable = true)
+    private void farlands$rememberReadFrame(CallbackInfoReturnable<CompletableFuture<Optional<?>>> cir) {
+        FrameCoordinates frame = farlands$poiFrame();
+        if (frame != null) {
+            cir.setReturnValue(cir.getReturnValue().thenApply(result -> {
+                result.ifPresent(packed -> ((PackedPoiFrame) packed).farlands$setReadFrame(frame));
+                return result;
+            }));
+        }
+    }
+
+    @Redirect(method = "unpackChunk(Lnet/minecraft/world/level/ChunkPos;Lnet/minecraft/world/level/chunk/storage/SectionStorage$PackedChunk;)V",
+            at = @At(value = "INVOKE", target = "Lit/unimi/dsi/fastutil/ints/Int2ObjectMap;get(I)Ljava/lang/Object;"))
+    private Object farlands$translatePendingPoi(Int2ObjectMap<?> sections, int y, ChunkPos column,
+            @Coerce Object packedChunk) {
+        Object packed = sections.get(y);
+        if (!(packed instanceof PoiSection.Packed section)) {
+            return packed;
+        }
+        FrameCoordinates source = ((PackedPoiFrame) packedChunk).farlands$readFrame();
+        FrameCoordinates current = farlands$poiFrame();
+        if (source == null || current == null || source.equals(current)) {
+            return packed;
+        }
+        return new PoiSection.Packed(section.isValid(), section.records().stream().map(record -> {
+            BlockPos pos = record.pos();
+            var moved = new BlockPos(current.blocks().localBlockX(source.blocks().blockXFromLocal(pos.getX())),
+                    pos.getY(), current.blocks().localBlockZ(source.blocks().blockZFromLocal(pos.getZ())));
+            return new PoiRecord.Packed(moved, record.poiType(), record.freeTickets());
+        }).toList());
     }
 
     @Redirect(method = "writeChunk(Lnet/minecraft/world/level/ChunkPos;)V", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/chunk/storage/SimpleRegionStorage;write(Lnet/minecraft/world/level/ChunkPos;Lnet/minecraft/nbt/CompoundTag;)Ljava/util/concurrent/CompletableFuture;"))

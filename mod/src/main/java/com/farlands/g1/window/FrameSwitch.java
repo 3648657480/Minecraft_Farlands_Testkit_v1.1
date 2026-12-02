@@ -4,8 +4,13 @@ import static com.farlands.g1.window.FrameSwitchGate.field;
 
 import com.mojang.logging.LogUtils;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
+import it.unimi.dsi.fastutil.longs.Long2ByteMap;
+import it.unimi.dsi.fastutil.longs.Long2ByteOpenHashMap;
+import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectMaps;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import it.unimi.dsi.fastutil.longs.LongSortedSet;
@@ -14,9 +19,8 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Deque;
-import java.util.HashMap;
 import java.util.IdentityHashMap;
-import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -204,7 +208,7 @@ public final class FrameSwitch {
                 + migration.be() + migration.poi() + migration.ticks();
         LOGGER.info(String.format(Locale.ROOT,
                 "[Frame] switch epoch=%d delta=(%d,0,%d) ms=%.2f [maps=%.2f tickets=%.2f ent=%.2f light=%.2f be=%.2f poi=%.2f ticks=%.2f]"
-                        + " chunks=%d ok=%b repair=structure-keys-v1 radius=%d resend=%.2f queued=%d deferred=%d",
+                        + " chunks=%d ok=%b repair=structure-keys-v1 perf=frame-budget-v1 radius=%d resend=%.2f queued=%d deferred=%d",
                 epoch, dx, dz, total / 1e6, migration.maps() / 1e6, migration.tickets() / 1e6,
                 migration.ent() / 1e6, migration.light() / 1e6, migration.be() / 1e6,
                 migration.poi() / 1e6, migration.ticks() / 1e6, migration.chunks(), ok,
@@ -244,18 +248,15 @@ public final class FrameSwitch {
 
     /** Server-thread backlog of already tracked columns, in current frame coordinates. */
     public static final class ChunkResends {
-        private static final long BUDGET_NS = 2_000_000L;
-        private static final int MAX_FAILED_ATTEMPTS = 3;
+        private static final long BUDGET_NS = 3_000_000L;
+        private static final int MAX_SENDS_PER_TICK = 32;
         private static final long WARN_AFTER_NS = 10_000_000_000L;
 
         private final ServerPlayer owner;
-        private LinkedHashMap<ChunkPos, Integer> pending = new LinkedHashMap<>();
-        private Map<ChunkPos, SendState> beforeSwitch = Map.of();
-        private final Map<ChunkPos, SendState> afterSwitch = new HashMap<>();
+        private LinkedHashSet<ChunkPos> pending = new LinkedHashSet<>();
         private final LongSet diagnosedColumns = new LongLinkedOpenHashSet();
         private long droppedStale;
         private long loggedDroppedStale;
-        private long droppedUnsendable;
         private int lastRemaining;
         private long backlogSince;
         private boolean warned;
@@ -269,45 +270,25 @@ public final class FrameSwitch {
             return owner == player;
         }
 
-        public void captureBeforeSwitch(ServerLevel level, int dx, int dz) {
-            var chunkMap = level.getChunkSource().chunkMap;
-            var states = new HashMap<ChunkPos, SendState>();
-            owner.getChunkTrackingView().forEach(pos -> {
-                var shifted = new ChunkPos(Math.subtractExact(pos.x(), dx), Math.subtractExact(pos.z(), dz));
-                states.put(shifted, SendState.capture(chunkMap, owner, pos));
-            });
-            beforeSwitch = states;
-            afterSwitch.clear();
-            diagnosedColumns.clear();
-        }
-
-        public void captureAfterSwitch(ServerLevel level) {
-            var chunkMap = level.getChunkSource().chunkMap;
-            for (var pos : beforeSwitch.keySet()) {
-                afterSwitch.put(pos, SendState.capture(chunkMap, owner, pos));
-            }
-        }
-
         public int refresh(ServerLevel level, int dx, int dz) {
             var chunkMap = level.getChunkSource().chunkMap;
             boolean wasEmpty = pending.isEmpty();
-            var shifted = new LinkedHashMap<ChunkPos, Integer>();
-            // Keep unfinished work and its attempt count ahead of new work.
-            for (var entry : pending.entrySet()) {
-                ChunkPos pos = entry.getKey();
+            var shifted = new LinkedHashSet<ChunkPos>();
+            for (ChunkPos pos : pending) {
                 var current = new ChunkPos(pos.x() - dx, pos.z() - dz);
                 if (chunkMap.isChunkTracked(owner, current.x(), current.z())) {
-                    shifted.put(current, entry.getValue());
+                    shifted.add(current);
                 } else {
                     dropStale(current);
                 }
             }
             owner.getChunkTrackingView().forEach(pos -> {
                 if (chunkMap.isChunkTracked(owner, pos.x(), pos.z())) {
-                    shifted.putIfAbsent(pos, 0);
+                    shifted.add(pos);
                 }
             });
             pending = shifted;
+            diagnosedColumns.clear();
             startBacklog(wasEmpty);
             return pending.size();
         }
@@ -322,7 +303,7 @@ public final class FrameSwitch {
                 } catch (ArithmeticException outsideFrame) {
                     continue;
                 }
-                pending.putIfAbsent(position, 0);
+                pending.add(position);
             }
             startBacklog(wasEmpty);
         }
@@ -347,16 +328,15 @@ public final class FrameSwitch {
             long start = System.nanoTime();
             var source = level.getChunkSource();
             int sent = 0;
-            long previousDrops = droppedUnsendable;
+            int waiting = 0;
+            boolean newDiagnostic = false;
             int initialSize = pending.size();
-            for (int attempt = 0; attempt < initialSize; attempt++) {
+            for (int attempt = 0; attempt < initialSize && sent < MAX_SENDS_PER_TICK; attempt++) {
                 if (attempt > 0 && System.nanoTime() - start >= BUDGET_NS) {
                     break;
                 }
-                var columns = pending.entrySet().iterator();
-                var entry = columns.next();
-                ChunkPos pos = entry.getKey();
-                int previousFailures = entry.getValue();
+                var columns = pending.iterator();
+                ChunkPos pos = columns.next();
                 columns.remove();
                 if (!source.chunkMap.isChunkTracked(owner, pos.x(), pos.z())) {
                     dropStale(pos);
@@ -365,20 +345,16 @@ public final class FrameSwitch {
                 var chunk = source.chunkMap.getChunkToSend(pos.pack());
                 if (chunk == null) {
                     if (diagnosedColumns.size() < 5 && diagnosedColumns.add(pos.pack())) {
-                        var now = SendState.capture(source.chunkMap, owner, pos);
-                        LOGGER.warn("[Frame] unsendable key=({},{}) tracked={} ticketLevel={} status={} future={} reason={} "
-                                        + "epoch={} wasAccessible={} loadingLevel={} simulationLevel={} before={} after={}",
-                                pos.x(), pos.z(), now.tracked(), now.ticketLevel(), now.status(), now.future(),
-                                now.reason(), epoch, now.wasAccessible(), now.loadingLevel(), now.simulationLevel(),
-                                beforeSwitch.get(pos), afterSwitch.get(pos));
+                        newDiagnostic = true;
+                        var now = SendState.capture(source.chunkMap, pos);
+                        LOGGER.warn("[Frame] resend waiting key={} epoch={} state={}", pos, epoch, now);
                     }
-                    int failures = previousFailures + 1;
-                    lastFailure = "getChunkToSend returned null for " + pos + " (attempt " + failures + ")";
-                    if (failures < MAX_FAILED_ATTEMPTS) {
-                        pending.put(pos, failures);
-                    } else {
-                        droppedUnsendable++;
+                    waiting++;
+                    if (waiting == 1) {
+                        lastFailure = "waiting for send-ready column " + pos;
                     }
+                    // A tracked column can lose its ticking ticket and regain it later.
+                    pending.add(pos);
                     continue;
                 }
                 owner.connection.send(new ClientboundLevelChunkWithLightPacket(
@@ -386,36 +362,34 @@ public final class FrameSwitch {
                 sent++;
             }
             int remaining = pending.size();
-            if (sent != 0 || remaining != lastRemaining || droppedStale != loggedDroppedStale
-                    || droppedUnsendable != previousDrops) {
+            if (sent != 0 || remaining != lastRemaining || droppedStale != loggedDroppedStale || newDiagnostic) {
                 var sample = clientColumns;
                 int count = sample != null && sample.server() == level.getServer()
                         && sample.dimension().equals(level.dimension()) ? sample.count() : -1;
-                LOGGER.info("[Frame] resend epoch={} sent={} remaining={} droppedStale={} droppedUnsendable={} clientChunks={}",
-                        epoch, sent, remaining, droppedStale, droppedUnsendable, count);
+                LOGGER.info("[Frame] resend epoch={} sent={} remaining={} droppedStale={} droppedUnsendable=0 waiting={} clientChunks={} workMs={}",
+                        epoch, sent, remaining, droppedStale, waiting, count, (System.nanoTime() - start) / 1e6);
                 lastRemaining = remaining;
                 loggedDroppedStale = droppedStale;
             }
             if (remaining != 0 && !warned && System.nanoTime() - backlogSince >= WARN_AFTER_NS) {
                 warned = true;
                 LOGGER.warn("[Frame] resend overdue epoch={} remaining={} next={} lastFailure={}",
-                        epoch, remaining, pending.keySet().iterator().next(), lastFailure);
+                        epoch, remaining, pending.iterator().next(), lastFailure);
             }
         }
     }
 
-    private record SendState(boolean sendable, boolean tracked, Integer ticketLevel, String status,
+    private record SendState(boolean sendable, Integer ticketLevel, String status,
             String future, Boolean wasAccessible, int loadingLevel, int simulationLevel, String reason) {
-        private static SendState capture(ChunkMap map, ServerPlayer owner, ChunkPos pos) {
+        private static SendState capture(ChunkMap map, ChunkPos pos) {
             long key = pos.pack();
             ChunkHolder holder = FrameSwitch.<ChunkHolder>map(map, "visibleChunkMap").get(key);
-            boolean tracked = map.isChunkTracked(owner, pos.x(), pos.z());
             boolean sendable = map.getChunkToSend(key) != null;
             var distance = (DistanceManager) field(map, "distanceManager");
             int loading = distance.getChunkLevel(key, false);
             int simulation = distance.getChunkLevel(key, true);
             if (holder == null) {
-                return new SendState(sendable, tracked, null, "-", "-", null, loading, simulation, "no-visible-holder");
+                return new SendState(sendable, null, "-", "-", null, loading, simulation, "no-visible-holder");
             }
             var sync = holder.getSendSyncFuture();
             var ticking = holder.getTickingChunkFuture();
@@ -424,7 +398,7 @@ public final class FrameSwitch {
                     : ticking.getNow(ChunkHolder.UNLOADED_LEVEL_CHUNK).orElse(null) == null ? "unloaded" : "ready";
             String reason = sendable ? "ready" : !sync.isDone() ? "send-sync-pending" : "ticking-" + tickingState;
             int ticket = holder.getTicketLevel();
-            return new SendState(sendable, tracked, ticket, ChunkLevel.fullStatus(ticket) + "/" + holder.getLatestStatus(),
+            return new SendState(sendable, ticket, ChunkLevel.fullStatus(ticket) + "/" + holder.getLatestStatus(),
                     "sendSync:" + completion(sync) + ",ticking:" + tickingState,
                     holder.wasAccessibleSinceLastSave(), loading, simulation, reason);
         }
@@ -451,8 +425,13 @@ public final class FrameSwitch {
 
     public static void rekeyClientLighting(LevelLightEngine light, int dx, int dz) {
         var transaction = new FrameSwitch(dx, dz);
-        transaction.lighting(light);
-        transaction.writes.forEach(Runnable::run);
+        try {
+            transaction.lighting(light);
+            transaction.applyWrites();
+        } catch (RuntimeException | Error failure) {
+            transaction.rollback(failure);
+            throw failure;
+        }
     }
 
     public static boolean rekeyClientBlockEntities(List<LevelChunk> chunks, int dx, int dz) {
@@ -482,17 +461,27 @@ public final class FrameSwitch {
             return;
         }
         Object storage = field(engine, "storage");
-        rekey(lightIndex(storage, "sectionStates"), this::shiftSection);
-        rekey(map(storage, "queuedSections"), this::shiftSection);
+        rekeyBytes(storage, "sectionStates", this::shiftSection);
+        var queued = map(storage, "queuedSections");
+        if (!queued.isEmpty()) {
+            set(storage, "queuedSections", Long2ObjectMaps.synchronize(shiftObjectKeys(queued, this::shiftSection)));
+        }
         for (String name : List.of("columnsWithSources", "columnsToRetainQueuedDataFor",
                 "changedSections", "sectionsAffectedByLightUpdates", "toRemove")) {
             rekeySet(storage, name, this::shiftSection);
         }
         for (String name : List.of("updatingSectionData", "visibleSectionData")) {
             var data = (DataLayerStorageMap<?>) field(storage, name);
-            rekey(map(data, "map"), this::shiftSection);
+            // Visible and updating maps may share DataLayer instances. Keep that identity.
+            set(data, "map", shiftObjectKeys(map(data, "map"), this::shiftSection));
             if (sky) {
-                rekey(lightIndex(data, "topSections"), this::shiftSection);
+                var tops = (Long2IntOpenHashMap) field(data, "topSections");
+                var moved = new Long2IntOpenHashMap(tops.size());
+                moved.defaultReturnValue(tops.defaultReturnValue());
+                for (var entry : tops.long2IntEntrySet()) {
+                    moved.put(shiftSection(entry.getLongKey()), entry.getIntValue());
+                }
+                set(data, "topSections", moved);
             }
             change(data::clearCache, data::clearCache);
         }
@@ -514,7 +503,10 @@ public final class FrameSwitch {
         rekeySet((LongSet) field(owner, name), shift);
     }
 
-    private void rekeySet(LongSet target, LongUnaryOperator shift) {
+    void rekeySet(LongSet target, LongUnaryOperator shift) {
+        if (target.isEmpty()) {
+            return;
+        }
         long[] old = target.toLongArray();
         var shifted = new LongLinkedOpenHashSet(old.length);
         for (long key : old) {
@@ -647,7 +639,9 @@ public final class FrameSwitch {
         var ids = (LongSortedSet) field(storage, "sectionIds");
         long[] oldIds = ids.toLongArray();
         long[] shiftedIds = Arrays.stream(oldIds).map(this::shiftSection).toArray();
-        var migrated = new IdentityHashMap<Entity, Boolean>();
+        var trackedEntities = (Int2ObjectMap<?>) field(level.getChunkSource().chunkMap, "entityMap");
+        int migratedTracked = 0;
+        boolean migratedOwner = false;
         boolean sampledOther = false;
         for (var entry : sections.long2ObjectEntrySet()) {
             long oldKey = entry.getLongKey();
@@ -661,7 +655,17 @@ public final class FrameSwitch {
                                 && field(callback, "currentSection") == section && ids.contains(oldKey),
                         "entity callback section", oldKey, newKey);
                 entityPosition(entity, sample);
-                migrated.put(entity, true);
+                migratedOwner |= entity == owner;
+                Object tracked = trackedEntities.get(entity.getId());
+                if (tracked != null) {
+                    if (field(tracked, "entity") != entity) {
+                        throw new IllegalStateException("tracked entity identity mismatch id=" + entity.getId());
+                    }
+                    SectionPos last = (SectionPos) field(tracked, "lastSectionPos");
+                    set(tracked, "lastSectionPos", SectionPos.of(shiftSection(last.asLong())));
+                    shiftVectorField(field(field(tracked, "serverEntity"), "positionCodec"), "base");
+                    migratedTracked++;
+                }
                 set(callback, "currentSectionKey", newKey);
                 if (entity instanceof EnderDragon dragon) {
                     for (Entity part : dragon.getSubEntities()) {
@@ -676,21 +680,8 @@ public final class FrameSwitch {
                 }
             }
         }
-        if (!migrated.containsKey(owner)) {
-            throw new IllegalStateException("owner missing from entity sections");
-        }
-
-        var trackedEntities = (Int2ObjectMap<?>) field(level.getChunkSource().chunkMap, "entityMap");
-        // Tracking and lookup maps use entity IDs/UUIDs. Their entries retain object identity.
-        for (var entry : trackedEntities.int2ObjectEntrySet()) {
-            Object tracked = entry.getValue();
-            Entity entity = (Entity) field(tracked, "entity");
-            if (entry.getIntKey() != entity.getId() || !migrated.containsKey(entity)) {
-                throw new IllegalStateException("tracked entity missing from entity sections id=" + entry.getIntKey());
-            }
-            SectionPos last = (SectionPos) field(tracked, "lastSectionPos");
-            set(tracked, "lastSectionPos", SectionPos.of(shiftSection(last.asLong())));
-            shiftVectorField(field(field(tracked, "serverEntity"), "positionCodec"), "base");
+        if (!migratedOwner || migratedTracked != trackedEntities.size()) {
+            throw new IllegalStateException("owner or tracked entities missing from entity sections");
         }
         rekey(sections, this::shiftSection);
         change(() -> replaceIds(ids, shiftedIds), () -> replaceIds(ids, oldIds));
@@ -822,7 +813,7 @@ public final class FrameSwitch {
                     "distance graph source collision", key, moved);
             return moved;
         };
-        rekey(lightIndex(tracker, "computedLevels"), graphShift);
+        rekeyBytes(tracker, "computedLevels", graphShift);
         var queues = (LongSet[]) field(field(tracker, "priorityQueue"), "queues");
         for (LongSet queue : queues) {
             rekeySet(queue, graphShift);
@@ -834,7 +825,8 @@ public final class FrameSwitch {
     }
 
     long shiftColumn(long key) {
-        return shift(ChunkPos.unpack(key)).pack();
+        return ChunkPos.pack(Math.subtractExact(ChunkPos.getX(key), dx),
+                Math.subtractExact(ChunkPos.getZ(key), dz));
     }
 
     long shiftSection(long key) {
@@ -864,7 +856,35 @@ public final class FrameSwitch {
         return (Long2ObjectMap<V>) field(owner, name);
     }
 
+    private static <V> Long2ObjectOpenHashMap<V> shiftObjectKeys(Long2ObjectMap<V> source,
+            LongUnaryOperator shift) {
+        var moved = new Long2ObjectOpenHashMap<V>(source.size());
+        moved.defaultReturnValue(source.defaultReturnValue());
+        var entries = Long2ObjectMaps.fastIterator(source);
+        while (entries.hasNext()) {
+            var entry = entries.next();
+            moved.put(shift.applyAsLong(entry.getLongKey()), entry.getValue());
+        }
+        return moved;
+    }
+
+    void rekeyBytes(Object owner, String name, LongUnaryOperator shift) {
+        var source = (Long2ByteMap) field(owner, name);
+        if (source.isEmpty()) {
+            return;
+        }
+        var moved = new Long2ByteOpenHashMap(source.size());
+        moved.defaultReturnValue(source.defaultReturnValue());
+        for (var entry : source.long2ByteEntrySet()) {
+            moved.put(shift.applyAsLong(entry.getLongKey()), entry.getByteValue());
+        }
+        set(owner, name, moved);
+    }
+
     <V> void rekey(Map<Long, V> target, LongUnaryOperator shift) {
+        if (target.isEmpty()) {
+            return;
+        }
         var old = new Long2ObjectLinkedOpenHashMap<>(target);
         var shifted = new Long2ObjectLinkedOpenHashMap<V>();
         for (var entry : old.long2ObjectEntrySet()) {

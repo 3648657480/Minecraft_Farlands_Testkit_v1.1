@@ -152,9 +152,6 @@ public class MovingOriginTickMixin implements FrameCoordinates.Access, FrameSwit
                 BigInteger.valueOf(absolute.z()));
         var nextFrame = new FrameCoordinates(origin);
         long nextEpoch = Math.incrementExact(farlands$frameEpoch);
-        if (farlands$chunkResends != null) {
-            farlands$chunkResends.captureBeforeSwitch(level, dx, dz);
-        }
         var migration = FrameSwitch.migrate(level, owner, dx, dz, nextEpoch, farlands$switchDeferred,
                 radius, FARLANDS_CLIENT_APPLY, nextFrame, () -> {
                     farlands$frameEpoch = nextEpoch;
@@ -163,9 +160,6 @@ public class MovingOriginTickMixin implements FrameCoordinates.Access, FrameSwit
         if (migration == null) {
             farlands$deferSwitch("migration");
             return;
-        }
-        if (farlands$chunkResends != null) {
-            farlands$chunkResends.captureAfterSwitch(level);
         }
         farlands$sendFrameChange(level, origin, nextEpoch);
         if (FARLANDS_CLIENT_APPLY) {
