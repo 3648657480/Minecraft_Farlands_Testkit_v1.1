@@ -110,7 +110,7 @@ public class MovingOriginTickMixin implements FrameCoordinates.Access, FrameSwit
 
         for (ServerPlayer player : level.players()) {
             if (server.isSingleplayerOwner(player.nameAndId())) {
-                int radius = Math.max(FARLANDS_MIN_WINDOW_RADIUS, server.getPlayerList().getViewDistance() + 4);
+                int radius = Math.max(FARLANDS_MIN_WINDOW_RADIUS, server.getPlayerList().getViewDistance() + Integer.getInteger("farlands.window.margin", 8));
                 if (FARLANDS_CLEAN_SWITCH) {
                     if (FARLANDS_CLIENT_APPLY && (farlands$chunkResends == null
                             || !farlands$chunkResends.isFor(player))) {

@@ -16,8 +16,8 @@ import org.slf4j.Logger;
 /** Owns the temporary column requests for one level, on the server thread. */
 public final class MovingOriginColumnLoader {
     private static final Logger LOGGER = LogUtils.getLogger();
-    private static final int MAX_REQUESTS_PER_TICK = 32;
-    private static final long REQUEST_BUDGET_NS = 3_000_000L;
+    private static final int MAX_REQUESTS_PER_TICK = Integer.getInteger("farlands.load.columns", 48);
+    private static final long REQUEST_BUDGET_NS = Long.getLong("farlands.load.budgetMs", 6L) * 1_000_000L;
     private static final int TIMEOUT_TICKS = 600;
     private static final int TICKET_RADIUS = 0;
     // TicketStorage matches types by identity. This one loads FULL without
