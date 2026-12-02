@@ -32,6 +32,9 @@ public final class FramePositionTags {
     }
 
     public static CompoundTag blockEntity(CompoundTag source, FrameCoordinates frame, boolean save) {
+        if (frame.isIdentity()) {
+            return source;
+        }
         CompoundTag tag = source.copy();
         blockPosition(tag, frame, save);
         blockEntityReferences(tag, frame, save);
@@ -68,6 +71,9 @@ public final class FramePositionTags {
     }
 
     public static void hiveOccupant(CompoundTag entity, FrameCoordinates frame, boolean save) {
+        if (frame.isIdentity()) {
+            return;
+        }
         vector(entity, "flower_pos", frame, save);
         vector(entity, "hive_pos", frame, save);
     }

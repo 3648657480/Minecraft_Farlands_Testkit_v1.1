@@ -28,8 +28,11 @@ public final class FrameChunkStorage {
     private FrameChunkStorage() {}
 
     public static boolean usesRegion(AbsoluteChunk absolute) {
-        return absolute.x() >= -REGION_LIMIT && absolute.x() <= REGION_LIMIT
-                && absolute.z() >= -REGION_LIMIT && absolute.z() <= REGION_LIMIT;
+        return usesRegion(absolute.x(), absolute.z());
+    }
+
+    public static boolean usesRegion(long x, long z) {
+        return x >= -REGION_LIMIT && x <= REGION_LIMIT && z >= -REGION_LIMIT && z <= REGION_LIMIT;
     }
 
     public static CompoundTag toRegionTag(CompoundTag tag, AbsoluteChunk absolute) {

@@ -52,7 +52,10 @@ public final class FrameStructureKeys {
 
     public static void bindStart(StructureStart start, FrameCoordinates frame, ChunkPos owner) {
         if (start != null && start.isValid()) {
-            ((StartAccess) (Object) start).farlands$setAbsoluteStart(frame.absoluteChunk(owner.x(), owner.z()));
+            // Keep the absolute key for a later switch out of the zero frame.
+            var absolute = frame.isIdentity() ? new AbsoluteChunk(owner.x(), owner.z())
+                    : frame.absoluteChunk(owner.x(), owner.z());
+            ((StartAccess) (Object) start).farlands$setAbsoluteStart(absolute);
         }
     }
 

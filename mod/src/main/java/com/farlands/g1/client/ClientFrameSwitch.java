@@ -127,7 +127,8 @@ public final class ClientFrameSwitch {
                 frameLevel.farlands$drainFrameLightUpdates();
                 return rekeyChunkCache(level, cache, dx, dz);
             };
-            var missing = ClientRenderShift.ENABLED
+            boolean shiftRender = ClientRenderShift.ENABLED && ClientRenderShift.inGame(minecraft);
+            var missing = shiftRender
                     ? ClientRenderShift.rekey(minecraft, packet.epoch(), dx, dz, rekey)
                     : rekey.run();
             dropped = missing.size();
@@ -158,7 +159,8 @@ public final class ClientFrameSwitch {
                 move(entity, bx, bz);
             }
             clearRenderEffects(minecraft, level);
-            if (!ClientRenderShift.ENABLED) {
+            if (!shiftRender) {
+                // Rebuild world meshes in the new frame without translating render or camera state.
                 ClientRenderShift.reset(minecraft, packet.epoch());
             }
             minecraft.particleEngine.clearParticles();

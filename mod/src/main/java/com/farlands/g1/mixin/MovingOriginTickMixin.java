@@ -77,7 +77,7 @@ public class MovingOriginTickMixin implements FrameCoordinates.Access, FrameSwit
         // Publish the disk frame before EntityStorage and ServerChunkCache (including its ticket codec) exist.
         farlands$storage = new MovingOriginStorage(storage.getDimensionPath(dimension));
         farlands$runtimeFrame = new FrameCoordinates(farlands$storage.runtimeOrigin());
-        FARLANDS_MOVING_ORIGIN_LOGGER.info("[Frame] entity-save-v1 startup dimension={} section={} perf=frame-diagnostics-v1 load=lookahead-v1",
+        FARLANDS_MOVING_ORIGIN_LOGGER.info("[Frame] entity-save-v1 startup dimension={} section={} perf=frame-diagnostics-v1 save=zero-frame-v1 load=lookahead-v1",
                 dimension.identifier(), farlands$runtimeFrame.sectionOrigin());
         return target.getFixerUpper();
     }

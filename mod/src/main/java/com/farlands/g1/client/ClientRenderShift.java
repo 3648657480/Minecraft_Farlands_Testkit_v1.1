@@ -43,6 +43,29 @@ public final class ClientRenderShift {
 
     private ClientRenderShift() {}
 
+    static boolean inGame(Minecraft minecraft) {
+        if (minecraft.level == null) {
+            return false;
+        }
+        var screen = minecraft.gui.screen();
+        var overlay = minecraft.gui.overlay();
+        return (screen == null || !loadingView(screen.getClass()))
+                && (overlay == null || !loadingView(overlay.getClass()));
+    }
+
+    private static boolean loadingView(Class<?> view) {
+        for (Class<?> type = view; type != null; type = type.getSuperclass()) {
+            String name = type.getSimpleName();
+            if (name.endsWith("LoadingScreen") || name.endsWith("ProgressScreen")
+                    || name.endsWith("LoadingOverlay") || name.endsWith("CreateWorldScreen")
+                    || name.equals("ConnectScreen") || name.equals("ReceivingLevelScreen")
+                    || name.equals("GenericMessageScreen") || name.equals("SavingLevelScreen")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     static List<ChunkPos> rekey(Minecraft minecraft, long epoch, int dx, int dz, ChunkRekey operation)
             throws ReflectiveOperationException {
         long start = System.nanoTime();

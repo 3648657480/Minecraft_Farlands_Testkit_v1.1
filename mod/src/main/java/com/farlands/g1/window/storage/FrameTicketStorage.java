@@ -5,6 +5,8 @@ import com.farlands.g1.window.FrameCoordinates.AbsoluteChunk;
 import com.mojang.datafixers.util.Either;
 import com.mojang.datafixers.util.Pair;
 import com.mojang.serialization.Codec;
+import com.mojang.serialization.DataResult;
+import com.mojang.serialization.DynamicOps;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import java.util.List;
 import java.util.function.Function;
@@ -35,10 +37,27 @@ public final class FrameTicketStorage {
     public static SavedDataType<TicketStorage> type(Supplier<FrameCoordinates> frame,
             Function<TicketStorage, List<Pair<ChunkPos, Ticket>>> pack,
             Function<List<Pair<ChunkPos, Ticket>>, TicketStorage> unpack) {
-        Codec<TicketStorage> codec = PACKED.xmap(
-                absolute -> unpack.apply(toLocal(frame.get(), absolute)),
-                storage -> toAbsolute(frame.get(), pack.apply(storage)));
         var vanilla = TicketStorage.TYPE;
+        Codec<TicketStorage> codec = new Codec<>() {
+            @Override
+            public <T> DataResult<Pair<TicketStorage, T>> decode(DynamicOps<T> ops, T input) {
+                var current = frame.get();
+                if (current.isIdentity()) {
+                    return vanilla.codec().decode(ops, input);
+                }
+                return PACKED.decode(ops, input).map(result ->
+                        result.mapFirst(absolute -> unpack.apply(toLocal(current, absolute))));
+            }
+
+            @Override
+            public <T> DataResult<T> encode(TicketStorage storage, DynamicOps<T> ops, T prefix) {
+                var current = frame.get();
+                if (current.isIdentity()) {
+                    return vanilla.codec().encode(storage, ops, prefix);
+                }
+                return PACKED.encode(toAbsolute(current, pack.apply(storage)), ops, prefix);
+            }
+        };
         return new SavedDataType<>(vanilla.id(), vanilla.constructor(), codec, vanilla.dataFixType());
     }
 

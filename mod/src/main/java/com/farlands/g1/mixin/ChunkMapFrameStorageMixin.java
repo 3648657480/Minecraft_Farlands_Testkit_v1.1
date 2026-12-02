@@ -67,7 +67,12 @@ public abstract class ChunkMapFrameStorageMixin extends SimpleRegionStorage impl
             at = @At("HEAD"), cancellable = true)
     private void farlands$readAbsolute(ChunkPos local,
             CallbackInfoReturnable<CompletableFuture<Optional<CompoundTag>>> cir) {
-        var absolute = FrameCoordinates.of(level).absoluteChunk(local.x(), local.z());
+        var frame = FrameCoordinates.of(level);
+        if (frame.isIdentity() && FrameChunkStorage.usesRegion(local.x(), local.z())) {
+            return;
+        }
+        var absolute = frame.isIdentity() ? new AbsoluteChunk(local.x(), local.z())
+                : frame.absoluteChunk(local.x(), local.z());
         CompletableFuture<Optional<CompoundTag>> source;
         if (FrameChunkStorage.usesRegion(absolute)) {
             if (absolute.x() == local.x() && absolute.z() == local.z()) {
@@ -92,7 +97,13 @@ public abstract class ChunkMapFrameStorageMixin extends SimpleRegionStorage impl
             require = 1, allow = 1)
     private CompletableFuture<Void> farlands$writeAbsolute(ChunkMap map, ChunkPos local,
             Supplier<CompoundTag> snapshot) {
-        var absolute = FrameCoordinates.of(level).absoluteChunk(local.x(), local.z());
+        var frame = FrameCoordinates.of(level);
+        // Keep existing far columns in their sidecar, including when the origin is zero.
+        if (frame.isIdentity() && FrameChunkStorage.usesRegion(local.x(), local.z())) {
+            return write(local, snapshot);
+        }
+        var absolute = frame.isIdentity() ? new AbsoluteChunk(local.x(), local.z())
+                : frame.absoluteChunk(local.x(), local.z());
         if (FrameChunkStorage.usesRegion(absolute)) {
             if (absolute.x() == local.x() && absolute.z() == local.z()) {
                 return write(local, snapshot);

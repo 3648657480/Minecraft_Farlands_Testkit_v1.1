@@ -48,7 +48,7 @@ public final class FrameCoordinates {
     }
 
     public boolean isIdentity() {
-        return originX.signum() == 0 && originZ.signum() == 0;
+        return originX.signum() == 0 && sectionOrigin.y().signum() == 0 && originZ.signum() == 0;
     }
 
     public AbsoluteChunk absoluteChunk(int localChunkX, int localChunkZ) {

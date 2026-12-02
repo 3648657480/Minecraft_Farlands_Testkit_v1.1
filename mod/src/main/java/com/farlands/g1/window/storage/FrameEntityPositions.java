@@ -49,9 +49,12 @@ public final class FrameEntityPositions {
 
     public static void player(CompoundTag tag, ServerLevel level, boolean save) {
         var frame = FrameCoordinates.of(level);
-        position(tag, frame, save);
-        tag.getCompound("RootVehicle").flatMap(vehicle -> vehicle.getCompound("Entity"))
-                .ifPresent(vehicle -> entity(vehicle, frame, save));
+        if (!frame.isIdentity()) {
+            position(tag, frame, save);
+            tag.getCompound("RootVehicle").flatMap(vehicle -> vehicle.getCompound("Entity"))
+                    .ifPresent(vehicle -> entity(vehicle, frame, save));
+        }
+        // A pearl may belong to a shifted dimension even when the player's frame is zero.
         for (var element : tag.getListOrEmpty("ender_pearls")) {
             if (element instanceof CompoundTag pearl) {
                 pearl.read("ender_pearl_dimension", Level.RESOURCE_KEY_CODEC)
