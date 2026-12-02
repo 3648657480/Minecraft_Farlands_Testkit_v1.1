@@ -13,6 +13,7 @@
         "FarNoBorderCollisionMixin",
         "CommandsWideMixin",
         "NoiseBasedChunkGeneratorWideOriginMixin",
+        "WorldGenRegionRawStructureMixin",
         "NoiseChunkWideMixin",
         "DensitySamplerBoundWideMixin",
         "InterpolatedDensitySamplerWideMixin",

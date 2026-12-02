@@ -1,5 +1,6 @@
 package com.farlands.g1.mixin;
 
+import com.farlands.g1.runtime.RawStructureTerrain;
 import com.farlands.g1.runtime.SurfaceWide;
 import com.farlands.g1.util.FarProjection;
 import com.farlands.g1.util.FarProjection.RawOrigin;
@@ -22,6 +23,7 @@ import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.BiomeManager;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkAccess;
+import net.minecraft.world.level.levelgen.Beardifier;
 import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
 import net.minecraft.world.level.levelgen.RandomState;
 import net.minecraft.world.level.levelgen.WorldGenerationContext;
@@ -78,6 +80,14 @@ public abstract class NoiseBasedChunkGeneratorWideOriginMixin {
         long blockZ = farlands$minBlock(absolute.z(), "Z");
         return CompletableFuture.supplyAsync(() -> FarProjection.withGenerationOrigin(
                 localBlockX, localBlockZ, blockX, blockZ, task), executor);
+    }
+
+    @Redirect(method = "createNoiseChunk", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/world/level/levelgen/Beardifier;forStructuresInChunk("
+                    + "Lnet/minecraft/world/level/StructureManager;Lnet/minecraft/world/level/ChunkPos;)"
+                    + "Lnet/minecraft/world/level/levelgen/Beardifier;"))
+    private Beardifier farlands$structureTerrain(StructureManager structures, ChunkPos pos) {
+        return RawStructureTerrain.beardifier(structures, pos);
     }
 
     @Redirect(method = "lambda$applyCarvingMask$0", at = @At(value = "INVOKE",
