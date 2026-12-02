@@ -18,6 +18,13 @@
 - 用法：服务端 JVM 参数 `-Dfarlands.testgen=80,-80 -Dfarlands.testgen.grid=2`。网格宽度为偶数时，额外的一行和一列放在负方向。逐个等待 FULL，摘要中总耗时及各分位用毫秒表示，吞吐用区块/秒，`origin` 为运行帧的区段原点。加 `-Dfarlands.testgen.keep=true` 可继续运行。对比时在满足现有 raw 选路条件的同一位置，用 `-Dfarlands.widegen.raw=true` 和 `-Dfarlands.widegen.raw=false` 分别运行，日志中的 `raw` 记录该开关值。
 - 验收：JDK 25 下 `gradlew.bat --offline :mod:build` 成功。用构建 JAR 在 26.3-A fork 上依次启动三个独立的新世界，按上述种子和坐标设置。关闭网格时旧入口输出 `topY=62`、地形指纹 `surf=59b29b832774 floor=14e284509924 biome=6c0072725b7f`，并完成旧保存流程。网格运行命中 `testgen-grid-v1`，起点 (79,-81)，四个样本，`totalMs=2361.406 p50=219.244 p95=1737.841 max=1737.841 chunksPerSec=1.694`，摘要后自动保存停服。keep 运行输出一次摘要，继续运行至少两秒，收到控制台 `stop` 后保存退出。此轮未进行远域 raw 和插值性能对比。
 
+## testgen raw 选路基准 · 02
+
+- **paused**。边界为计数器和本轮服务端日志。恢复条件为该坐标的 FULL 依赖区块可完成，再用两个新世界重测。共享基线 HEAD `8d1ff55`，已跟踪文件干净，已有未跟踪提示文档和探针目录。上一轮坐标 (134217700,0) 的 minBlockX=2147483200，仍在插值域内，性能对照无效。
+- 实施前预期和验收：使用同一个带 `testgen-grid-v2` 标记的构建，在 26.3-A FarLands fork 运行两个种子 1729 的全新普通世界。固定零帧、主世界区块 (134217727,0)、grid=1、视距/模拟距离 4，只切换 raw 开关。minBlockX=2147483632，超过上界 2147483568。预期 true 的 pathRaw>0，false 的 pathRaw=0 且 pathInterp>0。验收包括构建成功、两次 FULL 摘要和正常保存停服。路径计数覆盖计时期间进入生成分支的区块，包括 FULL 所需邻块。
+
+- 实测：JDK 25 离线构建成功。同一构建和 fork 在两套空目录中均确认创建新世界、零帧和 `testgen-grid-v2`。true 在基准开始后进入 raw sampler bridge，随后 `ChunkMap.applyStep` 报 `Parent chunk missing`。false 未出现 bridge 日志，两份线程转储均显示服务端线程在 `ServerChunkCache.getChunk` 内等待 FULL。两个进程均由本轮终止，未得到计数和性能摘要。日志与转储保存在临时目录 `g1-bench-paths-82b410ec`。
+
 ## 战线
 
 | 战线 | 状态 | 边界 / 重启条件 | 验收证据 |

@@ -14,6 +14,19 @@ public final class FarProjection {
     public static final boolean RAW_GENERATION =
             Boolean.parseBoolean(System.getProperty("farlands.widegen.raw", "true"));
 
+    private static final java.util.concurrent.atomic.AtomicLong RAW_PATHS = new java.util.concurrent.atomic.AtomicLong();
+    private static final java.util.concurrent.atomic.AtomicLong INTERP_PATHS = new java.util.concurrent.atomic.AtomicLong();
+
+    public static void countTestgenPath(boolean raw) {
+        if (FarConfig.testgen() != null) {
+            (raw ? RAW_PATHS : INTERP_PATHS).incrementAndGet();
+        }
+    }
+
+    public static long testgenPathCount(boolean raw) {
+        return (raw ? RAW_PATHS : INTERP_PATHS).get();
+    }
+
     // Aquifer centers extend a chunk to the left and sample up to three further
     // chunks away. Reserve that halo when selecting the signed int path.
     private static final int GENERATION_HALO = 64;

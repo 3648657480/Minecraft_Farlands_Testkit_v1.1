@@ -55,9 +55,11 @@ public abstract class NoiseBasedChunkGeneratorWideOriginMixin {
             if (FarProjection.outsideGenerationDomain(x)
                     || FarProjection.outsideGenerationDomain(z)) {
                 var origin = new RawOrigin(local.getMinBlockX(), local.getMinBlockZ(), x, z);
+                FarProjection.countTestgenPath(true);
                 return CompletableFuture.supplyAsync(() -> FarProjection.generateRaw(origin, task), executor);
             }
         }
+        FarProjection.countTestgenPath(false);
         if (absolute.x() == local.x() && absolute.z() == local.z()) {
             if (!Boolean.getBoolean("farlands.sample_wide") || !WideIdentity.available()) {
                 return CompletableFuture.supplyAsync(task, executor);

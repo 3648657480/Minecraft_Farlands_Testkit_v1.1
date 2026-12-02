@@ -1066,10 +1066,12 @@ public abstract class MinecraftServerTestGenMixin {
         boolean raw = FarProjection.RAW_GENERATION;
         long seed = level.getSeed();
         System.out.printf(Locale.ROOT,
-            "[Bench] start version=testgen-grid-v1 dimension=%s center=(%d,%d) min=(%d,%d) grid=%d%n",
+            "[Bench] start version=testgen-grid-v2 dimension=%s center=(%d,%d) min=(%d,%d) grid=%d%n",
             level.dimension().identifier(), centerX, centerZ, minX, minZ, grid);
         System.out.flush();
 
+        long rawBefore = FarProjection.testgenPathCount(true);
+        long interpBefore = FarProjection.testgenPathCount(false);
         int index = 0;
         long start = System.nanoTime();
         for (int dx = 0; dx < grid; dx++) {
@@ -1081,14 +1083,16 @@ public abstract class MinecraftServerTestGenMixin {
             }
         }
         long total = System.nanoTime() - start;
+        long pathRaw = FarProjection.testgenPathCount(true) - rawBefore;
+        long pathInterp = FarProjection.testgenPathCount(false) - interpBefore;
         Arrays.sort(elapsed);
         // Nearest rank: ceil(percentile * count / 100), converted to a zero-based index.
         long p50 = elapsed[(int) ((50L * count - 1) / 100)];
         long p95 = elapsed[(int) ((95L * count - 1) / 100)];
         System.out.printf(Locale.ROOT,
-            "[Bench] grid=%d n=%d totalMs=%.3f p50=%.3f p95=%.3f max=%.3f chunksPerSec=%.3f raw=%b origin=(%s,%s,%s) seed=%d%n",
+            "[Bench] grid=%d n=%d totalMs=%.3f p50=%.3f p95=%.3f max=%.3f chunksPerSec=%.3f raw=%b origin=(%s,%s,%s) seed=%d pathRaw=%d pathInterp=%d%n",
             grid, count, total / 1e6, p50 / 1e6, p95 / 1e6, elapsed[count - 1] / 1e6,
-            count * 1e9 / total, raw, origin.x(), origin.y(), origin.z(), seed);
+            count * 1e9 / total, raw, origin.x(), origin.y(), origin.z(), seed, pathRaw, pathInterp);
         System.out.flush();
         if (!Boolean.getBoolean("farlands.testgen.keep")) {
             server.halt(false);
