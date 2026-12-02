@@ -1,5 +1,6 @@
 package com.farlands.g1.mixin;
 
+import com.farlands.g1.window.LoadingWindow;
 import com.farlands.g1.worldgen.GlobalWorldGenExecutors;
 import com.farlands.g1.worldgen.WorldGenLocks;
 import com.mojang.logging.LogUtils;
@@ -19,12 +20,17 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(ChunkTaskDispatcher.class)
-abstract class ChunkTaskDispatcherParallelMixin {
+abstract class ChunkTaskDispatcherParallelMixin implements LoadingWindow.DispatcherStats {
     @Unique private static final Logger FARLANDS_WORLDGEN_LOGGER = LogUtils.getLogger();
     @Unique private WorldGenLocks farlands$worldGenLocks;
     @Unique private AtomicInteger farlands$parallelBatches;
 
     @Shadow protected abstract void pollTask();
+
+    @Override
+    public int farlands$parallelBatchCount() {
+        return farlands$parallelBatches == null ? 0 : farlands$parallelBatches.get();
+    }
 
     @Inject(method = "<init>", at = @At("RETURN"))
     private void farlands$configureParallelWorldGen(TaskScheduler<Runnable> executor,

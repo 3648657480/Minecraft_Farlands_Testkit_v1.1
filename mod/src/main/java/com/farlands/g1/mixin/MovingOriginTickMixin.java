@@ -5,6 +5,7 @@ import com.farlands.g1.window.FrameCoordinates;
 import com.farlands.g1.window.FrameSwitch;
 import com.farlands.g1.window.FrameSwitchGate;
 import com.farlands.g1.window.LocalFrame;
+import com.farlands.g1.window.LoadingWindow;
 import com.farlands.g1.window.MovingOrigin;
 import com.farlands.g1.window.MovingOrigin.Address;
 import com.farlands.g1.window.MovingOrigin.Origin;
@@ -58,6 +59,7 @@ public class MovingOriginTickMixin implements FrameCoordinates.Access, FrameSwit
     @Unique private int farlands$lastGateTick = -FARLANDS_GATE_INTERVAL_TICKS;
     @Unique private final Map<String, Long> farlands$deferReasons = new LinkedHashMap<>();
     @Unique private MovingOriginColumnLoader farlands$columnLoader;
+    @Unique private LoadingWindow farlands$loadingWindow;
     @Unique private MovingOrigin<Section> farlands$movingOrigin;
     @Unique private int farlands$windowRadius;
     @Unique private FrameSwitch.ChunkResends farlands$chunkResends;
@@ -75,7 +77,7 @@ public class MovingOriginTickMixin implements FrameCoordinates.Access, FrameSwit
         // Publish the disk frame before EntityStorage and ServerChunkCache (including its ticket codec) exist.
         farlands$storage = new MovingOriginStorage(storage.getDimensionPath(dimension));
         farlands$runtimeFrame = new FrameCoordinates(farlands$storage.runtimeOrigin());
-        FARLANDS_MOVING_ORIGIN_LOGGER.info("[Frame] entity-save-v1 startup dimension={} section={} perf=frame-diagnostics-v1",
+        FARLANDS_MOVING_ORIGIN_LOGGER.info("[Frame] entity-save-v1 startup dimension={} section={} perf=frame-diagnostics-v1 load=lookahead-v1",
                 dimension.identifier(), farlands$runtimeFrame.sectionOrigin());
         return target.getFixerUpper();
     }
@@ -125,6 +127,12 @@ public class MovingOriginTickMixin implements FrameCoordinates.Access, FrameSwit
                     }
                     if (farlands$chunkResends != null) {
                         farlands$chunkResends.drain(level, farlands$frameEpoch);
+                    }
+                    if (FARLANDS_LOAD_COLUMNS) {
+                        if (farlands$loadingWindow == null) {
+                            farlands$loadingWindow = new LoadingWindow();
+                        }
+                        farlands$loadingWindow.tick(level, player, radius);
                     }
                     return;
                 }
@@ -178,6 +186,9 @@ public class MovingOriginTickMixin implements FrameCoordinates.Access, FrameSwit
             farlands$deferSwitch("migration");
             return;
         }
+        if (farlands$loadingWindow != null) {
+            farlands$loadingWindow.rebase(dx, dz);
+        }
         farlands$sendFrameChange(level, origin, nextEpoch);
         if (FARLANDS_CLIENT_APPLY) {
             FrameSwitch.updateTrackingCenter(level, owner);
@@ -201,6 +212,10 @@ public class MovingOriginTickMixin implements FrameCoordinates.Access, FrameSwit
 
     @Unique
     private void farlands$clearColumnLoader(ServerLevel level) {
+        if (farlands$loadingWindow != null) {
+            farlands$loadingWindow.clear(level);
+            farlands$loadingWindow = null;
+        }
         if (farlands$columnLoader != null) {
             farlands$columnLoader.clear(level.getChunkSource());
             farlands$columnLoader = null;

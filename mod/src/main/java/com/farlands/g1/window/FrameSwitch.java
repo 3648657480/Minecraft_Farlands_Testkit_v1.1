@@ -111,6 +111,10 @@ public final class FrameSwitch {
         return field(owner.connection, "awaitingPositionFromClient") != null;
     }
 
+    static int teleportSequence(ServerPlayer owner) {
+        return (Integer) field(owner.connection, "awaitingTeleport");
+    }
+
     public static Migration migrate(ServerLevel level, ServerPlayer owner, int dx, int dz, long epoch,
             long deferred, int radius, boolean clientApply, FrameCoordinates nextFrame, Runnable publish) {
         FrameSwitch transaction = new FrameSwitch(dx, dz);
@@ -246,6 +250,12 @@ public final class FrameSwitch {
         clientColumns = server == null ? null : new ClientColumns(server, dimension, count);
     }
 
+    static int clientColumnCount(ServerLevel level) {
+        var sample = clientColumns;
+        return sample != null && sample.server() == level.getServer()
+                && sample.dimension().equals(level.dimension()) ? sample.count() : -1;
+    }
+
     /** Server-thread backlog of already tracked columns, in current frame coordinates. */
     public static final class ChunkResends {
         public static final boolean BULK = Boolean.getBoolean("farlands.frame.bulkResend");
@@ -365,13 +375,13 @@ public final class FrameSwitch {
                 }
                 owner.connection.send(new ClientboundLevelChunkWithLightPacket(
                         chunk, source.getLightEngine(), null, null));
+                ((LoadingWindow.SendStats) owner.connection.chunkSender)
+                        .farlands$recordChunkSent(level.getServer().getTickCount());
                 sent++;
             }
             int remaining = pending.size();
             if (sent != 0 || remaining != lastRemaining || droppedStale != loggedDroppedStale || newDiagnostic) {
-                var sample = clientColumns;
-                int count = sample != null && sample.server() == level.getServer()
-                        && sample.dimension().equals(level.dimension()) ? sample.count() : -1;
+                int count = clientColumnCount(level);
                 LOGGER.info("[Frame] resend epoch={} sent={} remaining={} droppedStale={} droppedUnsendable=0 waiting={} clientChunks={} workMs={}",
                         epoch, sent, remaining, droppedStale, waiting, count, (System.nanoTime() - start) / 1e6);
                 lastRemaining = remaining;

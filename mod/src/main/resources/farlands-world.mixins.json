@@ -38,6 +38,7 @@
         "ServerLevelSendMixin",
         "ServerTickMixin",
         "MovingOriginTickMixin",
+        "PlayerChunkSenderLoadStatsMixin",
         "EntityStorageFrameMixin",
         "PlayerDataStorageFrameMixin",
         "PrepareSpawnTaskFrameMixin",
