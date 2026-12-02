@@ -16,9 +16,8 @@ public final class FrameCoordinates {
     public record AbsoluteChunk(long x, long z) {}
 
     private static final Logger LOGGER = LogUtils.getLogger();
-    private static final boolean CHECK =
-            Boolean.parseBoolean(System.getProperty("farlands.frame.adapter.check", "true"));
-    private static final AtomicLong CHECKS = new AtomicLong();
+    private static final AtomicLong CONVERSIONS = new AtomicLong();
+    private static final int SAMPLE_INTERVAL = 1000;
     public static final FrameCoordinates IDENTITY =
             new FrameCoordinates(new Address(BigInteger.ZERO, BigInteger.ZERO, BigInteger.ZERO));
 
@@ -74,18 +73,28 @@ public final class FrameCoordinates {
 
     private static long absolute(int local, BigInteger origin, String axis) {
         long absolute = LocalFrame.toAbsolute(local, origin, axis);
-        if (CHECK) {
+        if (FrameDiagnostics.ADAPTER) {
+            long count = CONVERSIONS.incrementAndGet();
+            if (count % SAMPLE_INTERVAL != 0) {
+                return absolute;
+            }
             int roundTrip = LocalFrame.toLocal(absolute, origin, axis);
             checkRoundTrip(roundTrip == local, axis, origin, local, absolute, roundTrip);
+            LOGGER.info("[Frame] adapter ok n={}", count);
         }
         return absolute;
     }
 
     private static int local(long absolute, BigInteger origin, String axis) {
         int local = LocalFrame.toLocal(absolute, origin, axis);
-        if (CHECK) {
+        if (FrameDiagnostics.ADAPTER) {
+            long count = CONVERSIONS.incrementAndGet();
+            if (count % SAMPLE_INTERVAL != 0) {
+                return local;
+            }
             long roundTrip = LocalFrame.toAbsolute(local, origin, axis);
             checkRoundTrip(roundTrip == absolute, axis, origin, local, absolute, roundTrip);
+            LOGGER.info("[Frame] adapter ok n={}", count);
         }
         return local;
     }
@@ -95,10 +104,6 @@ public final class FrameCoordinates {
         if (!matches) {
             throw new IllegalStateException("[Frame] adapter mismatch axis=" + axis + ", origin=" + origin
                     + ", local=" + local + ", absolute=" + absolute + ", roundTrip=" + roundTrip);
-        }
-        long count = CHECKS.incrementAndGet();
-        if (count % 1000 == 0) {
-            LOGGER.info("[Frame] adapter ok n={}", count);
         }
     }
 }

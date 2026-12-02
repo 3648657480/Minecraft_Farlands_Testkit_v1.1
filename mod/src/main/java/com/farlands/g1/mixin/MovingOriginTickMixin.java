@@ -43,6 +43,7 @@ public class MovingOriginTickMixin implements FrameCoordinates.Access, FrameSwit
     @Unique private static final Logger FARLANDS_MOVING_ORIGIN_LOGGER = LogUtils.getLogger();
     @Unique private static final int FARLANDS_MIN_WINDOW_RADIUS = 8;
     @Unique private static final int FARLANDS_ORIGIN_HYSTERESIS = 4;
+    @Unique private static final int FARLANDS_GATE_INTERVAL_TICKS = 10;
     @Unique private static final boolean FARLANDS_GATE_PROBE =
             Boolean.getBoolean("farlands.frame.gate.probe");
     @Unique private static final boolean FARLANDS_CLEAN_SWITCH =
@@ -54,6 +55,7 @@ public class MovingOriginTickMixin implements FrameCoordinates.Access, FrameSwit
 
     @Unique private volatile FrameCoordinates farlands$runtimeFrame = FrameCoordinates.IDENTITY;
     @Unique private long farlands$switchDeferred;
+    @Unique private int farlands$lastGateTick = -FARLANDS_GATE_INTERVAL_TICKS;
     @Unique private final Map<String, Long> farlands$deferReasons = new LinkedHashMap<>();
     @Unique private MovingOriginColumnLoader farlands$columnLoader;
     @Unique private MovingOrigin<Section> farlands$movingOrigin;
@@ -73,7 +75,7 @@ public class MovingOriginTickMixin implements FrameCoordinates.Access, FrameSwit
         // Publish the disk frame before EntityStorage and ServerChunkCache (including its ticket codec) exist.
         farlands$storage = new MovingOriginStorage(storage.getDimensionPath(dimension));
         farlands$runtimeFrame = new FrameCoordinates(farlands$storage.runtimeOrigin());
-        FARLANDS_MOVING_ORIGIN_LOGGER.info("[Frame] entity-save-v1 startup dimension={} section={}",
+        FARLANDS_MOVING_ORIGIN_LOGGER.info("[Frame] entity-save-v1 startup dimension={} section={} perf=frame-diagnostics-v1",
                 dimension.identifier(), farlands$runtimeFrame.sectionOrigin());
         return target.getFixerUpper();
     }
@@ -143,6 +145,11 @@ public class MovingOriginTickMixin implements FrameCoordinates.Access, FrameSwit
                 && Math.abs((long) dz) <= FARLANDS_ORIGIN_HYSTERESIS) {
             return;
         }
+        int tick = level.getServer().getTickCount();
+        if (tick - farlands$lastGateTick < FARLANDS_GATE_INTERVAL_TICKS) {
+            return;
+        }
+        farlands$lastGateTick = tick;
         var reason = new StringBuilder();
         if (!FrameSwitchGate.isQuiet(level, reason)) {
             farlands$deferSwitch(reason.toString());

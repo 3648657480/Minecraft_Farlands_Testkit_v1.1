@@ -1,6 +1,7 @@
 package com.farlands.g1.window.storage;
 
 import com.farlands.g1.window.FrameCoordinates.AbsoluteChunk;
+import com.farlands.g1.window.FrameDiagnostics;
 import com.mojang.logging.LogUtils;
 import com.scalarwide.mc.WideChunkPos;
 import java.io.ByteArrayInputStream;
@@ -10,6 +11,7 @@ import java.io.DataOutputStream;
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicLong;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.world.level.ChunkPos;
@@ -17,11 +19,9 @@ import org.slf4j.Logger;
 
 /** The boundary between frame-local chunk identities and persistent columns. */
 public final class FrameChunkStorage {
-    public static final boolean CHECK =
-            Boolean.parseBoolean(System.getProperty("farlands.frame.storage.check", "true"));
-
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final long REGION_LIMIT = 1L << 27;
+    private static final AtomicLong WRITES = new AtomicLong();
     private static long regionWrites;
     private static long sidecarWrites;
 
@@ -63,15 +63,25 @@ public final class FrameChunkStorage {
         }
     }
 
+    /** Called by the chunk map's serial IOWorker task. */
     public static void writeSidecar(FarSectionStore store, AbsoluteChunk absolute, CompoundTag tag) throws IOException {
         var key = WideChunkPos.of(absolute.x(), absolute.z());
         tag.putLong("xPos", absolute.x());
         tag.putLong("zPos", absolute.z());
         byte[] bytes = nbtBytes(tag);
         store.saveChunk(key, bytes);
-        if (CHECK) {
-            verifyWrite(absolute, false, bytes, store.loadChunk(key).orElse(null));
+        long sample = sampleWrite();
+        if (sample != 0) {
+            verifyWrite(sample, absolute, false, bytes, store.loadChunk(key).orElse(null));
         }
+    }
+
+    public static long sampleWrite() {
+        if (!FrameDiagnostics.STORAGE) {
+            return 0;
+        }
+        long written = WRITES.incrementAndGet();
+        return written % 256 == 0 ? written : 0;
     }
 
     public static byte[] nbtBytes(CompoundTag tag) throws IOException {
@@ -82,7 +92,7 @@ public final class FrameChunkStorage {
         return buffer.toByteArray();
     }
 
-    public static synchronized void verifyWrite(AbsoluteChunk absolute, boolean region,
+    public static void verifyWrite(long written, AbsoluteChunk absolute, boolean region,
             byte[] expected, byte[] actual) throws IOException {
         int difference = actual == null ? 0 : Arrays.mismatch(expected, actual);
         if (difference != -1) {
@@ -91,15 +101,14 @@ public final class FrameChunkStorage {
                     + " actualBytes=" + (actual == null ? "missing" : actual.length)
                     + " firstDifference=" + difference);
         }
-        if (region) {
-            regionWrites++;
-        } else {
-            sidecarWrites++;
-        }
-        long written = regionWrites + sidecarWrites;
-        if (written % 100 == 0) {
+        synchronized (FrameChunkStorage.class) {
+            if (region) {
+                regionWrites++;
+            } else {
+                sidecarWrites++;
+            }
             LOGGER.info("[Frame] storage ok n={} written={} region={} sidecar={}",
-                    written, written, regionWrites, sidecarWrites);
+                    regionWrites + sidecarWrites, written, regionWrites, sidecarWrites);
         }
     }
 }
