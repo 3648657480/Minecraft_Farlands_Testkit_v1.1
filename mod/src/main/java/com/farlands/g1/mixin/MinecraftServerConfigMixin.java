@@ -24,7 +24,8 @@ public abstract class MinecraftServerConfigMixin {
         MinecraftServer self = (MinecraftServer) (Object) this;
         FarConfig.load(self.getWorldPath(LevelResource.ROOT));
         if (System.getProperty("farlands.testgen.origin") != null && FarConfig.testgen() != null
-                && Integer.getInteger("farlands.testgen.grid", 0) > 0
+                && (Integer.getInteger("farlands.testgen.grid", 0) > 0
+                    || System.getProperty("farlands.testgen.seam") != null)
                 && self.getWorldData().overworldData().isInitialized()) {
             throw new IllegalArgumentException("farlands.testgen.origin requires a fresh world");
         }

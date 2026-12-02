@@ -1,6 +1,8 @@
 package com.farlands.g1.mixin;
 
 import net.minecraft.core.SectionPos;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.chunk.ChunkAccess;
@@ -165,6 +167,11 @@ public abstract class MinecraftServerTestGenMixin {
     private static void runTestGen(MinecraftServer self) {
         String spec = FarConfig.testgen();
         if (spec == null || spec.isEmpty()) return;
+        String seam = System.getProperty("farlands.testgen.seam");
+        if (seam != null) {
+            farlands$runSeam(self, farlands$testLevel(self), spec, Integer.parseInt(seam));
+            return;
+        }
         int grid = Integer.getInteger("farlands.testgen.grid", 0);
         if (grid > 0) {
             try {
@@ -1039,6 +1046,96 @@ public abstract class MinecraftServerTestGenMixin {
             System.out.println("[FarLands-Test] gen FAILED: " + t);
             t.printStackTrace(System.out);
             System.out.flush();
+        }
+    }
+
+    @Unique
+    private static void farlands$runSeam(MinecraftServer server, ServerLevel level, String spec, int radius) {
+        String[] center = spec.split(",", -1);
+        if (radius < 0 || center.length != 2) {
+            throw new IllegalArgumentException("Seam mode requires a nonnegative radius and testgen=chunkX,chunkZ");
+        }
+        var frame = FrameCoordinates.of(level);
+        var origin = frame.sectionOrigin();
+        boolean absolute = System.getProperty("farlands.testgen.origin") != null;
+        int centerX = absolute ? frame.localChunkX(Long.parseLong(center[0].trim()))
+                : Integer.parseInt(center[0].trim());
+        int z = absolute ? frame.localChunkZ(Long.parseLong(center[1].trim()))
+                : Integer.parseInt(center[1].trim());
+        int minX = Math.subtractExact(centerX, radius);
+        int maxX = Math.addExact(centerX, radius);
+        int width = Math.addExact(Math.multiplyExact(radius, 2), 1);
+        long absoluteZ = frame.absoluteChunkZ(z);
+        boolean raw = FarProjection.RAW_GENERATION;
+        System.out.printf(Locale.ROOT,
+                "[Seam] start version=testgen-seam-v1 dimension=%s seed=%d raw=%b origin=(%s,%s,%s) center=(%d,%d) radius=%d%n",
+                level.dimension().identifier(), level.getSeed(), raw, origin.x(), origin.y(), origin.z(),
+                frame.absoluteChunkX(centerX), absoluteZ, radius);
+        System.out.flush();
+
+        long rawBefore = FarProjection.testgenPathCount(true);
+        long interpBefore = FarProjection.testgenPathCount(false);
+        var source = level.getChunkSource();
+        int[][] heights = new int[width][];
+        for (int index = 0; index < width; index++) {
+            int x = minX + index;
+            var chunk = source.getChunk(x, z, ChunkStatus.FULL, true);
+            int[] surface = new int[256];
+            heights[index] = surface;
+            int minY = Integer.MAX_VALUE;
+            int maxY = Integer.MIN_VALUE;
+            for (int lx = 0; lx < 16; lx++) {
+                for (int lz = 0; lz < 16; lz++) {
+                    int height = chunk.getHeight(Heightmap.Types.WORLD_SURFACE, lx, lz);
+                    surface[lx * 16 + lz] = height;
+                    minY = Math.min(minY, height);
+                    maxY = Math.max(maxY, height);
+                }
+            }
+            var pos = new BlockPos.MutableBlockPos();
+            int blocks = 1;
+            for (int lx = 0; lx < 16; lx += 4) {
+                for (int lz = 0; lz < 16; lz += 4) {
+                    for (int y = chunk.getMinY(); y <= chunk.getMaxY(); y += 8) {
+                        var block = chunk.getBlockState(pos.set(lx, y, lz)).getBlock();
+                        blocks = 31 * blocks + BuiltInRegistries.BLOCK.getKey(block).toString().hashCode();
+                    }
+                }
+            }
+            var biome = chunk.getNoiseBiome(2, Math.floorDiv(surface[8 * 16 + 8], 4), 2)
+                    .unwrapKey().orElseThrow().identifier();
+            System.out.printf(Locale.ROOT,
+                    "[Seam] chunk=(%d,%d) heights=%08x blocks=%08x biome=%s minY=%d maxY=%d%n",
+                    frame.absoluteChunkX(x), absoluteZ, Arrays.hashCode(surface), blocks, biome, minY, maxY);
+            System.out.flush();
+        }
+        for (int index = 1; index < width; index++) {
+            int[] left = heights[index - 1];
+            int[] right = heights[index];
+            int sum = 0;
+            int max = 0;
+            boolean mirror = true;
+            for (int lz = 0; lz < 16; lz++) {
+                int delta = Math.abs(left[15 * 16 + lz] - right[lz]);
+                sum += delta;
+                max = Math.max(max, delta);
+            }
+            for (int column = 0; column < 256; column++) {
+                int reversedX = (15 - column / 16) * 16 + column % 16;
+                mirror &= left[column] == right[reversedX];
+            }
+            long rightX = frame.absoluteChunkX(minX + index);
+            System.out.printf(Locale.ROOT,
+                    "[Seam] boundary=(%d,%d)->(%d,%d) meanAbs=%.4f maxAbs=%d sameHeightsHash=%b sameHeights=%b mirrorX=%b%n",
+                    rightX - 1, absoluteZ, rightX, absoluteZ, sum / 16.0, max,
+                    Arrays.hashCode(left) == Arrays.hashCode(right), Arrays.equals(left, right), mirror);
+        }
+        System.out.printf(Locale.ROOT, "[Seam] done chunks=%d pathRaw=%d pathInterp=%d%n", width,
+                FarProjection.testgenPathCount(true) - rawBefore,
+                FarProjection.testgenPathCount(false) - interpBefore);
+        System.out.flush();
+        if (!Boolean.getBoolean("farlands.testgen.keep")) {
+            server.halt(false);
         }
     }
 

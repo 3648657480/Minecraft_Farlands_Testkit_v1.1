@@ -40,6 +40,14 @@
 [Bench] center topY=62
 ```
 
+## testgen 断层探针 04
+
+- **closed**。起点 `0cb897f`，受跟踪工作区干净，已有未跟踪提示稿和探针目录。02 保持暂停。沿用 03 的 26.3-A FarLands fork（SHA-256 `A916F5A4AB8C42E1213251DE14CFDD522CFB366855FFD6279F9B4F803EE20270`）及中心基准（种子 1729、帧原点 `134217727,0,0`、中心局部列 `0,0` 的 WORLD_SURFACE 为 62）。
+- 运行前预期与验收：新构建通过后使用两个独立新世界，固定普通主世界、种子 1729、相同原点及中心、视距和模拟距离 4、半径 2，仅切换 raw。两次均应打印版本和路径计数、5 个 FULL 区块指纹、4 条边界统计并自动退出。预期 raw=true 有 raw 采样，raw=false 只有插值；用同带另外三条边界作对照，检查 `134217727→134217728` 的高度变化是否异常，以及相邻高度矩阵是否重复或沿 X 镜像。比较两个进程的逐块指纹，不预设相等。
+- 用法：`-Dfarlands.testgen=134217727,0 -Dfarlands.testgen.origin=134217727,0,0 -Dfarlands.testgen.seam=2 -Dfarlands.widegen.raw=true`。此模式是 testgen 探针。区块行的 minY/maxY 是 WORLD_SURFACE 的最小和最大值，方块指纹覆盖维度 Y 范围，每 8 格采样，X/Z 每 4 格采样。群系取中心列地表的 quart 位置。
+- 验收：JDK 25 `gradlew.bat --offline :mod:build` 通过，运行标记为 `testgen-seam-v1`，两次都生成 5 个 FULL 区块、打印 4 条边界并自动退出。构建 JAR SHA-256 为 `298BDCAAD91E1DBD32604855FCFEA3C6B8C722CFB6277FE12A3E27EB5DEF7997`，日志位于临时目录 `g1-seam-a68dbe1d/{true,false}/console.log`。raw=true 的路径计数为 36 raw、5 插值，raw=false 为 0 raw、41 插值，计数包含依赖区块。
+- 结果：`134217727,0→134217728,0`（方块 X `2147483647→2147483648`）两次高度差均值和最大值均为 0。同带其他边界最大值仅 raw=true 的 `134217726→134217727` 为 1（均值 0.0625）。跨缝相同及镜像标记由全 62 的平坦地表触发，两侧的方块采样指纹各自不同。两次相比，5 个区块的方块指纹全异，X=134217725、134217726 的高度指纹不同，另 3 个相同，群系全部为 `minecraft:lukewarm_ocean`。本轮结论限于地表和离散方块采样，密度连续性未测。
+
 ## 战线
 
 | 战线 | 状态 | 边界 / 重启条件 | 验收证据 |
