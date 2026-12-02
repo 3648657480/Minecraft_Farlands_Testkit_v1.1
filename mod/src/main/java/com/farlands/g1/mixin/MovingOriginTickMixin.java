@@ -1,5 +1,7 @@
 package com.farlands.g1.mixin;
 
+import com.farlands.g1.window.BootTiming;
+import com.farlands.g1.window.BootTiming.Phase;
 import com.farlands.g1.net.FrameChangePayload;
 import com.farlands.g1.window.FrameCoordinates;
 import com.farlands.g1.window.FrameSwitch;
@@ -67,6 +69,8 @@ public class MovingOriginTickMixin implements FrameCoordinates.Access, FrameSwit
     @Unique private MovingOriginStorage farlands$storage;
     @Unique private Address farlands$lastFrameOrigin;
     @Unique private long farlands$frameEpoch;
+    @Unique private BootTiming farlands$constructionTiming;
+    @Unique private long farlands$lastTickNanos;
 
     @Redirect(method = "<init>", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/server/MinecraftServer;getFixerUpper()Lcom/mojang/datafixers/DataFixer;"),
@@ -75,11 +79,52 @@ public class MovingOriginTickMixin implements FrameCoordinates.Access, FrameSwit
             Executor executor, LevelStorageAccess storage, ServerLevelData levelData, ResourceKey<Level> dimension,
             LevelStem stem, boolean debug, long seed, List<CustomSpawner> spawners, boolean tickTime) {
         // Publish the disk frame before EntityStorage and ServerChunkCache (including its ticket codec) exist.
+        farlands$constructionTiming = BootTiming.of(server);
+        if (farlands$constructionTiming != null) {
+            farlands$constructionTiming.start(Phase.ORIGIN_READ);
+        }
         farlands$storage = new MovingOriginStorage(storage.getDimensionPath(dimension));
         farlands$runtimeFrame = new FrameCoordinates(farlands$storage.runtimeOrigin());
+        if (farlands$constructionTiming != null) {
+            farlands$constructionTiming.end(Phase.ORIGIN_READ);
+        }
         FARLANDS_MOVING_ORIGIN_LOGGER.info("[Frame] entity-save-v1 startup dimension={} section={} perf=frame-diagnostics-v1 save=zero-frame-v1 load=lookahead-v1",
                 dimension.identifier(), farlands$runtimeFrame.sectionOrigin());
         return target.getFixerUpper();
+    }
+
+    @Inject(method = "<init>", at = @At(value = "NEW",
+            target = "net/minecraft/world/level/chunk/storage/EntityStorage"))
+    private void farlands$entityStorageStart(CallbackInfo ci) {
+        if (farlands$constructionTiming != null) {
+            farlands$constructionTiming.start(Phase.ENTITY_STORAGE);
+        }
+    }
+
+    @Inject(method = "<init>", at = @At(value = "FIELD", shift = At.Shift.AFTER,
+            opcode = org.objectweb.asm.Opcodes.PUTFIELD,
+            target = "Lnet/minecraft/server/level/ServerLevel;entityManager:Lnet/minecraft/world/level/entity/PersistentEntitySectionManager;"))
+    private void farlands$entityStorageEnd(CallbackInfo ci) {
+        if (farlands$constructionTiming != null) {
+            farlands$constructionTiming.end(Phase.ENTITY_STORAGE);
+        }
+    }
+
+    @Inject(method = "<init>", at = @At(value = "NEW", target = "net/minecraft/server/level/ServerChunkCache"))
+    private void farlands$chunkSourceStart(CallbackInfo ci) {
+        if (farlands$constructionTiming != null) {
+            farlands$constructionTiming.start(Phase.CHUNK_SOURCE);
+        }
+    }
+
+    @Inject(method = "<init>", at = @At(value = "FIELD", shift = At.Shift.AFTER,
+            opcode = org.objectweb.asm.Opcodes.PUTFIELD,
+            target = "Lnet/minecraft/server/level/ServerLevel;chunkSource:Lnet/minecraft/server/level/ServerChunkCache;"))
+    private void farlands$chunkSourceEnd(CallbackInfo ci) {
+        if (farlands$constructionTiming != null) {
+            farlands$constructionTiming.end(Phase.CHUNK_SOURCE);
+            farlands$constructionTiming = null;
+        }
     }
 
     @Inject(method = "saveLevelData(Z)V", at = @At("HEAD"))
@@ -101,6 +146,22 @@ public class MovingOriginTickMixin implements FrameCoordinates.Access, FrameSwit
     }
 
     @Inject(method = "tick(Ljava/util/function/BooleanSupplier;)V", at = @At("HEAD"))
+    private void farlands$sampleTickHealth(BooleanSupplier hasTimeLeft, CallbackInfo ci) {
+        long now = System.nanoTime();
+        long last = farlands$lastTickNanos;
+        farlands$lastTickNanos = now;
+        if (last != 0L) {
+            double ms = (now - last) / 1_000_000.0;
+            double health = com.farlands.g1.window.LoadingWindow.health;
+            if (ms > 60.0) {
+                health = Math.max(0.25, health * 0.75);
+            } else if (ms < 40.0) {
+                health = Math.min(1.0, health * 1.10);
+            }
+            com.farlands.g1.window.LoadingWindow.health = health;
+        }
+    }
+
     private void farlands$commitMovingOrigin(BooleanSupplier hasTimeLeft, CallbackInfo ci) {
         ServerLevel level = (ServerLevel) (Object) this;
         MinecraftServer server = level.getServer();

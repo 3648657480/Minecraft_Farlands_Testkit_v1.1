@@ -32,14 +32,24 @@ public final class LoadingWindow {
     private static final boolean LOG = Boolean.parseBoolean(System.getProperty("farlands.load.log", "true"));
     private static final TicketType PREFETCH = new TicketType(TicketType.NO_TIMEOUT, TicketType.FLAG_LOADING);
 
+    /** Loader health from the previous server tick: 1.0 normal, lower when ticks run long. */
+    public static volatile double health = 1.0;
+
     record Budget(int ms, int columns) {}
+
+    private static Budget scaled(Budget budget) {
+        double scale = Math.max(0.25, Math.min(1.0, health));
+        int ms = (int) Math.max(1L, Math.round(budget.ms() * scale));
+        int columns = (int) Math.max(8L, Math.round(budget.columns() * scale));
+        return new Budget(ms, columns);
+    }
 
     static Budget budget(double speed, boolean flying, int msLimit, int columnLimit) {
         if (flying || speed > 0.5) {
-            return new Budget(Math.min(12, msLimit), Math.min(96, columnLimit));
+            return scaled(new Budget(Math.min(12, msLimit), Math.min(96, columnLimit)));
         }
         if (speed < 0.1) {
-            return new Budget(Math.min(3, msLimit), Math.min(32, columnLimit));
+            return scaled(new Budget(Math.min(3, msLimit), Math.min(32, columnLimit)));
         }
         return new Budget(Math.min(6, msLimit), Math.min(48, columnLimit));
     }
