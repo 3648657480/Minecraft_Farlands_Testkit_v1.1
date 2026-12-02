@@ -1,5 +1,6 @@
 package com.farlands.g1.window;
 
+import com.farlands.g1.worldgen.GlobalWorldGenExecutors;
 import java.lang.reflect.Field;
 import java.util.LinkedHashSet;
 import java.util.Map;
@@ -48,7 +49,10 @@ public final class FrameSwitchGate {
             return false;
         }
         var dispatcher = (ChunkTaskDispatcher) field(chunkMap, "worldgenTaskDispatcher");
-        if (dispatcher.hasWork()) {
+        // The last poll can be running with an empty queue before it registers a pool batch.
+        Object genExecutor = GlobalWorldGenExecutors.ENABLED ? field(dispatcher, "dispatcher") : null;
+        if ((genExecutor != null && !executorIdle(genExecutor)) || dispatcher.hasWork()
+                || (genExecutor != null && !executorIdle(genExecutor))) {
             reason.append("genTasks");
             return false;
         }

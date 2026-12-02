@@ -23,6 +23,7 @@
         "ChunkMapFarChunkLoadMixin",
         "ChunkMapWideHoldersMixin",
         "ChunkMapWideDispatchMixin",
+        "ChunkTaskDispatcherParallelMixin",
         "ChunkMapPendingUnloadMixin",
         "ChunkMapFrameStorageMixin",
         "SimpleRegionStorageWorkerAccessor",
