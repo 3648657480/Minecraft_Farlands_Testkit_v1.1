@@ -18,7 +18,11 @@ import com.farlands.g1.util.FarConfig;
 import com.farlands.g1.util.FarProjection;
 import com.farlands.g1.window.FrameCoordinates;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.Locale;
 import java.util.function.BooleanSupplier;
 
@@ -167,6 +171,10 @@ public abstract class MinecraftServerTestGenMixin {
     private static void runTestGen(MinecraftServer self) {
         String spec = FarConfig.testgen();
         if (spec == null || spec.isEmpty()) return;
+        if (Integer.getInteger("farlands.testgen.scan", 0) == 1) {
+            farlands$runScan(self, farlands$testLevel(self), spec);
+            return;
+        }
         String seam = System.getProperty("farlands.testgen.seam");
         if (seam != null) {
             farlands$runSeam(self, farlands$testLevel(self), spec, Integer.parseInt(seam));
@@ -1047,6 +1055,76 @@ public abstract class MinecraftServerTestGenMixin {
             t.printStackTrace(System.out);
             System.out.flush();
         }
+    }
+
+    private record ScanSample(long x, long z, int minY, int maxY, double stddev, double varied) {
+        void print(String prefix) {
+            System.out.printf(Locale.ROOT, "[Scan] %schunk=(%d,%d) minY=%d maxY=%d stddev=%.6f varied=%.6f%n",
+                    prefix, x, z, minY, maxY, stddev, varied);
+            System.out.flush();
+        }
+    }
+
+    @Unique
+    private static void farlands$runScan(MinecraftServer server, ServerLevel level, String spec) {
+        String[] center = spec.split(",", -1);
+        if (center.length != 2) {
+            throw new IllegalArgumentException("Scan mode requires farlands.testgen=chunkX,chunkZ");
+        }
+        var frame = FrameCoordinates.of(level);
+        var origin = frame.sectionOrigin();
+        boolean absolute = System.getProperty("farlands.testgen.origin") != null;
+        int centerX = absolute ? frame.localChunkX(Long.parseLong(center[0].trim()))
+                : Integer.parseInt(center[0].trim());
+        int centerZ = absolute ? frame.localChunkZ(Long.parseLong(center[1].trim()))
+                : Integer.parseInt(center[1].trim());
+        int minX = Math.subtractExact(centerX, 8);
+        int minZ = absolute ? frame.localChunkZ(-16) : -16;
+        int maxZ = absolute ? frame.localChunkZ(16) : 16;
+        System.out.printf(Locale.ROOT,
+                "[Scan] start version=testgen-scan-v1 dimension=%s seed=%d raw=%b origin=(%s,%s,%s) center=(%d,%d)%n",
+                level.dimension().identifier(), level.getSeed(), FarProjection.RAW_GENERATION,
+                origin.x(), origin.y(), origin.z(), frame.absoluteChunkX(centerX), frame.absoluteChunkZ(centerZ));
+        System.out.flush();
+
+        var source = level.getChunkSource();
+        var samples = new ArrayList<ScanSample>(9 * 33);
+        for (int dx = 0; dx <= 8; dx++) {
+            int x = minX + dx;
+            for (int dz = 0; dz <= maxZ - minZ; dz++) {
+                int z = minZ + dz;
+                var chunk = source.getChunk(x, z, ChunkStatus.FULL, true);
+                var counts = new HashMap<Integer, Integer>();
+                int minY = Integer.MAX_VALUE;
+                int maxY = Integer.MIN_VALUE;
+                double sum = 0;
+                double squares = 0;
+                for (int lx = 0; lx < 16; lx++) {
+                    for (int lz = 0; lz < 16; lz++) {
+                        int height = chunk.getHeight(Heightmap.Types.WORLD_SURFACE, lx, lz);
+                        minY = Math.min(minY, height);
+                        maxY = Math.max(maxY, height);
+                        sum += height;
+                        squares += (double) height * height;
+                        counts.merge(height, 1, Integer::sum);
+                    }
+                }
+                double mean = sum / 256;
+                double stddev = Math.sqrt(Math.max(0, squares / 256 - mean * mean));
+                double varied = 1 - Collections.max(counts.values()) / 256.0;
+                var sample = new ScanSample(frame.absoluteChunkX(x), frame.absoluteChunkZ(z),
+                        minY, maxY, stddev, varied);
+                sample.print("");
+                samples.add(sample);
+            }
+        }
+        samples.sort(Comparator.comparingDouble(ScanSample::stddev).reversed());
+        for (int rank = 0; rank < 3; rank++) {
+            samples.get(rank).print("rank=" + (rank + 1) + " ");
+        }
+        System.out.printf(Locale.ROOT, "[Scan] done chunks=%d%n", samples.size());
+        System.out.flush();
+        server.halt(false);
     }
 
     @Unique

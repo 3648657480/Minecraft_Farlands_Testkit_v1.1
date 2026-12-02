@@ -89,6 +89,7 @@ public class MovingOriginTickMixin implements FrameCoordinates.Access, FrameSwit
         String benchmarkOrigin = System.getProperty("farlands.testgen.origin");
         if (benchmarkOrigin != null && FarConfig.testgen() != null
                 && (Integer.getInteger("farlands.testgen.grid", 0) > 0
+                    || Integer.getInteger("farlands.testgen.scan", 0) == 1
                     || System.getProperty("farlands.testgen.seam") != null)
                 && dimension.equals(FarConfig.testgenDimension())) {
             String[] section = benchmarkOrigin.split(",", -1);
