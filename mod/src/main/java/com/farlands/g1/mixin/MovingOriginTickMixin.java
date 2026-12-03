@@ -141,7 +141,7 @@ public class MovingOriginTickMixin implements FrameCoordinates.Access, FrameSwit
         if (farlands$constructionTiming != null) {
             farlands$constructionTiming.end(Phase.ORIGIN_READ);
         }
-        FARLANDS_MOVING_ORIGIN_LOGGER.info("[Frame] entity-save-v1 startup dimension={} section={} perf=frame-diagnostics-v1 save=zero-frame-v1 load=lookahead-v1 tp=tp-far-v1",
+        FARLANDS_MOVING_ORIGIN_LOGGER.info("[Frame] entity-save-v1 startup dimension={} section={} perf=frame-diagnostics-v1 save=zero-frame-v1 load=lookahead-v1 tp=tp-far-v1 loadDriver=tick-v2 prefetchLoginGate=v1",
                 dimension.identifier(), farlands$runtimeFrame.sectionOrigin());
         return target.getFixerUpper();
     }
@@ -217,11 +217,13 @@ public class MovingOriginTickMixin implements FrameCoordinates.Access, FrameSwit
             } else if (ms < 40.0) {
                 health = Math.min(1.0, health * 1.10);
             }
-            com.farlands.g1.window.LoadingWindow.health = health;
+            LoadingWindow.health = health;
         }
+        farlands$commitMovingOrigin();
     }
 
-    private void farlands$commitMovingOrigin(BooleanSupplier hasTimeLeft, CallbackInfo ci) {
+    @Unique
+    private void farlands$commitMovingOrigin() {
         ServerLevel level = (ServerLevel) (Object) this;
         MinecraftServer server = level.getServer();
         if (!server.isSingleplayer() || server.isPublished()) {
@@ -251,6 +253,8 @@ public class MovingOriginTickMixin implements FrameCoordinates.Access, FrameSwit
                     if (FARLANDS_LOAD_COLUMNS) {
                         if (farlands$loadingWindow == null) {
                             farlands$loadingWindow = new LoadingWindow();
+                            FARLANDS_MOVING_ORIGIN_LOGGER.info("[Load] driver=tick-v2 dimension={} radius={}",
+                                    level.dimension().identifier(), radius);
                         }
                         farlands$loadingWindow.tick(level, player, radius);
                     }

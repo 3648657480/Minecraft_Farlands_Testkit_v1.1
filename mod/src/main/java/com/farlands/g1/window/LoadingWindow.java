@@ -27,6 +27,7 @@ public final class LoadingWindow {
 
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final int SAMPLES = 20;
+    private static final int LOGIN_RADIUS = 3;
     private static final int COLUMN_LIMIT = Math.max(0, Integer.getInteger("farlands.load.columns", 96));
     private static final int TIME_LIMIT_MS = Math.max(0, Integer.getInteger("farlands.load.budgetMs", 12));
     private static final int MAX_PENDING = Math.max(0, Integer.getInteger("farlands.load.maxPending", 0));
@@ -71,6 +72,7 @@ public final class LoadingWindow {
     private final Set<ChunkPos> tickets = new HashSet<>();
     private List<ChunkPos> offsets = List.of();
     private ServerPlayer owner;
+    private boolean initialViewReady;
     private ChunkPos center;
     private int radius;
     private int lastTick;
@@ -101,11 +103,18 @@ public final class LoadingWindow {
             samplesZ[sampleIndex] = dz;
             sampleIndex = (sampleIndex + 1) % SAMPLES;
         }
+        if (owner != player) {
+            initialViewReady = false;
+        }
         owner = player;
         lastTick = tick;
         lastTeleport = teleport;
         lastX = player.getX();
         lastZ = player.getZ();
+
+        if (!initialViewReady && !waitForInitialView(level, player, tick)) {
+            return;
+        }
 
         double vx = sumX / SAMPLES;
         double vz = sumZ / SAMPLES;
@@ -167,6 +176,33 @@ public final class LoadingWindow {
                     ((DispatcherStats) dispatcher).farlands$parallelBatchCount(),
                     sends.farlands$chunksSentAt(tick - 1), FrameSwitch.clientColumnCount(level), budget.ms(), MAX_PENDING > 0 ? pendingPrefetch + requested : -1, MAX_PENDING);
         }
+    }
+
+    private boolean waitForInitialView(ServerLevel level, ServerPlayer player, int tick) {
+        var view = player.getChunkTrackingView();
+        var center = player.chunkPosition();
+        var chunkMap = level.getChunkSource().chunkMap;
+        int tracked = 0;
+        int sendable = 0;
+        for (int dz = -LOGIN_RADIUS; dz <= LOGIN_RADIUS; dz++) {
+            for (int dx = -LOGIN_RADIUS; dx <= LOGIN_RADIUS; dx++) {
+                int x = center.x() + dx;
+                int z = center.z() + dz;
+                if (view.contains(x, z)) {
+                    tracked++;
+                    if (chunkMap.getChunkToSend(ChunkPos.pack(x, z)) != null) {
+                        sendable++;
+                    }
+                }
+            }
+        }
+        int clientColumns = FrameSwitch.clientColumnCount(level);
+        initialViewReady = tracked > 0 && tracked == sendable && clientColumns >= tracked;
+        if (LOG && (initialViewReady || tick % 100 == 0)) {
+            LOGGER.info("[Load] loginGate={} tracked={} sendable={} clientChunks={}",
+                    initialViewReady ? "released" : "waiting", tracked, sendable, clientColumns);
+        }
+        return initialViewReady;
     }
 
     public void rebase(int dx, int dz) {
