@@ -4,7 +4,10 @@ import net.minecraft.core.SectionPos;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ChunkResult;
+import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.thread.BlockableEventLoop;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.levelgen.Heightmap;
@@ -24,6 +27,8 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.Locale;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 
 /**
@@ -1232,6 +1237,12 @@ public abstract class MinecraftServerTestGenMixin {
         Math.addExact(minX, grid - 1);
         Math.addExact(minZ, grid - 1);
         int count = Math.multiplyExact(grid, grid);
+        String inflight = System.getProperty("farlands.testgen.inflight");
+        if (inflight != null) {
+            farlands$runInflightBenchmark(server, level, grid, minX, minZ, frame.sectionOrigin().toString(),
+                    Integer.parseInt(inflight));
+            return;
+        }
         long[] elapsed = new long[count];
         var source = level.getChunkSource();
         var origin = frame.sectionOrigin();
@@ -1276,6 +1287,82 @@ public abstract class MinecraftServerTestGenMixin {
         System.out.flush();
         if (!Boolean.getBoolean("farlands.testgen.keep")) {
             server.halt(false);
+        }
+    }
+
+    @Unique
+    private static void farlands$runInflightBenchmark(MinecraftServer server, ServerLevel level,
+            int grid, int minX, int minZ, String origin, int inflight) {
+        int count = Math.multiplyExact(grid, grid);
+        if (inflight < 1 || inflight > Math.min(64, count)) {
+            throw new IllegalArgumentException("Invalid testgen in-flight limit: " + inflight);
+        }
+        var source = level.getChunkSource();
+        try {
+            // The public getChunkFuture blocks when called on the server thread.
+            // Use the same submission and event loop as vanilla without waiting per request.
+            var submit = ServerChunkCache.class.getDeclaredMethod(
+                    "getChunkFutureMainThread", int.class, int.class, ChunkStatus.class, boolean.class);
+            var executorField = ServerChunkCache.class.getDeclaredField("mainThreadProcessor");
+            submit.setAccessible(true);
+            executorField.setAccessible(true);
+            var executor = (BlockableEventLoop<?>) executorField.get(source);
+            var chunks = new ChunkAccess[count];
+            var elapsed = new long[count];
+            var completedAt = new long[count];
+            System.out.printf(Locale.ROOT,
+                    "[Inflight] start version=testgen-inflight-v1 grid=%d limit=%d origin=%s seed=%d min=(%d,%d)%n",
+                    grid, inflight, origin, level.getSeed(), minX, minZ);
+            System.out.flush();
+            long interpBefore = FarProjection.testgenInterpolationCount();
+            long start = System.nanoTime();
+            long deadline = start + TimeUnit.SECONDS.toNanos(60);
+            for (int first = 0; first < count; first += inflight) {
+                var batch = new ArrayList<CompletableFuture<ChunkResult<ChunkAccess>>>(inflight);
+                for (int index = first; index < Math.min(first + inflight, count); index++) {
+                    int sample = index;
+                    long requested = System.nanoTime();
+                    @SuppressWarnings("unchecked")
+                    var future = (CompletableFuture<ChunkResult<ChunkAccess>>) submit.invoke(source,
+                            minX + index / grid, minZ + index % grid, ChunkStatus.FULL, true);
+                    batch.add(future.whenComplete((result, failure) -> {
+                        long finished = System.nanoTime();
+                        elapsed[sample] = finished - requested;
+                        completedAt[sample] = finished - start;
+                    }));
+                }
+                var all = CompletableFuture.allOf(batch.toArray(CompletableFuture<?>[]::new));
+                executor.managedBlock(() -> all.isDone() || System.nanoTime() - deadline >= 0);
+                if (!all.isDone()) {
+                    throw new IllegalStateException("Timed out at grid index " + first);
+                }
+                for (int offset = 0; offset < batch.size(); offset++) {
+                    chunks[first + offset] = batch.get(offset).join()
+                            .orElseThrow(() -> new IllegalStateException("FULL request failed"));
+                }
+            }
+            long total = System.nanoTime() - start;
+            long interpolated = FarProjection.testgenInterpolationCount() - interpBefore;
+            Arrays.sort(elapsed);
+            int center = grid / 2 * grid + grid / 2;
+            int fingerprint = 1;
+            for (ChunkAccess chunk : chunks) {
+                fingerprint = 31 * fingerprint + wgHash(chunk).hashCode();
+            }
+            System.out.printf(Locale.ROOT,
+                    "[Inflight] n=%d limit=%d totalMs=%.3f chunksPerSec=%.3f firstMs=%.3f centerMs=%.3f p95Ms=%.3f maxMs=%.3f pathInterp=%d topY=%d gridHash=%08x centerHash={%s}%n",
+                    count, inflight, total / 1e6, count * 1e9 / total,
+                    Arrays.stream(completedAt).min().orElseThrow() / 1e6, completedAt[center] / 1e6,
+                    elapsed[(int) ((95L * count - 1) / 100)] / 1e6, elapsed[count - 1] / 1e6,
+                    interpolated, chunks[center].getHeight(Heightmap.Types.WORLD_SURFACE, 0, 0),
+                    fingerprint, wgHash(chunks[center]));
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("Cannot run the in-flight testgen probe", e);
+        } finally {
+            System.out.flush();
+            if (!Boolean.getBoolean("farlands.testgen.keep")) {
+                server.halt(false);
+            }
         }
     }
 
