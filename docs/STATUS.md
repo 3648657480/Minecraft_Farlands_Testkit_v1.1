@@ -100,6 +100,10 @@
 
 - 11.3/11.4 实测：同一候选共六套新世界，全部完成五个 FULL、四条接缝并正常停服。远帧开关对照地表高度、群系、接缝一致，(134217726,0) 和 (134217728,0) 的方块抽样指纹不同。近帧开关对照在 (78,-80) 有高度及方块指纹差异，与 (79,-80) 的接缝最大高度差由 0 到 3。仅复跑关组，远帧 (134217728,0) 的方块指纹、近帧 (78,-80) 的高度指纹和接缝也发生同样变化。其余差异无法从本轮归因。按预定验收保持默认关闭，保留 true/false 调试开关；恢复条件是在 TERRAIN 完成、FEATURES 之前比较固定坐标的方块和群系，再复核后续阶段。对照文件在 build/inflight-experiment/surface-fingerprint-comparison.txt。
 
+- 11.5 预期：从标签 surface-density-fingerprint-checkpoint 开始，固定 11.3 的两组坐标和种子，分别开关缓存，在全新世界只请求 TERRAIN。逐列记录全部方块状态、群系及生成高度图指纹，任何区块已进入其他阶段则该组无效。需要全部十列对照一致；原 FULL 差异仍单独记录。
+
+- 11.5 实测：标签 surface-density-fingerprint-checkpoint 指向 10be2f6。JDK 25 离线构建通过，同一候选 SHA-256 50658B42BECB2D1F9A67C51DC96176E4EC3B41D4D2D7C42228A0E5397A71A3E9。四个新世界均命中 testgen-terrain-fingerprint-v1、完成五列且落在 TERRAIN 阶段，每次五次插值。近帧 5/5、远帧 5/5 完全匹配，指纹覆盖全部方块状态、全部群系采样格和两种生成高度图。开启组记录缓存命中。对照见 build/inflight-experiment/terrain-fingerprint-comparison.txt。FULL 方块指纹的剩余差异仍待复核，默认关闭，保留调试开关。恢复条件更新为在 FEATURES 后逐方块对照 11.3 的剩余差异。
+
 ## 实时预加载背压 · 10
 
 - **paused**。边界为预加载上限实现、离线构建与服务端冒烟已完成。恢复条件为安排固定疾跑路线的图形客户端 A/B，验证上限 0 与 8。基线为干净的测试分支 7fdf33f。09 保持暂停。本轮只引入 Paper 式的在途上限，用 JVM 属性 farlands.load.maxPending 选择。默认 0 保持原有调度。

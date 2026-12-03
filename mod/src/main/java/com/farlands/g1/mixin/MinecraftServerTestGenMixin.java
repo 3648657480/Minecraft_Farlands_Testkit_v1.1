@@ -1133,6 +1133,40 @@ public abstract class MinecraftServerTestGenMixin {
     }
 
     @Unique
+    private static String farlands$terrainFingerprint(ChunkAccess chunk) {
+        try {
+            var digest = java.security.MessageDigest.getInstance("SHA-256");
+            var sink = new java.security.DigestOutputStream(java.io.OutputStream.nullOutputStream(), digest);
+            try (var data = new java.io.DataOutputStream(new java.io.BufferedOutputStream(sink))) {
+                var pos = new BlockPos.MutableBlockPos();
+                for (int y = chunk.getMinY(); y <= chunk.getMaxY(); y++) {
+                    for (int z = 0; z < 16; z++) {
+                        for (int x = 0; x < 16; x++) {
+                            data.writeInt(net.minecraft.world.level.block.Block.getId(chunk.getBlockState(pos.set(x, y, z))));
+                        }
+                    }
+                }
+                for (int y = Math.floorDiv(chunk.getMinY(), 4); y <= Math.floorDiv(chunk.getMaxY(), 4); y++) {
+                    for (int z = 0; z < 4; z++) {
+                        for (int x = 0; x < 4; x++) {
+                            data.writeUTF(chunk.getNoiseBiome(x, y, z).unwrapKey().orElseThrow().identifier().toString());
+                        }
+                    }
+                }
+                for (int z = 0; z < 16; z++) {
+                    for (int x = 0; x < 16; x++) {
+                        data.writeInt(chunk.getHeight(Heightmap.Types.WORLD_SURFACE_WG, x, z));
+                        data.writeInt(chunk.getHeight(Heightmap.Types.OCEAN_FLOOR_WG, x, z));
+                    }
+                }
+            }
+            return hex(digest.digest());
+        } catch (java.io.IOException | java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException("Cannot fingerprint terrain", e);
+        }
+    }
+
+    @Unique
     private static void farlands$runSeam(MinecraftServer server, ServerLevel level, String spec, int radius) {
         String[] center = spec.split(",", -1);
         if (radius < 0 || center.length != 2) {
@@ -1157,6 +1191,26 @@ public abstract class MinecraftServerTestGenMixin {
 
         long interpBefore = FarProjection.testgenInterpolationCount();
         var source = level.getChunkSource();
+        if (Boolean.getBoolean("farlands.testgen.seam.terrainOnly")) {
+            System.out.println("[Terrain] start version=testgen-terrain-fingerprint-v1");
+            for (int index = 0; index < width; index++) {
+                int x = minX + index;
+                var chunk = source.getChunk(x, z, ChunkStatus.TERRAIN, true);
+                if (chunk.getPersistedStatus() != ChunkStatus.TERRAIN) {
+                    throw new IllegalStateException("Expected TERRAIN at " + chunk.getPos()
+                            + ", got " + chunk.getPersistedStatus());
+                }
+                System.out.printf(Locale.ROOT, "[Terrain] chunk=(%d,%d) %s%n",
+                        frame.absoluteChunkX(x), absoluteZ, farlands$terrainFingerprint(chunk));
+            }
+            System.out.printf(Locale.ROOT, "[Terrain] done chunks=%d pathInterp=%d%n",
+                    width, FarProjection.testgenInterpolationCount() - interpBefore);
+            System.out.flush();
+            if (!Boolean.getBoolean("farlands.testgen.keep")) {
+                server.halt(false);
+            }
+            return;
+        }
         int[][] heights = new int[width][];
         for (int index = 0; index < width; index++) {
             int x = minX + index;
