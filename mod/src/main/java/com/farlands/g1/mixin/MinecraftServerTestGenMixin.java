@@ -1191,13 +1191,15 @@ public abstract class MinecraftServerTestGenMixin {
 
         long interpBefore = FarProjection.testgenInterpolationCount();
         var source = level.getChunkSource();
-        if (Boolean.getBoolean("farlands.testgen.seam.terrainOnly")) {
-            System.out.println("[Terrain] start version=testgen-terrain-fingerprint-v1");
+        boolean featuresOnly = Boolean.getBoolean("farlands.testgen.seam.featuresOnly");
+        if (featuresOnly || Boolean.getBoolean("farlands.testgen.seam.terrainOnly")) {
+            ChunkStatus targetStatus = featuresOnly ? ChunkStatus.FEATURES : ChunkStatus.TERRAIN;
+            System.out.println("[Terrain] start version=testgen-staged-fingerprint-v2 stage=" + targetStatus);
             for (int index = 0; index < width; index++) {
                 int x = minX + index;
-                var chunk = source.getChunk(x, z, ChunkStatus.TERRAIN, true);
-                if (chunk.getPersistedStatus() != ChunkStatus.TERRAIN) {
-                    throw new IllegalStateException("Expected TERRAIN at " + chunk.getPos()
+                var chunk = source.getChunk(x, z, targetStatus, true);
+                if (chunk.getPersistedStatus() != targetStatus) {
+                    throw new IllegalStateException("Expected " + targetStatus + " at " + chunk.getPos()
                             + ", got " + chunk.getPersistedStatus());
                 }
                 System.out.printf(Locale.ROOT, "[Terrain] chunk=(%d,%d) %s%n",

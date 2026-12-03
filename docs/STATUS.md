@@ -104,6 +104,13 @@
 
 - 11.5 实测：标签 surface-density-fingerprint-checkpoint 指向 10be2f6。JDK 25 离线构建通过，同一候选 SHA-256 50658B42BECB2D1F9A67C51DC96176E4EC3B41D4D2D7C42228A0E5397A71A3E9。四个新世界均命中 testgen-terrain-fingerprint-v1、完成五列且落在 TERRAIN 阶段，每次五次插值。近帧 5/5、远帧 5/5 完全匹配，指纹覆盖全部方块状态、全部群系采样格和两种生成高度图。开启组记录缓存命中。对照见 build/inflight-experiment/terrain-fingerprint-comparison.txt。FULL 方块指纹的剩余差异仍待复核，默认关闭，保留调试开关。恢复条件更新为在 FEATURES 后逐方块对照 11.3 的剩余差异。
 
+- 11.6 运行前预期：从干净的 3b50646 开始，同 11.5 固定坐标、种子及冷世界，仅将请求阶段改为 FEATURES。分别开关缓存，要求十列精确指纹一致，再决定是否过默认开启验收。任一组不一致时，同条件复跑关组以测基线稳定性。
+
+- 11.6 实测：同一构建的四次新世界均命中 FEATURES 状态及五列完成标记，每次 21 次插值，近帧和远帧开关对照各 5/5 完全匹配，覆盖先前差异坐标。对照见 build/inflight-experiment/features-fingerprint-comparison.txt。
+- 11.7 验收预期：按 11.5/11.6 地形和特征阶段的精确对照，在测试分支修改默认值。用同一新构建、固定远帧和种子、全新世界，只比较省略属性与显式 false。缺省组应报告缓存命中，false 组没有缓存命中。FEATURES 阶段五列全匹配。11.3 的 FULL 差异继续留档，不据此宣称全部最终世界内容一致。
+
+- 11.7 实测：离线构建通过，默认组有缓存命中，显式 false 组无命中；FEATURES 五列指纹逐列一致，均 21 次插值、正常保存停服。默认值在测试分支开启，保留 farlands.gen.surfaceDensityCache=false。地形及特征阶段的默认开关验收关闭；FULL 剩余差异单独暂停，恢复条件是对同一坐标比对 FEATURES 至 FULL 的变化。
+
 ## 实时预加载背压 · 10
 
 - **paused**。边界为预加载上限实现、离线构建与服务端冒烟已完成。恢复条件为安排固定疾跑路线的图形客户端 A/B，验证上限 0 与 8。基线为干净的测试分支 7fdf33f。09 保持暂停。本轮只引入 Paper 式的在途上限，用 JVM 属性 farlands.load.maxPending 选择。默认 0 保持原有调度。

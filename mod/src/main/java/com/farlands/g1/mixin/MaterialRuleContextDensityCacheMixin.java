@@ -14,7 +14,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(MaterialRuleContext.class)
 abstract class MaterialRuleContextDensityCacheMixin {
-    @Unique private static final boolean FARLANDS_CACHE = Boolean.getBoolean("farlands.gen.surfaceDensityCache");
+    @Unique private static final boolean FARLANDS_CACHE = Boolean.parseBoolean(System.getProperty("farlands.gen.surfaceDensityCache", "true"));
     @Unique private static final boolean FARLANDS_PROBE = System.getProperty("farlands.testgen") != null;
     @Unique private static final AtomicBoolean FARLANDS_HIT = new AtomicBoolean();
     @Unique private static final AtomicBoolean FARLANDS_MISS = new AtomicBoolean();
