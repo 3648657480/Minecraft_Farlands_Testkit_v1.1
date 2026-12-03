@@ -23,8 +23,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(ChunkTaskDispatcher.class)
 abstract class ChunkTaskDispatcherParallelMixin implements LoadingWindow.DispatcherStats {
     @Unique private static final Logger FARLANDS_WORLDGEN_LOGGER = LogUtils.getLogger();
-    @Unique private static final int FARLANDS_MAX_BATCHES = Math.max(1, Integer.getInteger(
-            "farlands.worldgen.maxBatches", GlobalWorldGenExecutors.PARALLELISM));
     @Unique private final AtomicBoolean farlands$loggedBackpressure = new AtomicBoolean();
     @Unique private final AtomicBoolean farlands$loggedResume = new AtomicBoolean();
     @Unique private WorldGenLocks farlands$worldGenLocks;
@@ -48,16 +46,16 @@ abstract class ChunkTaskDispatcherParallelMixin implements LoadingWindow.Dispatc
             FARLANDS_WORLDGEN_LOGGER.info("[WorldGen] a2-v2 parallel={} workers={} maxBatches={}",
                     GlobalWorldGenExecutors.ENABLED,
                     GlobalWorldGenExecutors.ENABLED ? GlobalWorldGenExecutors.PARALLELISM : 0,
-                    GlobalWorldGenExecutors.ENABLED ? FARLANDS_MAX_BATCHES : 0);
+                    GlobalWorldGenExecutors.ENABLED ? GlobalWorldGenExecutors.MAX_BATCHES : 0);
         }
     }
 
     @Inject(method = "popTasks", at = @At("HEAD"), cancellable = true)
     private void farlands$keepSaturatedWorkInQueue(
             CallbackInfoReturnable<ChunkTaskPriorityQueue.TasksForChunk> cir) {
-        if (farlands$parallelBatches != null && farlands$parallelBatches.get() >= FARLANDS_MAX_BATCHES) {
+        if (farlands$parallelBatches != null && farlands$parallelBatches.get() >= GlobalWorldGenExecutors.MAX_BATCHES) {
             if (farlands$loggedBackpressure.compareAndSet(false, true)) {
-                FARLANDS_WORLDGEN_LOGGER.info("[WorldGen] a2-v2 backpressure limit={}", FARLANDS_MAX_BATCHES);
+                FARLANDS_WORLDGEN_LOGGER.info("[WorldGen] a2-v2 backpressure limit={}", GlobalWorldGenExecutors.MAX_BATCHES);
             }
             cir.setReturnValue(null);
         }
@@ -80,11 +78,11 @@ abstract class ChunkTaskDispatcherParallelMixin implements LoadingWindow.Dispatc
                     FARLANDS_WORLDGEN_LOGGER.error("[WorldGen] parallel task failed at ({}, {})", x, z, failure);
                     throw failure;
                 } finally {
-                    if (farlands$parallelBatches.getAndDecrement() == FARLANDS_MAX_BATCHES) {
+                    if (farlands$parallelBatches.getAndDecrement() == GlobalWorldGenExecutors.MAX_BATCHES) {
                         // pollTask schedules on the dispatcher's serialized executor.
                         pollTask();
                         if (farlands$loggedBackpressure.get() && farlands$loggedResume.compareAndSet(false, true)) {
-                            FARLANDS_WORLDGEN_LOGGER.info("[WorldGen] a2-v2 resumed limit={}", FARLANDS_MAX_BATCHES);
+                            FARLANDS_WORLDGEN_LOGGER.info("[WorldGen] a2-v2 resumed limit={}", GlobalWorldGenExecutors.MAX_BATCHES);
                         }
                     }
                 }

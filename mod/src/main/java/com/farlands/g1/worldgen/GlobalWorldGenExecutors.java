@@ -1,13 +1,15 @@
 package com.farlands.g1.worldgen;
 
+import com.farlands.g1.util.FarConfig;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public final class GlobalWorldGenExecutors {
-    public static final boolean ENABLED = Boolean.parseBoolean(
-            System.getProperty("farlands.worldgen.parallel", "false"));
+    public static final boolean ENABLED = FarConfig.worldgenParallel();
     public static final int PARALLELISM = Math.max(2, Runtime.getRuntime().availableProcessors() / 2);
+
+    public static final int MAX_BATCHES = FarConfig.worldgenMaxBatches(PARALLELISM);
 
     private GlobalWorldGenExecutors() {
     }

@@ -87,6 +87,13 @@
 - 07.3 实测：同种子和原点，临时探针数据包只改废弃传送门结构集的 spacing/separation 为 1/0。JFR 捕获 2876 次来自 `RuinedPortalStructure.findGenerationPoint` 的 `getBaseHeight` 调用，5 块 FULL 完成，四条边界最大差均为 0，正常保存退出。控制台在全新零帧世界拒绝猪向 X=2147483600.5 的传送，随后成功把它传到 X=16.5。探针数据包、JFR 和日志位于临时目录 `g1-structure-07`。
 - 产物：候选 mod SHA-256 `DD3598080788974E86BB50229D6479F0A3752A8E6E356C61F9099334CD7C39A2`，安装到 26.3-A FarLands，沿用 06 的 fork。无包或存档格式变更。
 
+## 实例并行设置 · 14
+
+- **paused**。边界为实例配置和 JVM 覆盖通过服务端验收；恢复条件为确认 16/12 客户端日志实际显示 parallel=true，并复跑同路线。基线为干净的 1d5bc6a。客户端 16/12 的日志显示 parallel=false，用户报告可疾跑但余量很小。13 保持暂停。
+- 14.1 验收预期：只增加实例全局配置入口，保留 JVM 参数优先。相同 26.3-A fork，新种子 1729 世界、远帧 (134217727,0,0)、固定 3×3 FULL。仅以实例文件开启并行、上限 2，应输出 a2-v2 parallel=true maxBatches=2、完成 9 FULL、正常停服。相同配置下显式 JVM false 应覆盖实例设置。
+
+- 14.1 实测：JDK 25 离线构建通过。全局配置单独开启时日志显示 parallel=true maxBatches=2；相同文件配合 JVM 显式 false 显示 parallel=false。两次 9 FULL、49 次插值、中心 Y=62、网格和中心指纹一致，正常停服。日志在 build/inflight-experiment/14.3-*。
+
 ## 并行生成派发背压 · 13
 
 - **paused**。边界为可选并行派发限额、构建和服务端三组对照。恢复条件为出现可复现的并发队列争用或安排实机多轮帧时间对照。基线为干净的 d5b7421，配套安装件已核对。用户报告 12 视距及模拟距离下可跟上疾跑；日志确认运行时 worldgen parallel=false。尚无受控帧时间及补发开关对照，12 保持暂停。

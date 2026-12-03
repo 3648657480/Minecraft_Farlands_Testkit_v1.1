@@ -68,7 +68,7 @@ public final class FarConfig {
         "f3_sidecar", "f3_bookmarks", "f3_copy", "f3_generator",
         "f3_group_environment", "f3_group_options", "f3_farlands", "f3_exact_coords",
         "far_block_forward", "far_attack_fallback", "far_item_pickup", "far_border_fix",
-        "testgen", "testgen_stop", "testgen_settle", "testgen_spawn"
+        "testgen", "testgen_stop", "testgen_settle", "testgen_spawn", "worldgen_parallel", "worldgen_max_batches"
     };
 
     private static final String[] RETIRED_KEYS = {
@@ -317,7 +317,36 @@ public final class FarConfig {
         p.setProperty("testgen_stop", "false");
         p.setProperty("testgen_settle", "200");
         p.setProperty("testgen_spawn", "false");
+        p.setProperty("worldgen_parallel", "false");
+        p.setProperty("worldgen_max_batches", "0");
         return p;
+    }
+
+    private static String globalOverride(String jvmKey, String key, String fallback) {
+        Properties template = globalTemplate;
+        return System.getProperty(jvmKey, template == null ? fallback : template.getProperty(key, fallback)).trim();
+    }
+
+    public static boolean worldgenParallel() {
+        String value = globalOverride("farlands.worldgen.parallel", "worldgen_parallel", "false");
+        if (!"true".equalsIgnoreCase(value) && !"false".equalsIgnoreCase(value)) {
+            policyViolation("worldgen_parallel must be true or false");
+        }
+        return Boolean.parseBoolean(value);
+    }
+
+    public static int worldgenMaxBatches(int automatic) {
+        String value = globalOverride("farlands.worldgen.maxBatches", "worldgen_max_batches", "0");
+        try {
+            int configured = Integer.parseInt(value);
+            if (configured >= 0) {
+                return configured == 0 ? automatic : configured;
+            }
+        } catch (NumberFormatException ignored) {
+            // Report both invalid numbers and negative values through the config policy.
+        }
+        policyViolation("worldgen_max_batches must be a nonnegative integer (0 = automatic)");
+        return automatic;
     }
 
     public static void loadGlobalTemplate(Path configDir) {
@@ -436,6 +465,8 @@ public final class FarConfig {
             sb.append("testgen_stop=").append(p.getProperty("testgen_stop", "false")).append('\n');
             sb.append("testgen_settle=").append(p.getProperty("testgen_settle", "200")).append('\n');
             sb.append("testgen_spawn=").append(p.getProperty("testgen_spawn", "false")).append('\n');
+            sb.append("worldgen_parallel=").append(p.getProperty("worldgen_parallel", "false")).append('\n');
+            sb.append("worldgen_max_batches=").append(p.getProperty("worldgen_max_batches", "0")).append('\n');
             Files.writeString(f, sb.toString());
         } catch (Exception e) {
             System.out.println("[FarLands-G1] global template write FAILED: " + e);
