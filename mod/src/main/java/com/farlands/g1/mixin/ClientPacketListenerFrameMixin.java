@@ -3,6 +3,8 @@ package com.farlands.g1.mixin;
 import com.farlands.g1.net.FrameAckPayload;
 import com.farlands.g1.net.FrameChangePayload;
 import com.farlands.g1.client.ClientFrameSwitch;
+import com.farlands.g1.client.ChunkTiming;
+import net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket;
 import net.minecraft.client.Minecraft;
 import com.mojang.logging.LogUtils;
 import java.util.HashMap;
@@ -26,6 +28,19 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class ClientPacketListenerFrameMixin {
     @Unique private static final Logger FARLANDS_FRAME_LOGGER = LogUtils.getLogger();
     @Unique private final Map<ResourceKey<Level>, Long> farlands$expectedFrameEpoch = new HashMap<>();
+
+    @Unique private long farlands$chunkPacketStart;
+
+    @Inject(method = "handleLevelChunkWithLight", at = @At(value = "INVOKE", shift = At.Shift.AFTER,
+            target = "Lnet/minecraft/network/protocol/PacketUtils;ensureRunningOnSameThread(Lnet/minecraft/network/protocol/Packet;Lnet/minecraft/network/PacketListener;Lnet/minecraft/network/PacketProcessor;)V"))
+    private void farlands$beginChunkPacket(ClientboundLevelChunkWithLightPacket packet, CallbackInfo ci) {
+        if (ChunkTiming.ENABLED) farlands$chunkPacketStart = System.nanoTime();
+    }
+
+    @Inject(method = "handleLevelChunkWithLight", at = @At("RETURN"))
+    private void farlands$endChunkPacket(ClientboundLevelChunkWithLightPacket packet, CallbackInfo ci) {
+        if (ChunkTiming.ENABLED) ChunkTiming.packetApplied(System.nanoTime() - farlands$chunkPacketStart);
+    }
 
     @Shadow public abstract ClientLevel getLevel();
     @Shadow public abstract Connection getConnection();

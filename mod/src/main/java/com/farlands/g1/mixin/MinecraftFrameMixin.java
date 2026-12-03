@@ -1,14 +1,27 @@
 package com.farlands.g1.mixin;
 
 import com.farlands.g1.client.ClientFrameSwitch;
+import com.farlands.g1.client.ChunkTiming;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.PacketProcessor;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(Minecraft.class)
 public abstract class MinecraftFrameMixin {
+    @Inject(method = "runTick(Z)V", at = @At("HEAD"))
+    private void farlands$beginChunkTiming(boolean tick, CallbackInfo ci) {
+        ChunkTiming.beginFrame((Minecraft) (Object) this);
+    }
+
+    @Inject(method = "runTick(Z)V", at = @At("RETURN"))
+    private void farlands$endChunkTiming(boolean tick, CallbackInfo ci) {
+        ChunkTiming.endFrame();
+    }
+
     // The pre-render loop drains packets before ticking the player or extracting render state.
     @Redirect(method = "runTick(Z)V", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/network/PacketProcessor;processQueuedPackets()V"))
