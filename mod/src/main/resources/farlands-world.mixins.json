@@ -12,6 +12,7 @@
         "FarWorldBorderFixMixin",
         "FarNoBorderCollisionMixin",
         "CommandsWideMixin",
+        "MaterialRuleContextDensityCacheMixin",
         "NoiseBasedChunkGeneratorWideOriginMixin",
         "StructureManagerFrameMixin",
         "StructureStartFrameMixin",
