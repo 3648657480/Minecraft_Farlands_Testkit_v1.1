@@ -93,7 +93,7 @@ public class MovingOriginTickMixin implements FrameCoordinates.Access, FrameSwit
     @Unique private static final boolean FARLANDS_CLIENT_APPLY =
             Boolean.parseBoolean(System.getProperty("farlands.frame.clientApply", "true"));
     @Unique private static final boolean FARLANDS_LOAD_COLUMNS =
-            Boolean.parseBoolean(System.getProperty("farlands.movingOrigin.loadColumns", "true"));
+            false;
 
     @Unique private volatile FrameCoordinates farlands$runtimeFrame = FrameCoordinates.IDENTITY;
     @Unique private long farlands$switchDeferred;
@@ -141,8 +141,8 @@ public class MovingOriginTickMixin implements FrameCoordinates.Access, FrameSwit
         if (farlands$constructionTiming != null) {
             farlands$constructionTiming.end(Phase.ORIGIN_READ);
         }
-        FARLANDS_MOVING_ORIGIN_LOGGER.info("[Frame] entity-save-v1 startup dimension={} section={} perf=frame-diagnostics-v1 save=zero-frame-v1 load=lookahead-v1 tp=tp-far-v1 loadDriver=tick-v2 prefetchLoginGate=v1",
-                dimension.identifier(), farlands$runtimeFrame.sectionOrigin());
+        FARLANDS_MOVING_ORIGIN_LOGGER.info("[Frame] entity-save-v1 startup dimension={} section={} perf=frame-diagnostics-v1 save=zero-frame-v1 load=lookahead-v1 tp=tp-far-v1 loadDriver=tick-v2 prefetchLoginGate=v1 loadColumns={}",
+                dimension.identifier(), farlands$runtimeFrame.sectionOrigin(), FARLANDS_LOAD_COLUMNS);
         return target.getFixerUpper();
     }
 
