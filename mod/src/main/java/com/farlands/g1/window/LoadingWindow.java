@@ -29,6 +29,7 @@ public final class LoadingWindow {
     private static final int SAMPLES = 20;
     private static final int COLUMN_LIMIT = Math.max(0, Integer.getInteger("farlands.load.columns", 96));
     private static final int TIME_LIMIT_MS = Math.max(0, Integer.getInteger("farlands.load.budgetMs", 12));
+    private static final int MAX_PENDING = Math.max(0, Integer.getInteger("farlands.load.maxPending", 0));
     private static final boolean LOG = Boolean.parseBoolean(System.getProperty("farlands.load.log", "true"));
     private static final TicketType PREFETCH = new TicketType(TicketType.NO_TIMEOUT, TicketType.FLAG_LOADING);
 
@@ -130,9 +131,18 @@ public final class LoadingWindow {
         Budget budget = budget(speed, player.getAbilities().flying || player.isFallFlying(), TIME_LIMIT_MS, COLUMN_LIMIT);
         var vanillaView = player.getChunkTrackingView();
         long start = System.nanoTime();
+        int pendingPrefetch = 0;
+        if (MAX_PENDING > 0) {
+            for (ChunkPos position : tickets) {
+                if (chunks.getChunkNow(position.x(), position.z()) == null && ++pendingPrefetch == MAX_PENDING) {
+                    break;
+                }
+            }
+        }
+        int admission = MAX_PENDING > 0 ? Math.min(budget.columns(), MAX_PENDING - pendingPrefetch) : budget.columns();
         int requested = 0;
         for (ChunkPos offset : offsets) {
-            if (requested >= budget.columns() || System.nanoTime() - start >= budget.ms() * 1_000_000L) {
+            if (requested >= admission || System.nanoTime() - start >= budget.ms() * 1_000_000L) {
                 break;
             }
             ChunkPos pos = offset(center, offset);
@@ -152,10 +162,10 @@ public final class LoadingWindow {
             }
             var dispatcher = (ChunkTaskDispatcher) FrameSwitchGate.field(chunks.chunkMap, "worldgenTaskDispatcher");
             var sends = (SendStats) player.connection.chunkSender;
-            LOGGER.info("[Load] speed={} windowRadius={} pendingCols={} genQueue={}+{} sentPerTick={} clientChunks={} budgetMs={}",
+            LOGGER.info("[Load] speed={} windowRadius={} pendingCols={} genQueue={}+{} sentPerTick={} clientChunks={} budgetMs={} prefetchPending={} prefetchLimit={}",
                     speed, radius, pending, dispatcher.hasWork() ? 1 : 0,
                     ((DispatcherStats) dispatcher).farlands$parallelBatchCount(),
-                    sends.farlands$chunksSentAt(tick - 1), FrameSwitch.clientColumnCount(level), budget.ms());
+                    sends.farlands$chunksSentAt(tick - 1), FrameSwitch.clientColumnCount(level), budget.ms(), MAX_PENDING > 0 ? pendingPrefetch + requested : -1, MAX_PENDING);
         }
     }
 
