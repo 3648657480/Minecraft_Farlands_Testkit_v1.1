@@ -17,6 +17,7 @@ import it.unimi.dsi.fastutil.longs.LongSortedSet;
 import java.lang.reflect.Method;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.Arrays;
 import java.util.Deque;
 import java.util.IdentityHashMap;
@@ -261,10 +262,12 @@ public final class FrameSwitch {
         public static final boolean BULK = Boolean.getBoolean("farlands.frame.bulkResend");
         private static final long BUDGET_NS = 3_000_000L;
         private static final int MAX_SENDS_PER_TICK = 32;
+        private static final boolean NEAR_FIRST = Boolean.getBoolean("farlands.frame.resendNearFirst");
         private static final long WARN_AFTER_NS = 10_000_000_000L;
 
         private final ServerPlayer owner;
         private LinkedHashSet<ChunkPos> pending = new LinkedHashSet<>();
+        private boolean reorderPending;
         private final LongSet diagnosedColumns = new LongLinkedOpenHashSet();
         private long droppedStale;
         private long loggedDroppedStale;
@@ -304,6 +307,7 @@ public final class FrameSwitch {
                 });
             }
             pending = shifted;
+            reorderPending = NEAR_FIRST;
             diagnosedColumns.clear();
             startBacklog(wasEmpty);
             return pending.size();
@@ -319,7 +323,9 @@ public final class FrameSwitch {
                 } catch (ArithmeticException outsideFrame) {
                     continue;
                 }
-                pending.add(position);
+                if (pending.add(position) && NEAR_FIRST) {
+                    reorderPending = true;
+                }
             }
             startBacklog(wasEmpty);
         }
@@ -337,6 +343,13 @@ public final class FrameSwitch {
             lastFailure = "no longer tracked " + pos;
         }
 
+        static LinkedHashSet<ChunkPos> nearFirst(LinkedHashSet<ChunkPos> pending, ChunkPos center) {
+            var ordered = new ArrayList<>(pending);
+            ordered.sort(Comparator.comparingLong(pos -> Math.max(
+                    Math.abs((long) pos.x() - center.x()), Math.abs((long) pos.z() - center.z()))));
+            return new LinkedHashSet<>(ordered);
+        }
+
         public void drain(ServerLevel level, long epoch) {
             if (pending.isEmpty() && lastRemaining == 0 && droppedStale == loggedDroppedStale) {
                 return;
@@ -346,6 +359,10 @@ public final class FrameSwitch {
             int sent = 0;
             int waiting = 0;
             boolean newDiagnostic = false;
+            if (reorderPending) {
+                pending = nearFirst(pending, owner.chunkPosition());
+                reorderPending = false;
+            }
             int initialSize = pending.size();
             for (int attempt = 0; attempt < initialSize && sent < MAX_SENDS_PER_TICK; attempt++) {
                 if (attempt > 0 && System.nanoTime() - start >= BUDGET_NS) {
