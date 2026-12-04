@@ -4,6 +4,7 @@ import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.logging.LogUtils;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import net.minecraft.commands.CommandSourceStack;
@@ -48,6 +49,8 @@ public final class FarTeleport {
     private final long started = System.nanoTime();
     private final int startedTick;
     private final Long2ObjectOpenHashMap<List<Ticket>> suspended = new Long2ObjectOpenHashMap<>();
+    private final Map<String, Integer> gateWaitTicks = new LinkedHashMap<>();
+    private int gateChecksBlocked;
     private boolean staged;
     private boolean detached;
     private String reason = "gate";
@@ -98,6 +101,8 @@ public final class FarTeleport {
                 StringBuilder gate = new StringBuilder();
                 if (!FrameSwitchGate.isQuiet(level, gate)) {
                     reason = gate.toString();
+                    gateWaitTicks.merge(reason, 1, Integer::sum);
+                    if (++gateChecksBlocked % 40 == 0) logGate("waiting");
                     return false;
                 }
                 TicketStorage storage = tickets();
@@ -106,6 +111,7 @@ public final class FarTeleport {
                     reason = "persistent destination tickets";
                     return false;
                 }
+                logGate("ready");
                 LogUtils.getLogger().info("[Frame] tp-stage version=tp-far-v1 origin={} chunks={} entities={}",
                         FrameCoordinates.of(level).sectionOrigin(), level.getChunkSource().getLoadedChunksCount(),
                         ((Map<?, ?>) FrameSwitchGate.field(level.getChunkSource().chunkMap, "entityMap")).size());
@@ -196,7 +202,13 @@ public final class FarTeleport {
         detached = false;
     }
 
+    private void logGate(String outcome) {
+        LogUtils.getLogger().info("[Frame] tp-gate-v1 outcome={} waitMs={} firstBlockerTicks={}",
+                outcome, (System.nanoTime() - started) / 1_000_000.0, gateWaitTicks);
+    }
+
     private boolean reject(String detail) {
+        if (!staged) logGate("rejected");
         if (detached) {
             restore(FrameCoordinates.of(level), true);
         }
