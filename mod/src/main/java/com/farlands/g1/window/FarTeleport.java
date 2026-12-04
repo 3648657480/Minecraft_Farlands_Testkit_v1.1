@@ -26,6 +26,7 @@ public final class FarTeleport {
     public interface Access {
         void farlands$requestTeleport(FarTeleport request) throws CommandSyntaxException;
         void farlands$publishTeleportFrame(FrameCoordinates frame);
+        boolean farlands$deferEagerSaves();
     }
 
     @FunctionalInterface
@@ -33,6 +34,8 @@ public final class FarTeleport {
         void run() throws CommandSyntaxException;
     }
 
+    private static final boolean DEFER_EAGER_SAVES =
+            Boolean.parseBoolean(System.getProperty("farlands.tp.deferEagerSaves", "true"));
     private static final int MAX_TICKS = 2400;
     private static final long MAX_NANOS = 120_000_000_000L;
     private static final net.minecraft.server.level.TicketType HOLD = new net.minecraft.server.level.TicketType(
@@ -72,6 +75,23 @@ public final class FarTeleport {
         originalColumn = entity.chunkPosition();
         startedTick = level.getServer().getTickCount();
         initialWrites = writeTiming().sample();
+    }
+
+    private boolean loggedEagerSaveYield;
+
+    public boolean deferEagerSaves() {
+        if (!DEFER_EAGER_SAVES || staged || level != originalLevel || !level.getServer().isSingleplayer()
+                || level.getServer().isPublished()
+                || System.nanoTime() - started >= 5_000_000_000L
+                || level.players().size() != 1 || level.players().getFirst() != entity
+                || !(entity instanceof ServerPlayer player) || !level.getServer().isSingleplayerOwner(player.nameAndId())) {
+            return false;
+        }
+        if (!loggedEagerSaveYield) {
+            loggedEagerSaveYield = true;
+            LogUtils.getLogger().info("[Frame] tp-eager-save-yield-v1 maxMs=5000");
+        }
+        return true;
     }
 
     public void retainSource() {

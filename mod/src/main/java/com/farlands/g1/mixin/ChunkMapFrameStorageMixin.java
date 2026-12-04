@@ -90,6 +90,13 @@ public abstract class ChunkMapFrameStorageMixin extends SimpleRegionStorage impl
         }), Util.backgroundExecutor().forName("upgradeChunk")));
     }
 
+    @Inject(method = "saveChunksEagerly", at = @At("HEAD"), cancellable = true)
+    private void farlands$yieldEagerSavesForTeleport(java.util.function.BooleanSupplier hasTimeLeft, CallbackInfo ci) {
+        if (((com.farlands.g1.window.FarTeleport.Access) level).farlands$deferEagerSaves()) {
+            ci.cancel();
+        }
+    }
+
     @Unique private final com.farlands.g1.window.ChunkWriteTiming farlands$writeTiming =
             new com.farlands.g1.window.ChunkWriteTiming();
 

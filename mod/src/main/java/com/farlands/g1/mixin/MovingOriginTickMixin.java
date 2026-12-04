@@ -62,6 +62,11 @@ public class MovingOriginTickMixin implements FrameCoordinates.Access, FrameSwit
     }
 
     @Override
+    public boolean farlands$deferEagerSaves() {
+        return farlands$pendingTeleport != null && farlands$pendingTeleport.deferEagerSaves();
+    }
+
+    @Override
     public void farlands$publishTeleportFrame(FrameCoordinates frame) {
         farlands$publishFrame(frame, Math.incrementExact(farlands$frameEpoch));
         farlands$lastFrameOrigin = frame.sectionOrigin();
