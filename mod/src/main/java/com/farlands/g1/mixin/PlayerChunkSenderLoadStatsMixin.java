@@ -18,8 +18,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(PlayerChunkSender.class)
 abstract class PlayerChunkSenderLoadStatsMixin implements LoadingWindow.SendStats {
-    @Unique private final int[] farlands$sendTicks = new int[2];
-    @Unique private final int[] farlands$sendCounts = new int[2];
+    @Unique private int farlands$latestSendTick;
+    @Unique private int farlands$latestSendCount;
+    @Unique private int farlands$priorSendTick;
+    @Unique private int farlands$priorSendCount;
 
     @Shadow @Final private LongSet pendingChunks;
     @Shadow private float desiredChunksPerTick;
@@ -87,17 +89,18 @@ abstract class PlayerChunkSenderLoadStatsMixin implements LoadingWindow.SendStat
     @Override
     public void farlands$recordChunkSent(int tick) {
         if (FARLANDS_DELIVERY_TIMING) farlands$sent++;
-        int slot = tick & 1;
-        if (farlands$sendTicks[slot] != tick) {
-            farlands$sendTicks[slot] = tick;
-            farlands$sendCounts[slot] = 0;
+        if (farlands$latestSendTick != tick) {
+            farlands$priorSendTick = farlands$latestSendTick;
+            farlands$priorSendCount = farlands$latestSendCount;
+            farlands$latestSendTick = tick;
+            farlands$latestSendCount = 0;
         }
-        farlands$sendCounts[slot]++;
+        farlands$latestSendCount++;
     }
 
     @Override
     public int farlands$chunksSentAt(int tick) {
-        int slot = tick & 1;
-        return farlands$sendTicks[slot] == tick ? farlands$sendCounts[slot] : 0;
+        if (farlands$latestSendTick == tick) return farlands$latestSendCount;
+        return farlands$priorSendTick == tick ? farlands$priorSendCount : 0;
     }
 }
