@@ -1,6 +1,11 @@
 package com.farlands.g1.mixin;
 
 import com.farlands.g1.window.LoadingWindow;
+import com.mojang.logging.LogUtils;
+import it.unimi.dsi.fastutil.longs.LongSet;
+import net.minecraft.server.level.ServerPlayer;
+import org.spongepowered.asm.mixin.Final;
+import org.spongepowered.asm.mixin.Shadow;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.network.PlayerChunkSender;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
@@ -16,6 +21,63 @@ abstract class PlayerChunkSenderLoadStatsMixin implements LoadingWindow.SendStat
     @Unique private final int[] farlands$sendTicks = new int[2];
     @Unique private final int[] farlands$sendCounts = new int[2];
 
+    @Shadow @Final private LongSet pendingChunks;
+    @Shadow private float desiredChunksPerTick;
+    @Shadow private float batchQuota;
+    @Shadow private int unacknowledgedBatches;
+    @Shadow private int maxUnacknowledgedBatches;
+
+    @Unique private static final boolean FARLANDS_DELIVERY_TIMING =
+            Boolean.parseBoolean(System.getProperty("farlands.chunkDeliveryTiming", "true"));
+    @Unique private int farlands$marked;
+    @Unique private int farlands$sent;
+    @Unique private int farlands$pendingPeak;
+    @Unique private int farlands$ackBlocked;
+    @Unique private int farlands$quotaBlocked;
+    @Unique private int farlands$empty;
+    @Unique private int farlands$noCandidate;
+    @Unique private int farlands$samples;
+    @Unique private int farlands$sentBeforePoll;
+    @Unique private boolean farlands$canTrySend;
+    @Unique private long farlands$deliveryWindowStart;
+
+    @Inject(method = "markChunkPendingToSend", at = @At("RETURN"))
+    private void farlands$countReadyMark(LevelChunk chunk, CallbackInfo ci) {
+        if (FARLANDS_DELIVERY_TIMING) farlands$marked++;
+    }
+
+    @Inject(method = "sendNextChunks", at = @At("HEAD"))
+    private void farlands$sampleDeliveryStart(ServerPlayer player, CallbackInfo ci) {
+        if (!FARLANDS_DELIVERY_TIMING) return;
+        if (farlands$samples++ == 0) farlands$deliveryWindowStart = System.nanoTime();
+        int pending = pendingChunks.size();
+        farlands$pendingPeak = Math.max(farlands$pendingPeak, pending);
+        farlands$sentBeforePoll = farlands$sent;
+        farlands$canTrySend = false;
+        if (pending == 0) farlands$empty++;
+        else if (unacknowledgedBatches >= maxUnacknowledgedBatches) farlands$ackBlocked++;
+        else if (batchQuota + desiredChunksPerTick < 1.0F) farlands$quotaBlocked++;
+        else farlands$canTrySend = true;
+    }
+
+    @Inject(method = "sendNextChunks", at = @At("RETURN"))
+    private void farlands$sampleDeliveryEnd(ServerPlayer player, CallbackInfo ci) {
+        if (!FARLANDS_DELIVERY_TIMING) return;
+        if (farlands$canTrySend && farlands$sentBeforePoll == farlands$sent) farlands$noCandidate++;
+        if (farlands$samples < 40) return;
+
+        if (farlands$marked != 0 || farlands$sent != 0 || farlands$pendingPeak != 0) {
+            LogUtils.getLogger().info(
+                    "[ChunkDelivery] version=chunk-delivery-v1 player={} windowMs={} polls={} marked={} sent={} "
+                            + "pendingPeak={} empty={} ackBlocked={} quotaBlocked={} noCandidate={} desiredPerTick={}",
+                    player.getGameProfile().name(), (System.nanoTime() - farlands$deliveryWindowStart) / 1_000_000,
+                    farlands$samples, farlands$marked, farlands$sent, farlands$pendingPeak, farlands$empty,
+                    farlands$ackBlocked, farlands$quotaBlocked, farlands$noCandidate, desiredChunksPerTick);
+        }
+        farlands$marked = farlands$sent = farlands$pendingPeak = farlands$samples = 0;
+        farlands$ackBlocked = farlands$quotaBlocked = farlands$empty = farlands$noCandidate = 0;
+    }
+
     @Inject(method = "sendChunk", at = @At("RETURN"))
     private static void farlands$countSend(ServerGamePacketListenerImpl connection, ServerLevel level,
             LevelChunk chunk, CallbackInfo ci) {
@@ -24,6 +86,7 @@ abstract class PlayerChunkSenderLoadStatsMixin implements LoadingWindow.SendStat
 
     @Override
     public void farlands$recordChunkSent(int tick) {
+        if (FARLANDS_DELIVERY_TIMING) farlands$sent++;
         int slot = tick & 1;
         if (farlands$sendTicks[slot] != tick) {
             farlands$sendTicks[slot] = tick;
