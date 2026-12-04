@@ -45,6 +45,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(ServerLevel.class)
 public class MovingOriginTickMixin implements FrameCoordinates.Access, FrameSwitch.ResendAccess,
         com.farlands.g1.window.FarTeleport.Access {
+    @Unique private static final boolean FARLANDS_TP_TICK_TAIL =
+            Boolean.parseBoolean(System.getProperty("farlands.tp.tickTail", "true"));
     @Unique private com.farlands.g1.window.FarTeleport farlands$pendingTeleport;
 
     @Override
@@ -68,7 +70,17 @@ public class MovingOriginTickMixin implements FrameCoordinates.Access, FrameSwit
     }
 
     @Inject(method = "tick(Ljava/util/function/BooleanSupplier;)V", at = @At("HEAD"))
-    private void farlands$finishFarTeleport(BooleanSupplier hasTimeLeft, CallbackInfo ci) {
+    private void farlands$tickFarTeleportAtHead(BooleanSupplier hasTimeLeft, CallbackInfo ci) {
+        if (!FARLANDS_TP_TICK_TAIL) farlands$tickFarTeleport();
+    }
+
+    @Inject(method = "tick(Ljava/util/function/BooleanSupplier;)V", at = @At("RETURN"))
+    private void farlands$tickFarTeleportAtReturn(BooleanSupplier hasTimeLeft, CallbackInfo ci) {
+        if (FARLANDS_TP_TICK_TAIL) farlands$tickFarTeleport();
+    }
+
+    @Unique
+    private void farlands$tickFarTeleport() {
         if (farlands$pendingTeleport != null && farlands$pendingTeleport.tick()) {
             farlands$pendingTeleport = null;
         }
