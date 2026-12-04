@@ -46,7 +46,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public class MovingOriginTickMixin implements FrameCoordinates.Access, FrameSwitch.ResendAccess,
         com.farlands.g1.window.FarTeleport.Access {
     @Unique private static final boolean FARLANDS_TP_TICK_TAIL =
-            Boolean.parseBoolean(System.getProperty("farlands.tp.tickTail", "true"));
+            Boolean.parseBoolean(System.getProperty("farlands.tp.tickTail", "false"));
     @Unique private com.farlands.g1.window.FarTeleport farlands$pendingTeleport;
 
     @Override

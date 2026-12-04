@@ -42,7 +42,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(ChunkMap.class)
-public abstract class ChunkMapFrameStorageMixin extends SimpleRegionStorage implements StorageAccess {
+public abstract class ChunkMapFrameStorageMixin extends SimpleRegionStorage implements StorageAccess, com.farlands.g1.window.ChunkWriteTiming.Access {
     @Shadow @Final private ServerLevel level;
     @Shadow private CompoundTag upgradeChunkTag(CompoundTag tag) {
         throw new AssertionError();
@@ -90,6 +90,14 @@ public abstract class ChunkMapFrameStorageMixin extends SimpleRegionStorage impl
         }), Util.backgroundExecutor().forName("upgradeChunk")));
     }
 
+    @Unique private final com.farlands.g1.window.ChunkWriteTiming farlands$writeTiming =
+            new com.farlands.g1.window.ChunkWriteTiming();
+
+    @Override
+    public com.farlands.g1.window.ChunkWriteTiming farlands$chunkWriteTiming() {
+        return farlands$writeTiming;
+    }
+
     @Redirect(method = "save(Lnet/minecraft/world/level/chunk/ChunkAccess;)Z",
             at = @At(value = "INVOKE", target = "Lnet/minecraft/server/level/ChunkMap;"
                     + "write(Lnet/minecraft/world/level/ChunkPos;Ljava/util/function/Supplier;)"
@@ -97,6 +105,19 @@ public abstract class ChunkMapFrameStorageMixin extends SimpleRegionStorage impl
             require = 1, allow = 1)
     private CompletableFuture<Void> farlands$writeAbsolute(ChunkMap map, ChunkPos local,
             Supplier<CompoundTag> snapshot) {
+        long id = farlands$writeTiming.begin();
+        try {
+            var future = farlands$submitWrite(local, snapshot);
+            farlands$writeTiming.observe(id, future);
+            return future;
+        } catch (RuntimeException | Error failure) {
+            farlands$writeTiming.finish(id);
+            throw failure;
+        }
+    }
+
+    @Unique
+    private CompletableFuture<Void> farlands$submitWrite(ChunkPos local, Supplier<CompoundTag> snapshot) {
         var frame = FrameCoordinates.of(level);
         // Keep existing far columns in their sidecar, including when the origin is zero.
         if (frame.isIdentity() && FrameChunkStorage.usesRegion(local.x(), local.z())) {

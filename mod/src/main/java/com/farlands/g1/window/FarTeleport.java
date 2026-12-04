@@ -48,6 +48,7 @@ public final class FarTeleport {
     private final ServerLevel originalLevel;
     private final long started = System.nanoTime();
     private final int startedTick;
+    private final ChunkWriteTiming.Sample initialWrites;
     private final Long2ObjectOpenHashMap<List<Ticket>> suspended = new Long2ObjectOpenHashMap<>();
     private final Map<String, Integer> gateWaitTicks = new LinkedHashMap<>();
     private int gateChecksBlocked;
@@ -70,6 +71,7 @@ public final class FarTeleport {
         originalLevel = (ServerLevel) entity.level();
         originalColumn = entity.chunkPosition();
         startedTick = level.getServer().getTickCount();
+        initialWrites = writeTiming().sample();
     }
 
     public void retainSource() {
@@ -202,7 +204,16 @@ public final class FarTeleport {
         detached = false;
     }
 
+    private ChunkWriteTiming writeTiming() {
+        return ((ChunkWriteTiming.Access) level.getChunkSource().chunkMap).farlands$chunkWriteTiming();
+    }
+
     private void logGate(String outcome) {
+        var writes = writeTiming().sample();
+        LogUtils.getLogger().info(
+                "[Frame] tp-writes-v1 outcome={} submitted={} completed={} pendingAtRequest={} pending={} oldestMs={}",
+                outcome, writes.submitted() - initialWrites.submitted(),
+                writes.completed() - initialWrites.completed(), initialWrites.pending(), writes.pending(), writes.oldestMs());
         LogUtils.getLogger().info("[Frame] tp-gate-v1 outcome={} waitMs={} firstBlockerTicks={}",
                 outcome, (System.nanoTime() - started) / 1_000_000.0, gateWaitTicks);
     }
