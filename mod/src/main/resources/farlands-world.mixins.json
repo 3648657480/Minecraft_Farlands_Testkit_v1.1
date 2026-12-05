@@ -23,6 +23,7 @@
         "ChunkTaskDispatcherParallelMixin",
         "ChunkMapPendingUnloadMixin",
         "ChunkMapFrameStorageMixin",
+        "WorldGenRegionFeatureTraceMixin",
         "SimpleRegionStorageWorkerAccessor",
         "IOWorkerTaskInvoker",
         "IOWorkerFrameCheckMixin",
