@@ -30,7 +30,12 @@ abstract class WorldGenRegionFeatureTraceMixin {
     private void farlands$traceFeatureWrite(BlockPos pos, BlockState state, int flags, int recursion,
             CallbackInfoReturnable<Boolean> cir) {
         if (!FARLANDS_TRACE_FEATURES || generatingStep.targetStatus() != ChunkStatus.FEATURES
-                || (pos.getX() >> 4) != 5 || (pos.getZ() >> 4) != 1 || !cir.getReturnValueZ()) return;
+                || !cir.getReturnValueZ()) return;
+        boolean targetChunk = (pos.getX() >> 4) == 5 && (pos.getZ() >> 4) == 1;
+        boolean neighborWatch = Boolean.getBoolean("farlands.testgen.watchGroundWrites")
+                && ((pos.getX() == 109 && pos.getY() == 72 && pos.getZ() == 32)
+                    || (pos.getX() == 111 && pos.getY() == 74 && pos.getZ() == 34));
+        if (!targetChunk && !neighborWatch) return;
 
         System.out.printf(Locale.ROOT,
                 "[FeatureWrite] x=%d y=%d z=%d source=%d,%d state=%d block=%s feature=%s%n",
