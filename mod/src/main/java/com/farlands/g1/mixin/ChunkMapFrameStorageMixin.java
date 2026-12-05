@@ -6,8 +6,11 @@ import com.farlands.g1.window.FrameStructureKeys.StorageAccess;
 import com.farlands.g1.window.storage.FarSectionStore;
 import com.farlands.g1.window.storage.FrameChunkStorage;
 import com.mojang.datafixers.DataFixer;
+import com.mojang.logging.LogUtils;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Optional;
+import java.util.WeakHashMap;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
@@ -15,7 +18,9 @@ import java.util.function.Supplier;
 import net.minecraft.SharedConstants;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.StreamTagVisitor;
+import net.minecraft.server.level.ChunkHolder;
 import net.minecraft.server.level.ChunkMap;
+import net.minecraft.server.level.ChunkResult;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Util;
 import net.minecraft.util.datafix.DataFixTypes;
@@ -23,6 +28,7 @@ import net.minecraft.util.thread.BlockableEventLoop;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.TicketStorage;
 import net.minecraft.world.level.chunk.ChunkGenerator;
+import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LightChunkGetter;
 import net.minecraft.world.level.chunk.storage.ChunkScanAccess;
 import net.minecraft.world.level.chunk.storage.IOWorker;
@@ -88,6 +94,62 @@ public abstract class ChunkMapFrameStorageMixin extends SimpleRegionStorage impl
             FrameChunkStorage.verifyLocation(upgraded, absolute, local);
             return upgraded;
         }), Util.backgroundExecutor().forName("upgradeChunk")));
+    }
+
+    @Unique private static final boolean FARLANDS_READY_TIMING =
+            Boolean.parseBoolean(System.getProperty("farlands.chunkReadyTiming", "true"));
+    @Unique private WeakHashMap<ChunkHolder, long[]> farlands$readyTimes;
+    @Unique private int farlands$readyCount;
+    @Unique private long farlands$rangeNs;
+    @Unique private long farlands$postProcessNs;
+    @Unique private long farlands$sendSyncNs;
+    @Unique private long farlands$maxRangeNs;
+
+    @Inject(method = "prepareTickingChunk", at = @At("HEAD"))
+    private void farlands$beginReadyTiming(ChunkHolder holder,
+            CallbackInfoReturnable<CompletableFuture<ChunkResult<LevelChunk>>> cir) {
+        if (!FARLANDS_READY_TIMING) return;
+        if (farlands$readyTimes == null) farlands$readyTimes = new WeakHashMap<>();
+        farlands$readyTimes.put(holder, new long[]{System.nanoTime(), 0, 0});
+    }
+
+    @Inject(method = "lambda$prepareTickingChunk$2", at = @At("HEAD"))
+    private void farlands$recordRangeReady(ChunkHolder holder, List<LevelChunk> chunks,
+            CallbackInfoReturnable<LevelChunk> cir) {
+        if (farlands$readyTimes == null) return;
+        long[] times = farlands$readyTimes.get(holder);
+        if (times != null) times[1] = System.nanoTime();
+    }
+
+    @Inject(method = "lambda$prepareTickingChunk$2", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/server/level/ChunkHolder;getSendSyncFuture()Ljava/util/concurrent/CompletableFuture;"))
+    private void farlands$recordPostProcess(ChunkHolder holder, List<LevelChunk> chunks,
+            CallbackInfoReturnable<LevelChunk> cir) {
+        if (farlands$readyTimes == null) return;
+        long[] times = farlands$readyTimes.get(holder);
+        if (times != null) times[2] = System.nanoTime();
+    }
+
+    @Inject(method = "onChunkReadyToSend", at = @At("HEAD"))
+    private void farlands$recordReady(ChunkHolder holder, LevelChunk chunk, CallbackInfo ci) {
+        if (farlands$readyTimes == null) return;
+        long[] times = farlands$readyTimes.remove(holder);
+        if (times == null || times[1] == 0 || times[2] == 0) return;
+        long rangeNs = times[1] - times[0];
+        farlands$rangeNs += rangeNs;
+        farlands$maxRangeNs = Math.max(farlands$maxRangeNs, rangeNs);
+        farlands$postProcessNs += times[2] - times[1];
+        farlands$sendSyncNs += System.nanoTime() - times[2];
+        if (++farlands$readyCount < 64) return;
+
+        LogUtils.getLogger().info(
+                "[ChunkReady] version=chunk-ready-v1 dimension={} samples={} meanRangeMs={} maxRangeMs={} "
+                        + "meanPostProcessMs={} meanSendSyncMs={}",
+                level.dimension(), farlands$readyCount, farlands$rangeNs / 64_000_000.0,
+                farlands$maxRangeNs / 1_000_000.0, farlands$postProcessNs / 64_000_000.0,
+                farlands$sendSyncNs / 64_000_000.0);
+        farlands$readyCount = 0;
+        farlands$rangeNs = farlands$maxRangeNs = farlands$postProcessNs = farlands$sendSyncNs = 0;
     }
 
     @Inject(method = "saveChunksEagerly", at = @At("HEAD"), cancellable = true)
