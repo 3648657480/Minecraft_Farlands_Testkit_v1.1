@@ -1408,7 +1408,8 @@ public abstract class MinecraftServerTestGenMixin {
                 fingerprint = 31 * fingerprint + hash.hashCode();
                 if (logFingerprints) {
                     var pos = chunk.getPos();
-                    System.out.printf(Locale.ROOT, "[InflightChunk] x=%d z=%d %s%n", pos.x(), pos.z(), hash);
+                    System.out.printf(Locale.ROOT, "[InflightChunk] x=%d z=%d %s %s%n", pos.x(), pos.z(), hash,
+                            farlands$scanBlockFingerprint(chunk));
                 }
             }
             System.out.printf(Locale.ROOT,
@@ -1435,6 +1436,38 @@ public abstract class MinecraftServerTestGenMixin {
      * not depend on ticking, lighting or save timing, so it is a valid
      * cross-run comparison instrument.
      */
+    @Unique
+    private static String farlands$scanBlockFingerprint(ChunkAccess chunk) {
+        try {
+            var digest = java.security.MessageDigest.getInstance("SHA-256");
+            var sink = new java.security.DigestOutputStream(java.io.OutputStream.nullOutputStream(), digest);
+            var surface = Heightmap.Types.WORLD_SURFACE_WG.isOpaque();
+            var floor = Heightmap.Types.OCEAN_FLOOR_WG.isOpaque();
+            int[] surfaceHeights = new int[256];
+            int[] floorHeights = new int[256];
+            Arrays.fill(surfaceHeights, chunk.getMinY() - 1);
+            Arrays.fill(floorHeights, chunk.getMinY() - 1);
+            var pos = new BlockPos.MutableBlockPos();
+            try (var data = new java.io.DataOutputStream(new java.io.BufferedOutputStream(sink))) {
+                for (int y = chunk.getMinY(); y <= chunk.getMaxY(); y++) {
+                    for (int x = 0; x < 16; x++) {
+                        for (int z = 0; z < 16; z++) {
+                            var state = chunk.getBlockState(pos.set(x, y, z));
+                            data.writeInt(net.minecraft.world.level.block.Block.getId(state));
+                            int index = x * 16 + z;
+                            if (surface.test(state)) surfaceHeights[index] = y;
+                            if (floor.test(state)) floorHeights[index] = y;
+                        }
+                    }
+                }
+            }
+            return String.format(Locale.ROOT, "blocks=%s rebuiltSurf=%08x rebuiltFloor=%08x",
+                    hex(digest.digest()), Arrays.hashCode(surfaceHeights), Arrays.hashCode(floorHeights));
+        } catch (java.io.IOException | java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException("Cannot fingerprint block states", e);
+        }
+    }
+
     @Unique
     private static String wgHash(ChunkAccess chunk) {
         try {
