@@ -25,6 +25,7 @@
         "ChunkMapFrameStorageMixin",
         "WorldGenRegionFeatureTraceMixin",
         "TreeFeaturePlacementTraceMixin",
+        "FeaturePlacerTraceMixin",
         "SimpleRegionStorageWorkerAccessor",
         "IOWorkerTaskInvoker",
         "IOWorkerFrameCheckMixin",
