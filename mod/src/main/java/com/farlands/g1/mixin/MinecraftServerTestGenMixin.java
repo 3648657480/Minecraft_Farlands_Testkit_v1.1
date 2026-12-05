@@ -1402,8 +1402,14 @@ public abstract class MinecraftServerTestGenMixin {
             Arrays.sort(elapsed);
             int center = grid / 2 * grid + grid / 2;
             int fingerprint = 1;
+            boolean logFingerprints = Boolean.getBoolean("farlands.testgen.chunkFingerprints");
             for (ChunkAccess chunk : chunks) {
-                fingerprint = 31 * fingerprint + wgHash(chunk).hashCode();
+                String hash = wgHash(chunk);
+                fingerprint = 31 * fingerprint + hash.hashCode();
+                if (logFingerprints) {
+                    var pos = chunk.getPos();
+                    System.out.printf(Locale.ROOT, "[InflightChunk] x=%d z=%d %s%n", pos.x(), pos.z(), hash);
+                }
             }
             System.out.printf(Locale.ROOT,
                     "[Inflight] n=%d limit=%d totalMs=%.3f chunksPerSec=%.3f firstMs=%.3f centerMs=%.3f p95Ms=%.3f maxMs=%.3f pathInterp=%d topY=%d gridHash=%08x centerHash={%s}%n",
