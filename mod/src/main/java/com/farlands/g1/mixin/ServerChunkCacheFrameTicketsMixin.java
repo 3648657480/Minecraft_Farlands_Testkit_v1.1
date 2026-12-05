@@ -21,10 +21,27 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(ServerChunkCache.class)
 public abstract class ServerChunkCacheFrameTicketsMixin {
+    @Unique private static final boolean FARLANDS_END_TICK_POLL =
+            Boolean.getBoolean("farlands.worldgen.endTickPoll");
+    @Unique private boolean farlands$loggedEndTickPoll;
+
+    @Shadow public abstract boolean pollTask();
+
+    @Inject(method = "tickChunks()V", at = @At("RETURN"))
+    private void farlands$pollAfterChunkIteration(CallbackInfo ci) {
+        if (!FARLANDS_END_TICK_POLL) return;
+        if (!farlands$loggedEndTickPoll) {
+            farlands$loggedEndTickPoll = true;
+            com.mojang.logging.LogUtils.getLogger().info("[WorldGen] end-tick-poll-v1 dimension={}", level.dimension());
+        }
+        pollTask();
+    }
+
     @Shadow @Final private ServerLevel level;
 
     @Inject(method = "getChunk(IILnet/minecraft/world/level/chunk/status/ChunkStatus;Z)Lnet/minecraft/world/level/chunk/ChunkAccess;",
