@@ -23,6 +23,7 @@
         "ChunkTaskDispatcherParallelMixin",
         "ChunkMapPendingUnloadMixin",
         "ChunkMapFrameStorageMixin",
+        "DedicatedServerStartupPregenMixin",
         "TrackedEntityViewerSetMixin",
         "LightEngineQueueCapacityMixin",
         "WorldGenRegionFeatureTraceMixin",

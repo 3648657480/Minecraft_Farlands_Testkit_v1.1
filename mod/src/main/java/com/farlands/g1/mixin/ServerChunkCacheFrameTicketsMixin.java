@@ -18,6 +18,7 @@ import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.gen.Invoker;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Coerce;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -26,7 +27,13 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(ServerChunkCache.class)
-public abstract class ServerChunkCacheFrameTicketsMixin implements com.farlands.g1.window.FrameSwitchGate.LightUpdates {
+public abstract class ServerChunkCacheFrameTicketsMixin implements com.farlands.g1.window.FrameSwitchGate.LightUpdates,
+        com.farlands.g1.worldgen.StartupPregen.ChunkRequests {
+    @Override
+    @Invoker("getChunkFutureMainThread")
+    public abstract CompletableFuture<net.minecraft.server.level.ChunkResult<ChunkAccess>> farlands$pregenRequest(
+            int x, int z, ChunkStatus status, boolean load);
+
     @Unique private static final boolean FARLANDS_SKIP_COMPLETED_CHUNK_WAIT =
             Boolean.getBoolean("farlands.worldgen.skipCompletedChunkWait");
     @Unique private boolean farlands$loggedCompletedChunkWait;
