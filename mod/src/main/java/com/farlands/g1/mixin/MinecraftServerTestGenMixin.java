@@ -1448,12 +1448,24 @@ public abstract class MinecraftServerTestGenMixin {
             Arrays.fill(surfaceHeights, chunk.getMinY() - 1);
             Arrays.fill(floorHeights, chunk.getMinY() - 1);
             var pos = new BlockPos.MutableBlockPos();
+            var oreBlocks = new java.util.IdentityHashMap<net.minecraft.world.level.block.Block, Boolean>();
+            int oreCount = 0;
+            long oreHash = 0xcbf29ce484222325L;
             try (var data = new java.io.DataOutputStream(new java.io.BufferedOutputStream(sink))) {
                 for (int y = chunk.getMinY(); y <= chunk.getMaxY(); y++) {
                     for (int x = 0; x < 16; x++) {
                         for (int z = 0; z < 16; z++) {
                             var state = chunk.getBlockState(pos.set(x, y, z));
-                            data.writeInt(net.minecraft.world.level.block.Block.getId(state));
+                            int stateId = net.minecraft.world.level.block.Block.getId(state);
+                            data.writeInt(stateId);
+                            if (oreBlocks.computeIfAbsent(state.getBlock(), block -> {
+                                String path = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(block).getPath();
+                                return path.endsWith("_ore") || path.equals("ancient_debris");
+                            })) {
+                                oreCount++;
+                                oreHash = (oreHash ^ ((long) y << 8 | x << 4 | z)) * 0x100000001b3L;
+                                oreHash = (oreHash ^ stateId) * 0x100000001b3L;
+                            }
                             int index = x * 16 + z;
                             if (surface.test(state)) surfaceHeights[index] = y;
                             if (floor.test(state)) floorHeights[index] = y;
@@ -1461,8 +1473,8 @@ public abstract class MinecraftServerTestGenMixin {
                     }
                 }
             }
-            return String.format(Locale.ROOT, "blocks=%s rebuiltSurf=%08x rebuiltFloor=%08x",
-                    hex(digest.digest()), Arrays.hashCode(surfaceHeights), Arrays.hashCode(floorHeights));
+            return String.format(Locale.ROOT, "blocks=%s rebuiltSurf=%08x rebuiltFloor=%08x oreCount=%d oreHash=%016x",
+                    hex(digest.digest()), Arrays.hashCode(surfaceHeights), Arrays.hashCode(floorHeights), oreCount, oreHash);
         } catch (java.io.IOException | java.security.NoSuchAlgorithmException e) {
             throw new IllegalStateException("Cannot fingerprint block states", e);
         }
