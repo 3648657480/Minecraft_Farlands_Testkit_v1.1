@@ -14,7 +14,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(SectionRenderDispatcher.class)
 public abstract class SectionRenderDispatcherFrameMixin implements ClientRenderShift.Workers {
-    @Unique private final ReentrantReadWriteLock farlands$frameGate = new ReentrantReadWriteLock(true);
+    @Unique private volatile ReentrantReadWriteLock farlands$frameGate;
 
     @Unique private static final long FARLANDS_UPLOAD_BUDGET_NS =
             Math.clamp(Integer.getInteger("farlands.perf.terrainUploadBudgetMs", 0), 0, 50) * 1_000_000L;
@@ -58,7 +58,14 @@ public abstract class SectionRenderDispatcherFrameMixin implements ClientRenderS
 
     @Override
     public ReentrantReadWriteLock farlands$frameGate() {
-        return farlands$frameGate;
+        var gate = farlands$frameGate;
+        if (gate != null) return gate;
+        synchronized (this) {
+            if (farlands$frameGate == null) {
+                farlands$frameGate = new ReentrantReadWriteLock(true);
+            }
+            return farlands$frameGate;
+        }
     }
 
     @ModifyArg(method = {"schedule", "runTask"}, at = @At(value = "INVOKE",
@@ -68,7 +75,7 @@ public abstract class SectionRenderDispatcherFrameMixin implements ClientRenderS
             return task;
         }
         return () -> {
-            var lock = farlands$frameGate.readLock();
+            var lock = farlands$frameGate().readLock();
             lock.lock();
             try {
                 task.run();
