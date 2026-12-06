@@ -87,6 +87,12 @@
 - 07.3 实测：同种子和原点，临时探针数据包只改废弃传送门结构集的 spacing/separation 为 1/0。JFR 捕获 2876 次来自 `RuinedPortalStructure.findGenerationPoint` 的 `getBaseHeight` 调用，5 块 FULL 完成，四条边界最大差均为 0，正常保存退出。控制台在全新零帧世界拒绝猪向 X=2147483600.5 的传送，随后成功把它传到 X=16.5。探针数据包、JFR 和日志位于临时目录 `g1-structure-07`。
 - 产物：候选 mod SHA-256 `DD3598080788974E86BB50229D6479F0A3752A8E6E356C61F9099334CD7C39A2`，安装到 26.3-A FarLands，沿用 06 的 fork。无包或存档格式变更。
 
+## 区域互斥调度适配 · 41
+
+- **paused**。边界为区域预留实现、并发夹具及固定远帧回归。恢复条件为负载对照与组合实机验收。基线 ead4114，40 暂停等待组合实机验收。借鉴 FlowSched 的整组冲突判断和 Folia 的区域隔离，在现有每维度生成批次上一次预留半径 2 的区域。保留批次上限 2，旧逐格锁可回退。唯一变量 farlands.worldgen.regionReservations，默认关闭。预期相交矩形串行、互不相交可重叠、失败不残留。固定种子 1729、远帧 3×3，开关各 9 FULL、gridHash=baedd782、正常停服，开启组打印运行标记。不是整套区域 tick 线程模型。
+
+- 41.1 实测：构建通过，开关各 9 FULL、49 次插值、gridHash=baedd782，正常停服。开启组命中 region-reservations-v1。离线夹具覆盖相交等待、非相交并行、异常释放、int 边缘和同线程嵌套。两轮用时 0.984/0.988 秒，未显示小网格吞吐收益。候选默认关闭，未部署。
+
 ## Paper 实体追踪观察者集合 · 40
 
 - **paused**。边界为真实构造和固定远帧组合回归，恢复条件为统一实机追踪验收。临时分支基线 c321c6e；39 暂停于首项验收。适配 Paper ChunkMap.TrackedEntity 的引用哈希集合，保留原版对象身份语义。单人候选初始容量 2，仍可扩容。唯一变量 farlands.perf.paperTrackerSet，默认关闭。固定种子 1729、远帧 3×3，保留 38 的组合开关及已验收的 Lithium 候选，预期开关各 9 FULL、gridHash=baedd782、正常保存，开启组须命中集合构造标记。玩家订阅和跟踪尚需实机验收。
