@@ -33,28 +33,4 @@ public class BlockPosWideKeyMixin {
             cir.setReturnValue(pos);
         }
     }
-
-    @Inject(method = "getX(J)I", at = @At("HEAD"), cancellable = true)
-    private static void farlands$getX(long key, CallbackInfoReturnable<Integer> cir) {
-        BlockPos pos = FarBlockKeys.posFor(key);
-        if (pos != null) {
-            cir.setReturnValue(pos.getX());
-        }
-    }
-
-    @Inject(method = "getY(J)I", at = @At("HEAD"), cancellable = true)
-    private static void farlands$getY(long key, CallbackInfoReturnable<Integer> cir) {
-        BlockPos pos = FarBlockKeys.posFor(key);
-        if (pos != null) {
-            cir.setReturnValue(pos.getY());
-        }
-    }
-
-    @Inject(method = "getZ(J)I", at = @At("HEAD"), cancellable = true)
-    private static void farlands$getZ(long key, CallbackInfoReturnable<Integer> cir) {
-        BlockPos pos = FarBlockKeys.posFor(key);
-        if (pos != null) {
-            cir.setReturnValue(pos.getZ());
-        }
-    }
 }

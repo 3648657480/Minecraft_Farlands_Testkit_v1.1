@@ -1347,8 +1347,52 @@ public abstract class MinecraftServerTestGenMixin {
     }
 
     @Unique
+    private static void farlands$verifyPackedBlockPos() {
+        int edge = (1 << (BlockPos.PACKED_HORIZONTAL_LENGTH - 1)) - 1;
+        for (int[] xyz : new int[][]{{0, 0, 0}, {-1, -64, 1}, {edge, 319, -edge - 1},
+                {-edge - 1, -64, edge}, {Integer.MAX_VALUE, -900, Integer.MIN_VALUE}}) {
+            long key = BlockPos.asLong(xyz[0], xyz[1], xyz[2]);
+            farlands$checkPackedBlockPos(key, xyz);
+        }
+
+        long legacyKey = Long.MIN_VALUE + 0x4040;
+        int[] legacy = {123_456_789, -678, -987_654_321};
+        try {
+            for (var field : BlockPos.class.getDeclaredFields()) {
+                if (!field.getName().endsWith("REAL_COORDS")) continue;
+                field.setAccessible(true);
+                @SuppressWarnings("unchecked")
+                var coordinates = (java.util.Map<Long, int[]>) field.get(null);
+                if (coordinates.putIfAbsent(legacyKey, legacy) != null) {
+                    throw new IllegalStateException("Packed block position probe key already exists");
+                }
+                try {
+                    farlands$checkPackedBlockPos(legacyKey, legacy);
+                } finally {
+                    coordinates.remove(legacyKey, legacy);
+                }
+                System.out.println("[PackedBlockPos] packed-block-pos-v1 cases=6");
+                return;
+            }
+            throw new IllegalStateException("Legacy coordinate map not found");
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("Cannot verify legacy packed coordinates", e);
+        }
+    }
+
+    @Unique
+    private static void farlands$checkPackedBlockPos(long key, int[] xyz) {
+        if (BlockPos.getX(key) != xyz[0] || BlockPos.getY(key) != xyz[1] || BlockPos.getZ(key) != xyz[2]) {
+            throw new IllegalStateException("Packed block position mismatch: " + Arrays.toString(xyz));
+        }
+    }
+
+    @Unique
     private static void farlands$runInflightBenchmark(MinecraftServer server, ServerLevel level,
             int grid, int minX, int minZ, String origin, int inflight) {
+        if (Boolean.getBoolean("farlands.testgen.verifyPackedBlockPos")) {
+            farlands$verifyPackedBlockPos();
+        }
         int count = Math.multiplyExact(grid, grid);
         if (inflight < 1 || inflight > Math.min(64, count)) {
             throw new IllegalArgumentException("Invalid testgen in-flight limit: " + inflight);
