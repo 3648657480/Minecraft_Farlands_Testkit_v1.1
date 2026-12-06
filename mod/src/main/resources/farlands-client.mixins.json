@@ -14,6 +14,8 @@
         "FarEntityAttackMixin",
         "ClientScreenshotProbeMixin",
         "DebugRendererWideGizmoMixin",
+        "ClientChunkCacheRetainedTerrainMixin",
+        "LevelRendererRetainedTerrainMixin",
         "ClientDemoMixin",
         "CameraDemoMixin",
         "CreateWorldScreenMixin",
