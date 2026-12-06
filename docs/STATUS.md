@@ -91,7 +91,7 @@
 
 - **paused**。边界为实现和固定远帧兼容性回归，恢复条件为同一 24/20 飞行路线的开关对照。上一轮地物诊断已结束。借鉴本机 C2ME mid_tick_chunk_tasks，在 26.3 区块遍历完成后增加一次原版 pollTask，默认关闭，开关 farlands.worldgen.endTickPoll。预期不增加并行度，能让已排队的主线程工作更早获得执行机会。固定远帧 3×3、种子 1729，开关分别使用新世界，预期 9 FULL、指纹 baedd782、正常保存停服。24/20 飞行主线程排队及慢帧需另外验收。
 
-- 33.1 实测：离线构建通过。开关各 9 FULL、49 次插值、中心 Y=62、gridHash=baedd782，正常保存停服。开启组 end-tick-poll-v1 在 testgen 吞吐摘要之后才出现，耗时不用于估计收益。候选默认关，未部署。
+- 33.1 实测：离线构建通过。开关各 9 FULL、49 次插值、中心 Y=62、gridHash=baedd782，正常保存停服。开启组 end-tick-poll-v1 在 testgen 吞吐摘要之后才出现，耗时不用于估计收益。候选默认关。33.2 已部署同一回归 JAR，26.3 A 实例显式设置 farlands.worldgen.endTickPoll=true；原 JAR 和启动 JSON 均备份。等待实机运行标记和 24/20 开启组数据。
 
 ## 地面装饰判断分叉 · 32
 
