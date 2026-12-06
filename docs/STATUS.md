@@ -87,9 +87,19 @@
 - 07.3 实测：同种子和原点，临时探针数据包只改废弃传送门结构集的 spacing/separation 为 1/0。JFR 捕获 2876 次来自 `RuinedPortalStructure.findGenerationPoint` 的 `getBaseHeight` 调用，5 块 FULL 完成，四条边界最大差均为 0，正常保存退出。控制台在全新零帧世界拒绝猪向 X=2147483600.5 的传送，随后成功把它传到 X=16.5。探针数据包、JFR 和日志位于临时目录 `g1-structure-07`。
 - 产物：候选 mod SHA-256 `DD3598080788974E86BB50229D6479F0A3752A8E6E356C61F9099334CD7C39A2`，安装到 26.3-A FarLands，沿用 06 的 fork。无包或存档格式变更。
 
+## 十仓集成 · 39
+
+- **paused**。边界为十仓范围、Lithium 首项实现与离线执行验证。恢复条件为继续选取可组合候选；整包尚未验收。仅临时分支。首件适配 Lithium 的已完成区块 future 快路径。只对 ServerChunkCache.getChunk 同步入口跳过已完成 future 的 managedBlock，保留待完成分支及加载结果，farlands.worldgen.skipCompletedChunkWait 默认关闭。预期固定种子 1729、远帧 3×3 的两组各 9 FULL、gridHash=baedd782、正常停服；需要实际命中标记。此轮不部署。
+- 本机源码版本：C2ME 82d99eb、Lithium 91b3403、Paper d03ab77、Folia 4e39ccd、FlowSched 6be06c4、Starlight cca03d6、ScalableLux 066a8cb、Sodium 4ee27b1、Voxy a82a0eb、Chunky 3d3336a。三个目录别名中的 proxy 表示本机目录名；FlowSched、ScalableLux、Chunky 的 Git origin 均确认是对应上游。
+- 共享路径候选：C2ME/FlowSched/Paper/Folia 评估任务推进与依赖调度；C2ME/Starlight/ScalableLux 对照光照生命周期；Lithium 做不冲突的 CPU 热点；Sodium/Voxy 评估客户端渲染和远景；Chunky 走独立预生成路径。三类独立验收分别是地形保存、光照和前方到块时间，不以一次短跑认定赢家。此表为候选范围。
+
+- 39.1：开关均构建成功，各 9 FULL、gridHash=baedd782，正常保存。testgen 的异步入口绕过同步读取，开启未命中标记。39.2 预期在原计时结束后同步读一个已完成区块并与原对象比较，以单独命中快路径。
+
+- 39.2：同步读取探针命中 completed-chunk-wait-v1，返回同一个 FULL 区块对象，9 FULL、gridHash=baedd782，正常保存停服。探针只由显式 testgen 属性启用，运行样本不估计收益。Lithium 候选未部署。
+
 ## 飞行优化全开组合试验 · 38
 
-- **paused**。边界为同 JAR 组合回归和测试配置部署。恢复条件为 24/20 实机组合数据。临时分支 codex/perf-full-stack-trial，基线 bef0250，原性能分支保留。启用光照通知合批和矿脉位图复用，保留区块轮询、并行上限 2、BlockPos 优化。组合开关视为单一试验变量。本轮维持方向预加载和远 TP 调优的暂停边界；已移除的候选不复活。预期同一已构建 JAR、种子 1729、固定远帧 (134217727,0,0)、各独立新世界、3×3，均 9 FULL、gridHash=baedd782、正常保存停服。组合组须命中两个新增运行标记。通过后仅在测试实例部署，并备份基线启动配置。实机验收为 24/20 新世界的飞行交付、加载边缘与慢帧。
+- **paused**。边界为同 JAR 组合回归和测试配置部署。恢复条件为十仓候选通过离线回归，统一做 24/20 实机组合。临时分支 codex/perf-full-stack-trial，基线 bef0250，原性能分支保留。启用光照通知合批和矿脉位图复用，保留区块轮询、并行上限 2、BlockPos 优化。组合开关视为单一试验变量。本轮维持方向预加载和远 TP 调优的暂停边界；已移除的候选不复活。预期同一已构建 JAR、种子 1729、固定远帧 (134217727,0,0)、各独立新世界、3×3，均 9 FULL、gridHash=baedd782、正常保存停服。组合组须命中两个新增运行标记。通过后仅在测试实例部署，并备份基线启动配置。实机验收为 24/20 新世界的飞行交付、加载边缘与慢帧。
 
 - 38.1：同 JAR SHA-256 C24826D9852E1B595D27B0E811C5EFF8F8E1EB8DA78ABB17495EB8A378642F68。基线/组合各 9 FULL、49 次插值、gridHash=baedd782，正常保存停服，组合命中两个新增标记。用时 1.435/1.459 秒，只作兼容性。客户端沿用同 JAR，已备份启动配置并启用组合，核对并行上限 2、24/20。
 

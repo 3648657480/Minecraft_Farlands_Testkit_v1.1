@@ -27,6 +27,25 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(ServerChunkCache.class)
 public abstract class ServerChunkCacheFrameTicketsMixin implements com.farlands.g1.window.FrameSwitchGate.LightUpdates {
+    @Unique private static final boolean FARLANDS_SKIP_COMPLETED_CHUNK_WAIT =
+            Boolean.getBoolean("farlands.worldgen.skipCompletedChunkWait");
+    @Unique private boolean farlands$loggedCompletedChunkWait;
+
+    @Redirect(method = "getChunk", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/server/level/ServerChunkCache$MainThreadExecutor;"
+                    + "managedBlock(Ljava/util/function/BooleanSupplier;)V"))
+    private void farlands$skipCompletedChunkWait(@Coerce Object processor,
+            java.util.function.BooleanSupplier completed) {
+        if (FARLANDS_SKIP_COMPLETED_CHUNK_WAIT && completed.getAsBoolean()) {
+            if (!farlands$loggedCompletedChunkWait) {
+                farlands$loggedCompletedChunkWait = true;
+                com.mojang.logging.LogUtils.getLogger().info("[WorldGen] completed-chunk-wait-v1");
+            }
+            return;
+        }
+        ((net.minecraft.util.thread.BlockableEventLoop<?>) processor).managedBlock(completed);
+    }
+
     @Unique private static final boolean FARLANDS_BATCH_LIGHT_UPDATES =
             Boolean.getBoolean("farlands.worldgen.batchLightUpdates");
     @Unique private java.util.ArrayList<Runnable> farlands$lightBatch;

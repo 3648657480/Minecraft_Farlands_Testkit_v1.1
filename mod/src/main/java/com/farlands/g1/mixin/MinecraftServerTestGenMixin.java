@@ -1445,6 +1445,15 @@ public abstract class MinecraftServerTestGenMixin {
             long interpolated = FarProjection.testgenInterpolationCount() - interpBefore;
             Arrays.sort(elapsed);
             int center = grid / 2 * grid + grid / 2;
+            if (Boolean.getBoolean("farlands.testgen.verifyCompletedChunkWait")) {
+                var pos = chunks[center].getPos();
+                var cached = level.getChunkSource().getChunk(pos.x(), pos.z(), ChunkStatus.FULL, true);
+                if (cached != chunks[center]) {
+                    throw new IllegalStateException("Completed chunk lookup returned a different object");
+                }
+                System.out.println("[ChunkWaitProbe] synchronous lookup matched FULL chunk");
+            }
+
             int fingerprint = 1;
             boolean logFingerprints = Boolean.getBoolean("farlands.testgen.chunkFingerprints");
             for (ChunkAccess chunk : chunks) {
