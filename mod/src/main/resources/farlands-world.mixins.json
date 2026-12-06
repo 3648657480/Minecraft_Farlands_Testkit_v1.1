@@ -26,6 +26,7 @@
         "WorldGenRegionFeatureTraceMixin",
         "TreeFeaturePlacementTraceMixin",
         "FeaturePlacerTraceMixin",
+        "OreFeatureScratchMixin",
         "GroundDecoratorTraceMixin",
         "SimpleRegionStorageWorkerAccessor",
         "IOWorkerTaskInvoker",
