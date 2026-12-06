@@ -87,6 +87,14 @@
 - 07.3 实测：同种子和原点，临时探针数据包只改废弃传送门结构集的 spacing/separation 为 1/0。JFR 捕获 2876 次来自 `RuinedPortalStructure.findGenerationPoint` 的 `getBaseHeight` 调用，5 块 FULL 完成，四条边界最大差均为 0，正常保存退出。控制台在全新零帧世界拒绝猪向 X=2147483600.5 的传送，随后成功把它传到 X=16.5。探针数据包、JFR 和日志位于临时目录 `g1-structure-07`。
 - 产物：候选 mod SHA-256 `DD3598080788974E86BB50229D6479F0A3752A8E6E356C61F9099334CD7C39A2`，安装到 26.3-A FarLands，沿用 06 的 fork。无包或存档格式变更。
 
+## Paper 实体追踪观察者集合 · 40
+
+- **paused**。边界为真实构造和固定远帧组合回归，恢复条件为统一实机追踪验收。临时分支基线 c321c6e；39 暂停于首项验收。适配 Paper ChunkMap.TrackedEntity 的引用哈希集合，保留原版对象身份语义。单人候选初始容量 2，仍可扩容。唯一变量 farlands.perf.paperTrackerSet，默认关闭。固定种子 1729、远帧 3×3，保留 38 的组合开关及已验收的 Lithium 候选，预期开关各 9 FULL、gridHash=baedd782、正常保存，开启组须命中集合构造标记。玩家订阅和跟踪尚需实机验收。
+
+- 40.1：构建通过，同组开关各 9 FULL、gridHash=baedd782、正常停服；无玩家的 testgen 未创建观察者追踪器。40.2 预期在同一服务端实例构造真实 TrackedEntity，验证候选集合类型、身份语义及扩容后移除。
+
+- 40.2：夹具改用 26.3 实体注册表后构建通过。两个真实追踪器构造分别命中原版和 Paper 路径，均通过 16 个值相等但引用不同的元素及扩容后移除。各 9 FULL、gridHash=baedd782、正常保存停服。没有连接玩家，不据此判断可见性或性能，候选保留到组合包，未部署。
+
 ## 十仓集成 · 39
 
 - **paused**。边界为十仓范围、Lithium 首项实现与离线执行验证。恢复条件为继续选取可组合候选；整包尚未验收。仅临时分支。首件适配 Lithium 的已完成区块 future 快路径。只对 ServerChunkCache.getChunk 同步入口跳过已完成 future 的 managedBlock，保留待完成分支及加载结果，farlands.worldgen.skipCompletedChunkWait 默认关闭。预期固定种子 1729、远帧 3×3 的两组各 9 FULL、gridHash=baedd782、正常停服；需要实际命中标记。此轮不部署。

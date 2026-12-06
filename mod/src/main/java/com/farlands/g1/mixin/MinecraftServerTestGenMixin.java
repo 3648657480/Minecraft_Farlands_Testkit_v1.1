@@ -1388,8 +1388,47 @@ public abstract class MinecraftServerTestGenMixin {
     }
 
     @Unique
+    private static void farlands$verifyTrackerSet(ServerLevel level) {
+        try {
+            var trackerType = Class.forName("net.minecraft.server.level.ChunkMap$TrackedEntity");
+            var constructor = trackerType.getDeclaredConstructor(net.minecraft.server.level.ChunkMap.class,
+                    net.minecraft.world.entity.Entity.class, int.class,
+                    net.minecraft.world.entity.UpdateInterval.class, boolean.class);
+            constructor.setAccessible(true);
+            var pigType = net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getValue(
+                    net.minecraft.resources.Identifier.withDefaultNamespace("pig"));
+            var pig = pigType.create(level,
+                    net.minecraft.world.entity.EntitySpawnReason.COMMAND);
+            Object tracker = constructor.newInstance(level.getChunkSource().chunkMap, pig, 5,
+                    net.minecraft.world.entity.UpdateInterval.periodic(3), false);
+            var field = trackerType.getDeclaredField("seenBy");
+            field.setAccessible(true);
+            @SuppressWarnings("unchecked")
+            var viewers = (java.util.Set<Object>) field.get(tracker);
+            boolean expected = Boolean.getBoolean("farlands.perf.paperTrackerSet");
+            if ((viewers instanceof it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet<?>) != expected) {
+                throw new IllegalStateException("Unexpected tracker viewer set: " + viewers.getClass());
+            }
+            var first = new Object();
+            viewers.add(first);
+            for (int index = 0; index < 16; index++) {
+                viewers.add(new String("same"));
+            }
+            if (viewers.size() != 17 || !viewers.remove(first) || viewers.contains(first)) {
+                throw new IllegalStateException("Tracker viewer set lost reference identity");
+            }
+            System.out.printf(Locale.ROOT, "[TrackerSetProbe] identity-and-growth-ok paper=%s%n", expected);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("Cannot verify tracked entity viewer set", e);
+        }
+    }
+
+    @Unique
     private static void farlands$runInflightBenchmark(MinecraftServer server, ServerLevel level,
             int grid, int minX, int minZ, String origin, int inflight) {
+        if (Boolean.getBoolean("farlands.testgen.verifyTrackerSet")) {
+            farlands$verifyTrackerSet(level);
+        }
         if (Boolean.getBoolean("farlands.testgen.verifyPackedBlockPos")) {
             farlands$verifyPackedBlockPos();
         }

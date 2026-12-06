@@ -23,6 +23,7 @@
         "ChunkTaskDispatcherParallelMixin",
         "ChunkMapPendingUnloadMixin",
         "ChunkMapFrameStorageMixin",
+        "TrackedEntityViewerSetMixin",
         "WorldGenRegionFeatureTraceMixin",
         "TreeFeaturePlacementTraceMixin",
         "FeaturePlacerTraceMixin",
