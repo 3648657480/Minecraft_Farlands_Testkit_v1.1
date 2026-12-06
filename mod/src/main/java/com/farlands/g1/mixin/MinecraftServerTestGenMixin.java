@@ -1424,6 +1424,29 @@ public abstract class MinecraftServerTestGenMixin {
     }
 
     @Unique
+    private static void farlands$fingerprintLightPackets(ServerLevel level, ChunkAccess[] chunks) {
+        var engine = level.getChunkSource().getLightEngine();
+        for (ChunkAccess chunk : chunks) {
+            var pos = chunk.getPos();
+            var packet = new net.minecraft.network.protocol.game.ClientboundLightUpdatePacketData(
+                    pos, engine, null, null);
+            var buffer = io.netty.buffer.Unpooled.buffer();
+            try {
+                net.minecraft.network.protocol.game.ClientboundLightUpdatePacketData.STREAM_CODEC.encode(buffer, packet);
+                byte[] bytes = new byte[buffer.readableBytes()];
+                buffer.readBytes(bytes);
+                var digest = java.security.MessageDigest.getInstance("SHA-256");
+                System.out.printf(Locale.ROOT, "[LightPacket] x=%d z=%d bytes=%d sha256=%s%n",
+                        pos.x(), pos.z(), bytes.length, hex(digest.digest(bytes)));
+            } catch (java.security.NoSuchAlgorithmException e) {
+                throw new IllegalStateException("Cannot fingerprint light packet", e);
+            } finally {
+                buffer.release();
+            }
+        }
+    }
+
+    @Unique
     private static void farlands$runInflightBenchmark(MinecraftServer server, ServerLevel level,
             int grid, int minX, int minZ, String origin, int inflight) {
         if (Boolean.getBoolean("farlands.testgen.verifyTrackerSet")) {
@@ -1493,6 +1516,9 @@ public abstract class MinecraftServerTestGenMixin {
                 System.out.println("[ChunkWaitProbe] synchronous lookup matched FULL chunk");
             }
 
+            if (Boolean.getBoolean("farlands.testgen.lightPacketFingerprints")) {
+                farlands$fingerprintLightPackets(level, chunks);
+            }
             int fingerprint = 1;
             boolean logFingerprints = Boolean.getBoolean("farlands.testgen.chunkFingerprints");
             for (ChunkAccess chunk : chunks) {
