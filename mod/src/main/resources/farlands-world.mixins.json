@@ -24,6 +24,7 @@
         "ChunkMapPendingUnloadMixin",
         "ChunkMapFrameStorageMixin",
         "TrackedEntityViewerSetMixin",
+        "LightEngineQueueCapacityMixin",
         "WorldGenRegionFeatureTraceMixin",
         "TreeFeaturePlacementTraceMixin",
         "FeaturePlacerTraceMixin",
