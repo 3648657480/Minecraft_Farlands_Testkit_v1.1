@@ -26,6 +26,10 @@ import net.minecraft.util.thread.AbstractConsecutiveExecutor;
  */
 public final class FrameSwitchGate {
 
+    public interface LightUpdates {
+        boolean farlands$hasPendingLightUpdates();
+    }
+
     private FrameSwitchGate() {
     }
 
@@ -114,7 +118,8 @@ public final class FrameSwitchGate {
         return executorIdle(dispatchExecutor) && !dispatcher.hasWork()
                 && executorIdle(field(light, "consecutiveExecutor")) && executorIdle(dispatchExecutor)
                 && !((AtomicBoolean) field(light, "scheduled")).get()
-                && !hasWork(light, "lightTasks") && !light.hasLightWork();
+                && !hasWork(light, "lightTasks") && !light.hasLightWork()
+                && !((LightUpdates) level.getChunkSource()).farlands$hasPendingLightUpdates();
     }
 
     private static boolean executorIdle(Object executor) {

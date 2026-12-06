@@ -19,13 +19,72 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Coerce;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(ServerChunkCache.class)
-public abstract class ServerChunkCacheFrameTicketsMixin {
+public abstract class ServerChunkCacheFrameTicketsMixin implements com.farlands.g1.window.FrameSwitchGate.LightUpdates {
+    @Unique private static final boolean FARLANDS_BATCH_LIGHT_UPDATES =
+            Boolean.getBoolean("farlands.worldgen.batchLightUpdates");
+    @Unique private java.util.ArrayList<Runnable> farlands$lightBatch;
+    @Unique private int farlands$pendingLightBatches;
+    @Unique private boolean farlands$loggedLightBatch;
+
+    @Override
+    public synchronized boolean farlands$hasPendingLightUpdates() {
+        return farlands$pendingLightBatches != 0;
+    }
+
+    @Redirect(method = "onLightUpdate", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/server/level/ServerChunkCache$MainThreadExecutor;execute(Ljava/lang/Runnable;)V"))
+    private void farlands$enqueueLightUpdate(@Coerce Object processor, Runnable notification) {
+        var executor = (java.util.concurrent.Executor) processor;
+        if (!FARLANDS_BATCH_LIGHT_UPDATES || level.getServer().isSameThread()) {
+            executor.execute(notification);
+            return;
+        }
+
+        synchronized (this) {
+            if (farlands$lightBatch != null && farlands$lightBatch.size() < 64) {
+                farlands$lightBatch.add(notification);
+                return;
+            }
+            var batch = new java.util.ArrayList<Runnable>(64);
+            batch.add(notification);
+            farlands$lightBatch = batch;
+            farlands$pendingLightBatches++;
+            try {
+                executor.execute(() -> farlands$drainLightBatch(batch));
+            } catch (RuntimeException failure) {
+                farlands$lightBatch = null;
+                farlands$pendingLightBatches--;
+                throw failure;
+            }
+        }
+    }
+
+    @Unique
+    private void farlands$drainLightBatch(java.util.ArrayList<Runnable> batch) {
+        synchronized (this) {
+            if (farlands$lightBatch == batch) farlands$lightBatch = null;
+        }
+        try {
+            if (!farlands$loggedLightBatch && batch.size() > 1) {
+                farlands$loggedLightBatch = true;
+                com.mojang.logging.LogUtils.getLogger().info(
+                        "[WorldGen] light-notify-batch-v1 size={}", batch.size());
+            }
+            batch.forEach(Runnable::run);
+        } finally {
+            synchronized (this) {
+                farlands$pendingLightBatches--;
+            }
+        }
+    }
+
     @Unique private static final boolean FARLANDS_END_TICK_POLL =
             Boolean.getBoolean("farlands.worldgen.endTickPoll");
     @Unique private boolean farlands$loggedEndTickPoll;
