@@ -17,7 +17,7 @@ public abstract class SectionRenderDispatcherFrameMixin implements ClientRenderS
     @Unique private volatile ReentrantReadWriteLock farlands$frameGate;
 
     @Unique private static final long FARLANDS_UPLOAD_BUDGET_NS =
-            Math.clamp(Integer.getInteger("farlands.perf.terrainUploadBudgetMs", 0), 0, 50) * 1_000_000L;
+            Math.clamp(com.farlands.g1.util.TenStackTrial.uploadBudgetMs(), 0, 50) * 1_000_000L;
     @Unique private long farlands$uploadStart;
     @Unique private boolean farlands$loggedUploadBudget;
     @Unique private boolean farlands$budgetStoppedPreviousUpload;

@@ -5,7 +5,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
 
 public final class WorldGenLocks {
-    private static final boolean REGION_RESERVATIONS = Boolean.getBoolean("farlands.worldgen.regionReservations");
+    private static final boolean REGION_RESERVATIONS = com.farlands.g1.util.TenStackTrial.flag("farlands.worldgen.regionReservations");
     private static final int RADIUS = 2;
     private static final int SIDE = 2 * RADIUS + 1;
     private final ConcurrentHashMap<Cell, LockEntry> locks = new ConcurrentHashMap<>();

@@ -14,7 +14,7 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 @Mixin(targets = "net.minecraft.server.level.ChunkMap$TrackedEntity")
 abstract class TrackedEntityViewerSetMixin {
     @Unique private static final boolean FARLANDS_PAPER_TRACKER_SET =
-            Boolean.getBoolean("farlands.perf.paperTrackerSet");
+            com.farlands.g1.util.TenStackTrial.flag("farlands.perf.paperTrackerSet");
     @Unique private static final AtomicBoolean FARLANDS_TRACKER_SET_LOGGED = new AtomicBoolean();
 
     @Redirect(method = "<init>", at = @At(value = "INVOKE",

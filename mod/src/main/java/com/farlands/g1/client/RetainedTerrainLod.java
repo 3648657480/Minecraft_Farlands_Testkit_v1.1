@@ -17,7 +17,7 @@ import net.minecraft.world.phys.Vec3;
 
 /** Session-local, low-detail horizon for terrain the client has already visited. */
 public final class RetainedTerrainLod {
-    public static final boolean ENABLED = Boolean.getBoolean("farlands.perf.retainedTerrainLod");
+    public static final boolean ENABLED = com.farlands.g1.util.TenStackTrial.flag("farlands.perf.retainedTerrainLod");
     private static final int MAX_CACHED_TILES = 512;
     private static final int MAX_RENDERED_TILES = 96;
 

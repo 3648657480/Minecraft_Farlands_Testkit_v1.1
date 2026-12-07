@@ -12,7 +12,7 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 @Mixin(LightEngine.class)
 abstract class LightEngineQueueCapacityMixin {
     @Unique private static final boolean FARLANDS_PREALLOCATE_LIGHT_QUEUES =
-            Boolean.getBoolean("farlands.perf.preallocateLightQueues");
+            com.farlands.g1.util.TenStackTrial.flag("farlands.perf.preallocateLightQueues");
     @Unique private static final int FARLANDS_LIGHT_QUEUE_CAPACITY = 4096;
     @Unique private static final AtomicBoolean FARLANDS_LIGHT_QUEUE_LOGGED = new AtomicBoolean();
 

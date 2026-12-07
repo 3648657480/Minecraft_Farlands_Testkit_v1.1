@@ -35,7 +35,7 @@ public abstract class ServerChunkCacheFrameTicketsMixin implements com.farlands.
             int x, int z, ChunkStatus status, boolean load);
 
     @Unique private static final boolean FARLANDS_SKIP_COMPLETED_CHUNK_WAIT =
-            Boolean.getBoolean("farlands.worldgen.skipCompletedChunkWait");
+            com.farlands.g1.util.TenStackTrial.flag("farlands.worldgen.skipCompletedChunkWait");
     @Unique private boolean farlands$loggedCompletedChunkWait;
 
     @Redirect(method = "getChunk", at = @At(value = "INVOKE",

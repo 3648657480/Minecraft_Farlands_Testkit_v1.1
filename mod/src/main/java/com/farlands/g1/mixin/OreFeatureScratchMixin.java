@@ -13,7 +13,7 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 @Mixin(OreFeature.class)
 abstract class OreFeatureScratchMixin {
     @Unique private static final boolean FARLANDS_REUSE_ORE_BITS =
-            Boolean.getBoolean("farlands.worldgen.reuseOreBits");
+            com.farlands.g1.util.TenStackTrial.flag("farlands.worldgen.reuseOreBits");
     @Unique private static final boolean FARLANDS_VERIFY_ORE_BITS =
             Boolean.getBoolean("farlands.testgen.verifyOreBits");
     @Unique private static final int FARLANDS_MAX_CACHED_BITS = 65_536;
