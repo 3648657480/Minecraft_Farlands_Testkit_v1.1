@@ -3,6 +3,7 @@ package com.farlands.g1.client.debug;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.Locale;
+import java.util.concurrent.CompletableFuture;
 
 import com.farlands.g1.util.FarConfig;
 import net.minecraft.ChatFormatting;
@@ -235,13 +236,7 @@ public final class FarDebugScreen264 {
     private static DebugGroupContents system(Minecraft mc) {
         var c = new DebugGroupContents(DebugGroups.system());
         if (FarConfig.f3HwInfo()) {
-            try {
-                var processor = new oshi.SystemInfo().getHardware().getProcessor();
-                fact(c, "CPU", processor.getProcessorIdentifier().getName()
-                    .replaceAll("\\s+", " ") + " x" + processor.getLogicalProcessorCount());
-            } catch (Throwable t) {
-                fact(c, "CPU", "unknown");
-            }
+            fact(c, "CPU", CpuInfo.DESCRIPTION.getNow(F3Text.t("读取中", "Loading")));
             var device = com.mojang.blaze3d.systems.RenderSystem.getDevice().getDeviceInfo();
             fact(c, "GPU", device.name() + " (" + device.vendorName() + ")");
             fact(c, F3Text.t("驱动", "Driver"), firstLine(device.driverInfo()));
@@ -328,6 +323,15 @@ public final class FarDebugScreen264 {
     private static String climate(long quantized) {
         return String.format(Locale.ROOT, "%.4f",
             net.minecraft.world.level.biome.Climate.unquantizeCoord(quantized));
+    }
+
+    private static final class CpuInfo {
+        // OSHI may block on WMI. Start once on first use and never wait on the render thread.
+        private static final CompletableFuture<String> DESCRIPTION = CompletableFuture.supplyAsync(() -> {
+            var processor = new oshi.SystemInfo().getHardware().getProcessor();
+            return processor.getProcessorIdentifier().getName().replaceAll("\\s+", " ")
+                + " x" + processor.getLogicalProcessorCount();
+        }).exceptionally(error -> "unknown");
     }
 
     private static String firstLine(String text) {
