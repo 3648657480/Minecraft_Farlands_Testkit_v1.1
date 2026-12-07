@@ -1,6 +1,7 @@
 package com.farlands.g1.mixin;
 
 import com.farlands.g1.window.LoadingWindow;
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.mojang.logging.LogUtils;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import net.minecraft.server.level.ServerPlayer;
@@ -18,6 +19,14 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(PlayerChunkSender.class)
 abstract class PlayerChunkSenderLoadStatsMixin implements LoadingWindow.SendStats {
+    @Unique private static final boolean FARLANDS_PACE_LOCAL_CHUNKS =
+        Boolean.getBoolean("farlands.worldgen.paceLocalChunks");
+
+    @ModifyExpressionValue(method = "collectChunksToSend", at = @At(value = "FIELD",
+        target = "Lnet/minecraft/server/network/PlayerChunkSender;memoryConnection:Z"))
+    private boolean farlands$applyLocalChunkQuota(boolean memoryConnection) {
+        return memoryConnection && !FARLANDS_PACE_LOCAL_CHUNKS;
+    }
     @Unique private int farlands$latestSendTick;
     @Unique private int farlands$latestSendCount;
     @Unique private int farlands$priorSendTick;
