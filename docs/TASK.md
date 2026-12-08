@@ -5,7 +5,7 @@
 
 ## 任务：远距传送 ≤ 2 秒（方案 A：复用常规切帧事务）
 
-参考：`_aux/HANDOFF-FARTP-2026-12-03.md`
+参考：`temp/HANDOFF-FARTP-2026-12-03.md`
 
 - [ ] **A1 审计 delta 假设**：确认 `FrameSwitch.migrate` 及其迁移的各容器在
       `|delta|` 达百万 section 时不依赖 int/28 位打包假设（票据、距离索引、实体段、
