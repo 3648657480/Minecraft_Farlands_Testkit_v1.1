@@ -1,6 +1,7 @@
 package com.farlands.g1.mixin;
 
 import com.farlands.g1.client.ClientFrameSwitch;
+import com.farlands.g1.client.ClientFrameLevel;
 import com.farlands.g1.client.ChunkTiming;
 import com.farlands.g1.client.LightRingProbe;
 import net.minecraft.client.Minecraft;
@@ -27,6 +28,16 @@ public abstract class MinecraftFrameMixin {
     @Inject(method = "tick()V", at = @At("TAIL"))
     private void farlands$sampleLightFront(CallbackInfo ci) {
         if (LightRingProbe.ENABLED) LightRingProbe.clientTick((Minecraft) (Object) this);
+    }
+
+    @Inject(method = "renderFrame(Z)V", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/renderer/GameRenderer;extract(Lnet/minecraft/client/DeltaTracker;Z)V"))
+    private void farlands$flushPublishedLight(boolean tick, CallbackInfo ci) {
+        var minecraft = (Minecraft) (Object) this;
+        var level = minecraft.level;
+        if (level != null) {
+            ((ClientFrameLevel) level).farlands$lightMeshDirty().beforeExtraction(minecraft, level);
+        }
     }
 
     // The pre-render loop drains packets before ticking the player or extracting render state.

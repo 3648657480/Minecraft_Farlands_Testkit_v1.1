@@ -98,6 +98,8 @@ public final class ClientFrameSwitch {
             var origin = new Address(new BigInteger(packet.originX()), new BigInteger(packet.originY()),
                     new BigInteger(packet.originZ()));
             var frameLevel = (ClientFrameLevel) level;
+            var previousView = minecraft.levelRenderer.viewArea();
+            int sectionsBefore = previousView == null ? 0 : previousView.size();
             var player = minecraft.player;
             if (minecraft.level != level || minecraft.getConnection() != pending.listener()
                     || player == null || player.level() != level) {
@@ -183,6 +185,7 @@ public final class ClientFrameSwitch {
                 // Rebuild world meshes in the new frame without translating render or camera state.
                 ClientRenderShift.reset(minecraft, packet.epoch());
             }
+            frameLevel.farlands$lightMeshDirty().frameSwitched(packet.epoch(), dx, dz, sectionsBefore);
             minecraft.particleEngine.clearParticles();
             minecraft.getSoundManager().stop();
             pending.listener().getConnection().send(

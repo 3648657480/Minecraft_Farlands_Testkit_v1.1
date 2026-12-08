@@ -1,6 +1,7 @@
 package com.farlands.g1.mixin;
 
 import com.farlands.g1.client.ClientFrameLevel;
+import com.farlands.g1.client.LightMeshDirty;
 import com.farlands.g1.window.FrameCoordinates;
 import java.util.Deque;
 import net.minecraft.client.Minecraft;
@@ -19,6 +20,12 @@ public abstract class ClientLevelFrameMixin implements ClientFrameLevel {
     @Shadow @Final private ClientChunkCache chunkSource;
     @Shadow @Final private Deque<Runnable> lightUpdateQueue;
     @Unique private State farlands$clientFrame = State.INITIAL;
+    @Unique private final LightMeshDirty farlands$lightMeshDirty = new LightMeshDirty();
+
+    @Override
+    public LightMeshDirty farlands$lightMeshDirty() {
+        return farlands$lightMeshDirty;
+    }
 
     @Inject(method = "<init>", at = @At("RETURN"))
     private void farlands$startInServerFrame(CallbackInfo ci) {

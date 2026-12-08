@@ -169,6 +169,9 @@ public final class ClientRenderShift {
         int rebuilt = renderer.viewArea() == null ? 0 : renderer.viewArea().size();
         renderer.resetLevelRenderData();
         minecraft.levelExtractor.allChanged();
+        if (minecraft.level != null) {
+            ((ClientFrameLevel) minecraft.level).farlands$lightMeshDirty().clear();
+        }
         log(epoch, 0, rebuilt, start);
     }
 
