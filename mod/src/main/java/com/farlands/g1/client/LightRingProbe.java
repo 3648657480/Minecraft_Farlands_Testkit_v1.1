@@ -14,7 +14,10 @@ import org.slf4j.Logger;
 
 /** Client-thread diagnostics for the lighting at the loaded frontier. */
 public final class LightRingProbe {
-    public static final boolean ENABLED = Boolean.getBoolean("farlands.perf.lightRing");
+    // Temporarily default-on for the 2026-12-08 dark-ring flight; set
+    // -Dfarlands.perf.lightRing=false to silence it again.
+    public static final boolean ENABLED =
+            Boolean.parseBoolean(System.getProperty("farlands.perf.lightRing", "true"));
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final long WINDOW = TimeUnit.SECONDS.toNanos(1);
     private static final int FRONT_LIMIT = 16;

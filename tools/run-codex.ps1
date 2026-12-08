@@ -41,7 +41,8 @@ New-Item -ItemType Directory -Force (Split-Path $log) | Out-Null
 $sandboxArgs = if ($Sandbox -eq 'bypass') { @('--dangerously-bypass-approvals-and-sandbox') } else { @('-s', 'workspace-write', '--skip-git-repo-check') }
 
 Write-Output "codex-start exe=$exe worktree=$Worktree log=$log"
-$Prompt | & $exe exec -C $Worktree @sandboxArgs - *> $log
+# The installed codex no longer accepts `-` for stdin prompts; pass it as an argument.
+& $exe exec -C $Worktree @sandboxArgs $Prompt *> $log
 $code = $LASTEXITCODE
 Write-Output "codex-exit=$code log=$log size=$((Get-Item $log).Length)"
 exit $code
