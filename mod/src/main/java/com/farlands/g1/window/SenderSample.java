@@ -14,7 +14,10 @@ import org.slf4j.Logger;
 
 /** Opt-in sender counters. Sender state is confined to the server thread. */
 public final class SenderSample {
-    public static final boolean ENABLED = Boolean.getBoolean("farlands.perf.senderSample");
+    // Temporarily default-on for the 2026-12-08 switch-correlation flight; set
+    // -Dfarlands.perf.senderSample=false to silence it again.
+    public static final boolean ENABLED =
+            Boolean.parseBoolean(System.getProperty("farlands.perf.senderSample", "true"));
 
     public interface Access {
         SenderSample farlands$senderSample();
