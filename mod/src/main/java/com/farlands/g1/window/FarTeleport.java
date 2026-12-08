@@ -163,12 +163,14 @@ public final class FarTeleport {
                 reason = "old-frame unload/save";
                 if ((level.getServer().getTickCount() - startedTick) % 100 == 0) {
                     Object chunks = level.getChunkSource().chunkMap;
-                    long tickets = ((Map<?, ?>) FrameSwitchGate.field(FrameSwitchGate.field(chunks, "ticketStorage"), "tickets")).size();
+                    var tickets = activeTickets();
                     long visible = ((Map<?, ?>) FrameSwitchGate.field(chunks, "visibleChunkMap")).size();
                     long pending = ((Map<?, ?>) FrameSwitchGate.field(chunks, "pendingUnloads")).size();
                     long entities = ((Map<?, ?>) FrameSwitchGate.field(chunks, "entityMap")).size();
-                    LogUtils.getLogger().info("[Frame] tp-wait tickets={} visible={} pendingUnloads={} entities={} ticks={}",
-                            tickets, visible, pending, entities, level.getServer().getTickCount() - startedTick);
+                    LogUtils.getLogger().info("[Frame] tp-wait tickets={} visible={} pendingUnloads={} entities={} ticks={} ticketSample={}",
+                            tickets.size(), visible, pending, entities, level.getServer().getTickCount() - startedTick,
+                            tickets.entrySet().stream().limit(8)
+                                    .map(entry -> ChunkPos.unpack(entry.getKey()) + "=" + entry.getValue()).toList());
                 }
                 return false;
             }
