@@ -143,7 +143,7 @@ public final class ClientFrameSwitch {
             ClientRenderShift.ChunkRekey rekey = () -> {
                 // Pre-marker light tasks capture old coordinates. Finish them before publishing.
                 frameLevel.farlands$drainFrameLightUpdates();
-                return rekeyChunkCache(level, cache, farTeleport ? 0 : dx, farTeleport ? 0 : dz);
+                return rekeyChunkCache(level, cache, farTeleport ? 0 : dx, farTeleport ? 0 : dz, packet.epoch());
             };
             boolean shiftRender = !farTeleport && ClientRenderShift.ENABLED && ClientRenderShift.inGame(minecraft);
             var missing = shiftRender
@@ -224,7 +224,7 @@ public final class ClientFrameSwitch {
         entity.getPositionCodec().setBase(base.add(bx, 0, bz));
     }
 
-    private static List<ChunkPos> rekeyChunkCache(ClientLevel level, ClientChunkCache cache, int dx, int dz)
+    private static List<ChunkPos> rekeyChunkCache(ClientLevel level, ClientChunkCache cache, int dx, int dz, long epoch)
             throws ReflectiveOperationException {
         Object storage = read(cache, "storage");
         int centerX = Math.subtractExact((int) read(storage, "viewCenterX"), dx);
@@ -293,7 +293,7 @@ public final class ClientFrameSwitch {
         if (!dropped.isEmpty()) {
             light.runLightUpdates();
         }
-        FrameSwitch.rekeyClientLighting(light, dx, dz);
+        var lightMigration = FrameSwitch.rekeyClientLighting(light, dx, dz, LightRingProbe.ENABLED);
 
         for (String name : List.of("addedEmptySections", "removedEmptySections",
                 "addedLoadedChunks", "removedLoadedChunks")) {
@@ -325,11 +325,15 @@ public final class ClientFrameSwitch {
         }
         chunkCount.setInt(storage, count);
         cache.updateViewCenter(centerX, centerZ);
+        if (lightMigration != null) {
+            LOGGER.info("[LightRing] switch kept={} lightSections={} missing={} epoch={}",
+                    count, lightMigration.migrated(), lightMigration.missing(), epoch);
+        }
         return List.copyOf(dropped.keySet());
     }
 
     @SuppressWarnings("unchecked")
-    private static AtomicReferenceArray<LevelChunk> chunkSlots(Object storage) {
+    static AtomicReferenceArray<LevelChunk> chunkSlots(Object storage) {
         return (AtomicReferenceArray<LevelChunk>) read(storage, "chunks");
     }
 
@@ -386,7 +390,7 @@ public final class ClientFrameSwitch {
         }
     }
 
-    private static Object read(Object owner, String name) {
+    static Object read(Object owner, String name) {
         return read(field(owner.getClass(), name), owner);
     }
 

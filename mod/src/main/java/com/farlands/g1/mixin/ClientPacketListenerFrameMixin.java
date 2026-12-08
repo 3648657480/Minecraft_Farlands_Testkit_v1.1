@@ -4,6 +4,7 @@ import com.farlands.g1.net.FrameAckPayload;
 import com.farlands.g1.net.FrameChangePayload;
 import com.farlands.g1.client.ClientFrameSwitch;
 import com.farlands.g1.client.ChunkTiming;
+import com.farlands.g1.client.LightRingProbe;
 import net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket;
 import net.minecraft.client.Minecraft;
 import com.mojang.logging.LogUtils;
@@ -34,6 +35,7 @@ public abstract class ClientPacketListenerFrameMixin {
     @Inject(method = "handleLevelChunkWithLight", at = @At(value = "INVOKE", shift = At.Shift.AFTER,
             target = "Lnet/minecraft/network/protocol/PacketUtils;ensureRunningOnSameThread(Lnet/minecraft/network/protocol/Packet;Lnet/minecraft/network/PacketListener;Lnet/minecraft/network/PacketProcessor;)V"))
     private void farlands$beginChunkPacket(ClientboundLevelChunkWithLightPacket packet, CallbackInfo ci) {
+        if (LightRingProbe.ENABLED) LightRingProbe.received(packet, ((ClientPacketListener) (Object) this).registryAccess());
         if (ChunkTiming.ENABLED) farlands$chunkPacketStart = System.nanoTime();
     }
 

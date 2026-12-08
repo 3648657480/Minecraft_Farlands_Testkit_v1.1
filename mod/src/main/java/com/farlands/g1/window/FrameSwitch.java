@@ -464,7 +464,11 @@ public final class FrameSwitch {
         rekeySet(owner.connection.chunkSender, "pendingChunks", this::shiftColumn);
     }
 
-    public static void rekeyClientLighting(LevelLightEngine light, int dx, int dz) {
+    public record LightMigration(int migrated, int missing) {}
+
+    public static LightMigration rekeyClientLighting(LevelLightEngine light, int dx, int dz, boolean measure) {
+        var blockBefore = measure ? visibleLightSections(light, "blockEngine") : null;
+        var skyBefore = measure ? visibleLightSections(light, "skyEngine") : null;
         var transaction = new FrameSwitch(dx, dz);
         try {
             transaction.lighting(light);
@@ -473,6 +477,26 @@ public final class FrameSwitch {
             transaction.rollback(failure);
             throw failure;
         }
+        if (!measure) return null;
+        int blockMoved = countMovedLightSections(blockBefore, visibleLightSections(light, "blockEngine"), dx, dz);
+        int skyMoved = countMovedLightSections(skyBefore, visibleLightSections(light, "skyEngine"), dx, dz);
+        int migrated = blockMoved + skyMoved;
+        return new LightMigration(migrated, blockBefore.size() + skyBefore.size() - migrated);
+    }
+
+    private static Long2ObjectMap<Object> visibleLightSections(LevelLightEngine light, String layer) {
+        var engine = field(light, layer);
+        return engine == null ? Long2ObjectMaps.emptyMap() : map(field(field(engine, "storage"), "visibleSectionData"), "map");
+    }
+
+    private static int countMovedLightSections(Long2ObjectMap<Object> before, Long2ObjectMap<Object> after,
+                                               int dx, int dz) {
+        int moved = 0;
+        for (var entry : Long2ObjectMaps.fastIterable(before)) {
+            long destination = SectionPos.offset(entry.getLongKey(), -dx, 0, -dz);
+            if (after.get(destination) == entry.getValue()) moved++;
+        }
+        return moved;
     }
 
     public static boolean rekeyClientBlockEntities(List<LevelChunk> chunks, int dx, int dz) {

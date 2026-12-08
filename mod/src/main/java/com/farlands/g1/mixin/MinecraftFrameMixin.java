@@ -2,6 +2,7 @@ package com.farlands.g1.mixin;
 
 import com.farlands.g1.client.ClientFrameSwitch;
 import com.farlands.g1.client.ChunkTiming;
+import com.farlands.g1.client.LightRingProbe;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.PacketProcessor;
 import org.spongepowered.asm.mixin.Mixin;
@@ -20,6 +21,12 @@ public abstract class MinecraftFrameMixin {
     @Inject(method = "runTick(Z)V", at = @At("RETURN"))
     private void farlands$endChunkTiming(boolean tick, CallbackInfo ci) {
         ChunkTiming.endFrame();
+        if (LightRingProbe.ENABLED) LightRingProbe.flushReceiveWindow(System.nanoTime());
+    }
+
+    @Inject(method = "tick()V", at = @At("TAIL"))
+    private void farlands$sampleLightFront(CallbackInfo ci) {
+        if (LightRingProbe.ENABLED) LightRingProbe.clientTick((Minecraft) (Object) this);
     }
 
     // The pre-render loop drains packets before ticking the player or extracting render state.
