@@ -159,7 +159,7 @@ public final class ClientRenderShift {
                 reset(minecraft, epoch);
             }
         }
-        log(epoch, view.size(), rebuilt, start);
+        log(minecraft, epoch, view.size(), rebuilt, start);
         return dropped;
     }
 
@@ -172,7 +172,7 @@ public final class ClientRenderShift {
         if (minecraft.level != null) {
             ((ClientFrameLevel) minecraft.level).farlands$lightMeshDirty().clear();
         }
-        log(epoch, 0, rebuilt, start);
+        log(minecraft, epoch, 0, rebuilt, start);
     }
 
     @FunctionalInterface
@@ -366,8 +366,11 @@ public final class ClientRenderShift {
         }
     }
 
-    private static void log(long epoch, int sections, int rebuilt, long start) {
+    private static void log(Minecraft minecraft, long epoch, int sections, int rebuilt, long start) {
         LogUtils.getLogger().info("[Frame] render shift epoch={} sections={} rebuilt={} ms={}",
                 epoch, sections, rebuilt, (System.nanoTime() - start) / 1_000_000);
+        if (minecraft.level instanceof ClientFrameLevel frame) {
+            frame.farlands$ringAuto().frameSwitched(epoch, sections, rebuilt);
+        }
     }
 }

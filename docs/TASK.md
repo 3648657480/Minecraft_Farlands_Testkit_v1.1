@@ -1,34 +1,31 @@
-# 本轮任务清单（R13）— 暗圈快照瞄准地表（第六批）
+# 本轮任务清单（R13）— 编译积压时间序列（第七批）
 
-> 第五轮 F9 快照已工作，但采样点选成了“最远 32 个区段”，实际全是高空空气段
-> （`empty=true`、`y=2..9`，玩家 y≈88），无法代表画面里的暗圈位置。
-> 汇总显示 `noMesh=32`，说明那批段只是**没编译**，不能解释“暗”。
+> 第六轮结论：暗圈 = 网格缺失带（`surface=600 noMesh=349 darkMesh=0 okMesh=251`），不是光照。
+> 怀疑来源：`ClientRenderShift` 切帧时取消所有在途编译并重新标脏，造成一次编译积压。
 
 ## 目标
 
-让快照打在**地表**上，并区分“没网格 / 有网格但光为 0 / 有网格且光正常”。
+用**时间序列**判断 `noMesh` 是切帧特有的尖峰，还是稳态飞行本来就追不上。
 
-- [x] **1. 采样改为按列取地表段**
-      取水平距离最远的 24 列（不按 section 距离排序）；
-      每列用 `WORLD_SURFACE` 高度定位，取该高度所在 section；
-      输出：`column=(x,z) surfaceY=… section=… hasMesh=… sky=… block=… dirty=…`
+- [x] **1. 自动 survey**
+      每 100 客户端 tick（约 5 秒）自动输出一行（复用第六轮的统计逻辑，不再需要按键）：
+      ```
+      [RingAuto] t=<ms> epoch=<n> surface=… noMesh=… darkMesh=… okMesh=… compileQueue=…
+      ```
+      `compileQueue` 取渲染调度器待编任务数（字段名以 javap 为准；取不到写 -1）。
+      只在玩家移动或切帧后 10 秒内输出，静止时静默。
 
-- [x] **2. 额外统计整圈**
-      在玩家周围、视距边缘（距离 ≥ 视距−2 chunk）的**全部地表段**统计：
-      - `surfaceSections` 总数；
-      - `noMesh`（未编译）；
-      - `darkMesh`（已编译但 sky 与 block 均为 0）；
-      - `okMesh`（已编译且 sky>0）。
-      输出 `[RingDump] survey surface=… noMesh=… darkMesh=… okMesh=…`
+- [x] **2. 切帧标记**
+      切帧发生时额外打一行 `[RingAuto] switch epoch=… sections=… reDirtied=…`，
+      便于把尖峰与切帧对齐。
 
 - [x] **3. 构建 + 安装 + 提交**
-      `:mod:build` 成功、覆盖安装、中文提交、`docs/STATUS.md` 追加“暗圈地表快照 · 60”。
+      `:mod:build` 成功、覆盖安装、中文提交、`docs/STATUS.md` 追加“编译积压时间序列 · 61”。
 
 ## 验收
 
-- 按 F9 一次即输出上述两类信息；
-- 若 `darkMesh≈0 且 noMesh>0`，说明暗圈其实是“没有网格的空白带”（渲染缺失），应从编译队列/距离裁剪查；
-- 若 `darkMesh>0`，则确为光照写入问题，再查重键。
+- 一次飞行即可看出：切帧后 `noMesh` 是否突然抬升并在若干秒内回落；
+- 若稳态 `noMesh` 也维持高位，则问题在编译吞吐，不在切帧。
 
 ## 阻塞记录
 
