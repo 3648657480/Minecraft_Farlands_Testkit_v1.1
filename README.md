@@ -1,5 +1,4 @@
-﻿# FarLands G1
-
+# Minecraft_Farlands_Testkit_v1.1
 > [中文说明](README.zh-CN.md) | **English**
 > Version: see repo-root `VERSION` (the single authority)
 
@@ -58,7 +57,7 @@ rewrites them in place on your machine.
 ## Download (recommended - one file, no build needed)
 
 Grab the **latest** bundle `FarLands-G1-<version>.zip` from
-[Releases](https://github.com/3648657480/Minecraft_Farlands_Testkit/releases). **One download, it contains**:
+[Releases](https://github.com/3648657480/Minecraft_Farlands_Testkit_v1.1/releases). **One download, it contains**:
 
 - `patcher-cli-<version>.jar` - the command-line patcher for your own client jar
 - `farlands-g1-mod-<version>.jar` - the Fabric mod

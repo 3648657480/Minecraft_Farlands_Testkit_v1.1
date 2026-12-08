@@ -1,5 +1,4 @@
-﻿# FarLands G1
-
+# Minecraft_Farlands_Testkit_v1.1
 > **中文** | [English](README.md)
 > 版本：见仓库根目录 `VERSION`（唯一权威）
 
@@ -46,7 +45,7 @@
 
 ## 下载（推荐，一次搞定，无需编译）
 
-从 [Releases](https://github.com/3648657480/Minecraft_Farlands_Testkit/releases) 下载**最新版分发包**
+从 [Releases](https://github.com/3648657480/Minecraft_Farlands_Testkit_v1.1/releases) 下载**最新版分发包**
 `FarLands-G1-<版本>.zip`。**一个文件，解压即含**：
 
 - `patcher-cli-<版本>.jar` —— 给你自己的客户端 jar 打补丁的命令行工具
