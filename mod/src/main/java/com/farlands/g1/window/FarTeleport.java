@@ -13,6 +13,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.Ticket;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.TicketStorage;
 import net.minecraft.world.phys.Vec3;
 
@@ -106,6 +107,12 @@ public final class FarTeleport {
     public boolean tick() {
         if (level.getServer().getTickCount() - startedTick >= MAX_TICKS
                 || System.nanoTime() - started >= MAX_NANOS) {
+            if (staged) {
+                var tickets = activeTickets();
+                LogUtils.getLogger().warn("[Frame] tp-staged-timeout-v1 ticketColumns={} sample={}",
+                        tickets.size(), tickets.entrySet().stream().limit(8)
+                                .map(entry -> ChunkPos.unpack(entry.getKey()) + "=" + entry.getValue()).toList());
+            }
             return reject("timed out waiting for " + reason);
         }
         try {
