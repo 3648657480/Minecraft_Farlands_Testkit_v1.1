@@ -43,6 +43,7 @@
         "ServerLevelSendMixin",
         "ServerTickMixin",
         "MovingOriginTickMixin",
+        "ServerCommonPacketListenerFrameFlushMixin",
         "MinecraftServerBootTimingMixin",
         "PlayerChunkSenderLoadStatsMixin",
         "EntityStorageFrameMixin",
