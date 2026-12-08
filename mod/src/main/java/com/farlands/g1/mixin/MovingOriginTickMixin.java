@@ -456,6 +456,8 @@ public class MovingOriginTickMixin implements FrameCoordinates.Access, FrameSwit
                 player.connection.send(packet, future -> {
                     if (!future.isSuccess()) {
                         FARLANDS_MOVING_ORIGIN_LOGGER.error("[Frame] send failed epoch={}", epoch, future.cause());
+                    } else {
+                        FARLANDS_MOVING_ORIGIN_LOGGER.info("[Frame] frame-write-v1 epoch={} origin={}", epoch, origin);
                     }
                 });
             } catch (RuntimeException e) {
