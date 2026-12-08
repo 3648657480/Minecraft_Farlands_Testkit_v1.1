@@ -1,6 +1,7 @@
 package com.farlands.g1.mixin;
 
 import com.farlands.g1.client.ClientFrameLevel;
+import com.farlands.g1.client.MeshProbe;
 import java.util.Arrays;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.level.chunk.DataLayer;
@@ -15,8 +16,15 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
 
 @Mixin(LayerLightSectionStorage.class)
-abstract class ClientQueuedLightMixin {
+abstract class ClientQueuedLightMixin implements MeshProbe.PublishedStorage {
     @Shadow @Final protected LightChunkGetter chunkSource;
+    @Shadow protected abstract DataLayer getDataLayer(long key, boolean updating);
+
+    @Override
+    public DataLayer farlands$publishedLayer(long key) {
+        // getDataLayerData also consults queuedSections, which meshes cannot see.
+        return getDataLayer(key, false);
+    }
 
     @Redirect(method = "markNewInconsistencies", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/world/level/lighting/DataLayerStorageMap;setLayer(JLnet/minecraft/world/level/chunk/DataLayer;)V"))

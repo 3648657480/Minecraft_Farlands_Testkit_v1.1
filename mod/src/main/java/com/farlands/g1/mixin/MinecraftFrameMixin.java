@@ -4,6 +4,7 @@ import com.farlands.g1.client.ClientFrameSwitch;
 import com.farlands.g1.client.ClientFrameLevel;
 import com.farlands.g1.client.ChunkTiming;
 import com.farlands.g1.client.LightRingProbe;
+import com.farlands.g1.client.MeshProbe;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.PacketProcessor;
 import org.spongepowered.asm.mixin.Mixin;
@@ -23,6 +24,11 @@ public abstract class MinecraftFrameMixin {
     private void farlands$endChunkTiming(boolean tick, CallbackInfo ci) {
         ChunkTiming.endFrame();
         if (LightRingProbe.ENABLED) LightRingProbe.flushReceiveWindow(System.nanoTime());
+        var level = ((Minecraft) (Object) this).level;
+        if (MeshProbe.ENABLED && level != null) {
+            var frame = (ClientFrameLevel) level;
+            frame.farlands$meshProbe().flush(System.nanoTime(), frame.farlands$frame().epoch());
+        }
     }
 
     @Inject(method = "tick()V", at = @At("TAIL"))

@@ -185,7 +185,9 @@ public final class ClientFrameSwitch {
                 // Rebuild world meshes in the new frame without translating render or camera state.
                 ClientRenderShift.reset(minecraft, packet.epoch());
             }
-            frameLevel.farlands$lightMeshDirty().frameSwitched(packet.epoch(), dx, dz, sectionsBefore);
+            var probe = frameLevel.farlands$meshProbe();
+            frameLevel.farlands$lightMeshDirty().frameSwitched(packet.epoch(), dx, dz, sectionsBefore,
+                    probe == null ? null : probe.frameSwitched());
             minecraft.particleEngine.clearParticles();
             minecraft.getSoundManager().stop();
             pending.listener().getConnection().send(

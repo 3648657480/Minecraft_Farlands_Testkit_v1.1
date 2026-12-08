@@ -13,4 +13,5 @@ public interface ClientFrameLevel {
     void farlands$setFrame(State frame);
     void farlands$drainFrameLightUpdates();
     LightMeshDirty farlands$lightMeshDirty();
+    MeshProbe farlands$meshProbe();
 }

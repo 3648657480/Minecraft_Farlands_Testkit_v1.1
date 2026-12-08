@@ -2,6 +2,7 @@ package com.farlands.g1.mixin;
 
 import com.farlands.g1.client.ClientFrameLevel;
 import com.farlands.g1.client.LightMeshDirty;
+import com.farlands.g1.client.MeshProbe;
 import com.farlands.g1.window.FrameCoordinates;
 import java.util.Deque;
 import net.minecraft.client.Minecraft;
@@ -21,6 +22,12 @@ public abstract class ClientLevelFrameMixin implements ClientFrameLevel {
     @Shadow @Final private Deque<Runnable> lightUpdateQueue;
     @Unique private State farlands$clientFrame = State.INITIAL;
     @Unique private final LightMeshDirty farlands$lightMeshDirty = new LightMeshDirty();
+    @Unique private final MeshProbe farlands$meshProbe = MeshProbe.ENABLED ? new MeshProbe() : null;
+
+    @Override
+    public MeshProbe farlands$meshProbe() {
+        return farlands$meshProbe;
+    }
 
     @Override
     public LightMeshDirty farlands$lightMeshDirty() {

@@ -21,16 +21,16 @@ public final class LightMeshDirty {
     private final List<Switch> switches = new ArrayList<>();
     private boolean spreading;
 
-    private record Switch(long epoch, int sectionsBefore) {}
+    private record Switch(long epoch, int sectionsBefore, MeshProbe.Counts counts) {}
 
     public void lightChanged(long key) {
         changedLight.add(key);
     }
 
-    void frameSwitched(long epoch, int dx, int dz, int sectionsBefore) {
+    void frameSwitched(long epoch, int dx, int dz, int sectionsBefore, MeshProbe.Counts counts) {
         shift(changedLight, dx, dz);
         shift(pending, dx, dz);
-        switches.add(new Switch(epoch, sectionsBefore));
+        switches.add(new Switch(epoch, sectionsBefore, counts));
     }
 
     void clear() {
@@ -59,9 +59,11 @@ public final class LightMeshDirty {
         if (pending.isEmpty()) spreading = false;
 
         for (var change : switches) {
-            LOGGER.info("[LightRing] dirty epoch={} marked={} sections={} budget={} sectionsBefore={} candidates={} pending={} switches={} revision=light-mesh-dirty-v1",
+            var counts = change.counts();
+            LOGGER.info("[LightRing] dirty epoch={} marked={} sections={} budget={} sectionsBefore={} candidates={} pending={} switches={} revision=light-mesh-dirty-v1 meshCompiled={} redirty={}",
                     change.epoch(), marked, view == null ? 0 : view.size(), budget, change.sectionsBefore(),
-                    candidates, pending.size(), switches.size());
+                    candidates, pending.size(), switches.size(),
+                    counts == null ? 0 : counts.compiled(), counts == null ? 0 : counts.redirty());
         }
         switches.clear();
     }
