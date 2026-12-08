@@ -284,12 +284,6 @@ public final class FarDebugScreen264 {
             fact(c, F3Text.t("侧车", "Sidecar"),
                 present ? F3Text.t("已有", "present") : F3Text.t("无", "absent"));
         }
-        if (mc.getSingleplayerServer() != null) {
-            var serverLevel = mc.getSingleplayerServer().overworld();
-            var holder = serverLevel.getChunk(mc.player.chunkPosition().x(),
-                mc.player.chunkPosition().z());
-            fact(c, F3Text.t("服务端", "Server"), holder == null ? "absent" : holder.getFullStatus());
-        }
         return c;
     }
 
