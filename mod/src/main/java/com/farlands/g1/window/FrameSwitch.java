@@ -125,7 +125,15 @@ public final class FrameSwitch {
             if (FrameSwitchGate.hasPoiReadInFlight(poi)) {
                 return null;
             }
-            return transaction.execute(level, owner, poi, epoch, deferred, radius, clientApply, nextFrame, publish);
+            var sender = SenderSample.ENABLED && clientApply ? (SenderSample.Access) owner.connection.chunkSender : null;
+            int before = sender == null ? 0 : sender.farlands$pendingChunkCount();
+            long previouslyAdded = sender == null ? 0 : sender.farlands$senderSample().totalAdded();
+            var migration = transaction.execute(level, owner, poi, epoch, deferred, radius, clientApply, nextFrame, publish);
+            if (sender != null && migration != null) {
+                sender.farlands$senderSample().switched(level, epoch, before,
+                        sender.farlands$pendingChunkCount(), previouslyAdded);
+            }
+            return migration;
         }
     }
 

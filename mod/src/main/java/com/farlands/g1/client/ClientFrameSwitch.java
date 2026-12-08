@@ -1,6 +1,7 @@
 package com.farlands.g1.client;
 
 import com.farlands.g1.net.FrameAckPayload;
+import com.farlands.g1.window.SenderSample;
 import com.farlands.g1.net.FrameChangePayload;
 import com.farlands.g1.window.FrameCoordinates;
 import com.farlands.g1.window.FrameSwitch;
@@ -194,6 +195,10 @@ public final class ClientFrameSwitch {
             LOGGER.info("[Frame] resend-plan bulk={} keep={} dropped={} epoch={}",
                     FrameSwitch.ChunkResends.BULK, chunks, dropped, packet.epoch());
             ok = true;
+            if (SenderSample.ENABLED && !farTeleport) {
+                SenderSample.clientApplied(minecraft.getSingleplayerServer(), level.dimension(), packet.epoch(),
+                        chunks, dropped);
+            }
         } catch (ReflectiveOperationException | RuntimeException | Error failure) {
             throw new IllegalStateException("[Frame] client apply failed epoch=" + packet.epoch()
                     + " origin=(" + x + "," + y + "," + z + ")", failure);

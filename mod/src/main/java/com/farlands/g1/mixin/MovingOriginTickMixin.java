@@ -14,6 +14,7 @@ import com.farlands.g1.window.MovingOrigin.Address;
 import com.farlands.g1.window.MovingOrigin.Origin;
 import com.farlands.g1.window.MovingOriginColumnLoader;
 import com.farlands.g1.window.Section;
+import com.farlands.g1.window.SenderSample;
 import com.farlands.g1.window.storage.MovingOriginStorage;
 import com.mojang.datafixers.DataFixer;
 import com.mojang.logging.LogUtils;
@@ -44,7 +45,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(ServerLevel.class)
 public class MovingOriginTickMixin implements FrameCoordinates.Access, FrameSwitch.ResendAccess,
-        com.farlands.g1.window.FarTeleport.Access {
+        SenderSample.EpochAccess, com.farlands.g1.window.FarTeleport.Access {
     @Unique private static final boolean FARLANDS_TP_TICK_TAIL =
             Boolean.parseBoolean(System.getProperty("farlands.tp.tickTail", "false"));
     @Unique private com.farlands.g1.window.FarTeleport farlands$pendingTeleport;
@@ -160,6 +161,10 @@ public class MovingOriginTickMixin implements FrameCoordinates.Access, FrameSwit
         }
         FARLANDS_MOVING_ORIGIN_LOGGER.info("[Frame] entity-save-v1 startup dimension={} section={} perf=frame-diagnostics-v1 save=zero-frame-v1 load=lookahead-v1 tp=tp-far-v1 loadDriver=tick-v2 prefetchLoginGate=v1 loadColumns={}",
                 dimension.identifier(), farlands$runtimeFrame.sectionOrigin(), FARLANDS_LOAD_COLUMNS);
+        if (SenderSample.ENABLED) {
+            FARLANDS_MOVING_ORIGIN_LOGGER.info("[SwitchCorr] version=sender-sample-v1 dimension={} sampleEvery=64",
+                    dimension.identifier());
+        }
         return target.getFixerUpper();
     }
 
@@ -208,6 +213,11 @@ public class MovingOriginTickMixin implements FrameCoordinates.Access, FrameSwit
         return farlands$runtimeFrame;
     }
 
+    @Override
+    public long farlands$senderSampleEpoch() {
+        return farlands$frameEpoch;
+    }
+
     @Unique
     private void farlands$publishFrame(FrameCoordinates frame, long epoch) {
         farlands$frameEpoch = epoch;
@@ -251,6 +261,9 @@ public class MovingOriginTickMixin implements FrameCoordinates.Access, FrameSwit
 
         for (ServerPlayer player : level.players()) {
             if (server.isSingleplayerOwner(player.nameAndId())) {
+                if (SenderSample.ENABLED) {
+                    farlands$sampleSender(level, player, server.getTickCount());
+                }
                 int radius = Math.max(FARLANDS_MIN_WINDOW_RADIUS, server.getPlayerList().getViewDistance() + Integer.getInteger("farlands.window.margin", 8));
                 if (FARLANDS_CLEAN_SWITCH) {
                     if (FARLANDS_CLIENT_APPLY && (farlands$chunkResends == null
@@ -283,6 +296,14 @@ public class MovingOriginTickMixin implements FrameCoordinates.Access, FrameSwit
         }
         farlands$clearColumnLoader(level);
         farlands$chunkResends = null;
+    }
+
+    @Unique
+    private void farlands$sampleSender(ServerLevel level, ServerPlayer player, int tick) {
+        var sender = player.connection.chunkSender;
+        var sample = (SenderSample.Access) sender;
+        int sent = ((LoadingWindow.SendStats) sender).farlands$chunksSentAt(tick - 1);
+        sample.farlands$senderSample().tick(level, tick, farlands$frameEpoch, sample.farlands$pendingChunkCount(), sent);
     }
 
     @Unique

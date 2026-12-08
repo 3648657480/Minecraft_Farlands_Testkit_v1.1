@@ -1,6 +1,7 @@
 package com.farlands.g1.mixin;
 
 import com.farlands.g1.window.LoadingWindow;
+import com.farlands.g1.window.SenderSample;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.mojang.logging.LogUtils;
 import it.unimi.dsi.fastutil.longs.LongSet;
@@ -18,7 +19,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(PlayerChunkSender.class)
-abstract class PlayerChunkSenderLoadStatsMixin implements LoadingWindow.SendStats {
+abstract class PlayerChunkSenderLoadStatsMixin implements LoadingWindow.SendStats, SenderSample.Access {
     @Unique private static final boolean FARLANDS_PACE_LOCAL_CHUNKS =
         Boolean.getBoolean("farlands.worldgen.paceLocalChunks");
 
@@ -52,9 +53,25 @@ abstract class PlayerChunkSenderLoadStatsMixin implements LoadingWindow.SendStat
     @Unique private boolean farlands$canTrySend;
     @Unique private long farlands$deliveryWindowStart;
 
-    @Inject(method = "markChunkPendingToSend", at = @At("RETURN"))
-    private void farlands$countReadyMark(LevelChunk chunk, CallbackInfo ci) {
+    @Unique private SenderSample farlands$senderSample;
+
+    @Override
+    public SenderSample farlands$senderSample() {
+        if (farlands$senderSample == null) farlands$senderSample = new SenderSample();
+        return farlands$senderSample;
+    }
+
+    @Override
+    public int farlands$pendingChunkCount() {
+        return pendingChunks.size();
+    }
+
+    @ModifyExpressionValue(method = "markChunkPendingToSend", at = @At(value = "INVOKE",
+            target = "Lit/unimi/dsi/fastutil/longs/LongSet;add(J)Z"))
+    private boolean farlands$countReadyMark(boolean added, LevelChunk chunk) {
         if (FARLANDS_DELIVERY_TIMING) farlands$marked++;
+        if (SenderSample.ENABLED) farlands$senderSample().mark(chunk, added);
+        return added;
     }
 
     @Inject(method = "sendNextChunks", at = @At("HEAD"))
