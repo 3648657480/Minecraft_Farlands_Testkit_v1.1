@@ -308,6 +308,14 @@ public final class ClientRenderShift {
         }
     }
 
+    static boolean hasPendingCompile(RenderSection section) {
+        try {
+            return pending(COMPILE.get(section));
+        } catch (IllegalAccessException failure) {
+            throw new IllegalStateException("Cannot read render section compile task", failure);
+        }
+    }
+
     private static boolean pending(Object task) throws IllegalAccessException {
         return task != null && !((AtomicBoolean) ClientFrameSwitch.field(task.getClass().getSuperclass(),
                 "isCompleted").get(task)).get()

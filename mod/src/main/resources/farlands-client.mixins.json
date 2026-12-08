@@ -28,7 +28,8 @@
         "ClientTeleportProbeMixin",
         "FarDebugLinesMixin",
         "FarDebugScreenMixin",
-        "FarCopyKeyMixin"
+        "FarCopyKeyMixin",
+        "RingDumpKeyMixin"
     ],
     "injectors": { "defaultRequire": 1 }
 }
