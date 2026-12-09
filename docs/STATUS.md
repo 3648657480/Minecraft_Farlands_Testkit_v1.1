@@ -1011,3 +1011,11 @@
 - 67.6 JDK 25 `gradlew.bat :mod:build` 成功。覆盖安装至 `26.3-A FarLands/mods/farlands-g1-mod-1.0.3.jar`。构建、开启组运行及安装件 SHA-256 均为 `0F48F6D17F5271CDE289212014D5F891DCFCD691DE6BF934FB244642322D82C0`。旧件备份为 `farlands-g1-mod-1.0.3.jar.before-67`，其 SHA-256 及配套 fork SHA-256 与开工时一致。
 - 67.7 同 JAR 帧率复核。种子 1729、24/20、未录屏，两组同点起飞，均在 X=−1780.70 保存退出。关闭 → 开启，整段 319 个窗口的峰值 904 → 854。中段中心区块 X ∈ [−110, −20] 的峰值 37 → 33，中位 5 → 3，窗口帧均值的平均 5.10 → 3.18，峰值低于 10 的窗为 184/254 → 206/253。该中段的 22 个约 2 秒窗口中，帧数中位为 232.5 → 230.0，约 116 → 115 FPS。同期两组都存在大量缺列（`noChunk` 为 1641–1810 和 1653–1831），固定位置截图朝前缺少地形，因此这组结果只能评价有数据的段。峰值目标 <10 未达成。证据见 `build/audit67/off-cruise-only/console.log` 与 `build/audit67/on-cruise-only/console.log`。
 - 67.8 日志。每 20 个地形提取帧输出 `[Precompile] frames=N visibleMeshlessMax=… avg=…`。预编译调度输出 `[Precompile] marked=… skipped=… queue=…`，`queue` 是扫描前的待编队列大小，`skipped` 是扫描中落在边界带却未被标记的候选数。队列用尽本轮额度时不枚举边界带。若仍有空窗，按进视锥、原版提取、编译完成和上传分段计时；若延迟集中在入队前，保持 20 tick 与 32 段上限，按飞行与转向预测的入视顺序调整优先级。
+
+## 暗圈悬案 · 68（paused）
+
+- **paused**。边界：不再追加探针。已排除“缺块 / 缺光 / 视野内缺网格”三类，实测稳态 `darkMesh=0`、`noChunk=0`、可见缺网格中位数 3–5；唯一稳定线索是“一开始录屏就消失”（观测扰动）。
+- 已落地的相关修复：切帧保留渲染网格（`kept=sections`、`recreated=0`）、切帧确认前不再触发旧坐标重发、视锥边缘限额预编译（峰值 37→33）、网格自愈扫描、切帧整批重发默认关闭。用户判断可能已顺手修好。
+- 2026-12-10 起临时开启的探针恢复默认关闭：`farlands.perf.lightRing=false`、`farlands.perf.senderSample=false`；修复项 `farlands.perf.sectionPrecompile=true` 与自愈扫描保留。
+- 重启条件：能提供**不降低帧率的现场证据**（手机拍屏或外部采集），或用户再次稳定复现。复现时先取 `[RingDump]`/`[RingAuto]`，再按 F3+A 判断是否仍为 stale mesh。
+- 产物：安装件 SHA-256 `E1A6F9B5ACCBA61D815F97544092D61DB298FE067D1944FAF62BE3489C9E1644`。

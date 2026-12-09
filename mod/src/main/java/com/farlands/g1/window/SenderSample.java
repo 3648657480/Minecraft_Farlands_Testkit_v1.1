@@ -21,7 +21,7 @@ public final class SenderSample {
     // Temporarily default-on for the 2026-12-08 switch-correlation flight; set
     // -Dfarlands.perf.senderSample=false to silence it again.
     public static final boolean ENABLED =
-            Boolean.parseBoolean(System.getProperty("farlands.perf.senderSample", "true"));
+            Boolean.parseBoolean(System.getProperty("farlands.perf.senderSample", "false"));
 
     public interface Access {
         SenderSample farlands$senderSample();
