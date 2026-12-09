@@ -7,7 +7,6 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongList;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import java.lang.reflect.Field;
-import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Future;
@@ -19,6 +18,7 @@ import net.minecraft.client.RotatingSectionStorage;
 import net.minecraft.client.SectionUpdateTracker;
 import net.minecraft.client.renderer.SectionOcclusionGraph;
 import net.minecraft.client.renderer.chunk.SectionRenderDispatcher.RenderSection;
+import net.minecraft.client.renderer.chunk.SectionRenderDispatcher.RenderSection.SectionTask;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.world.level.ChunkPos;
@@ -39,7 +39,8 @@ public final class ClientRenderShift {
     private static final Field DIRTY_NODE = ClientFrameSwitch.field(SectionUpdateTracker.SectionDirtyState.class, "sectionNode");
     private static final Field RING_NODES = ClientFrameSwitch.field(RotatingSectionStorage.class, "nodes");
     private static final Field RING_CENTER = ClientFrameSwitch.field(RotatingSectionStorage.class, "centerSectionPos");
-    private static final Method CANCEL_TASKS = cancelTasksMethod();
+    private static final Field TASK_COMPLETED = ClientFrameSwitch.field(SectionTask.class, "isCompleted");
+    private static final Field TASK_CANCELLED = ClientFrameSwitch.field(SectionTask.class, "isCancelled");
 
     private ClientRenderShift() {}
 
@@ -87,8 +88,8 @@ public final class ClientRenderShift {
         var graph = renderer.sectionOcclusionGraph();
         var lock = ((Workers) dispatcher).farlands$frameGate().writeLock();
         lock.lock();
-        int rebuilt = 0;
-        boolean resetGraph = false;
+        int recreated = 0;
+        int reDirtied = 0;
         List<ChunkPos> dropped;
         try {
             awaitGraph(graph);
@@ -111,14 +112,18 @@ public final class ClientRenderShift {
             var resort = new ArrayList<RenderSection>();
             for (var value : allValues(renderRing)) {
                 var section = (RenderSection) value;
-                boolean recompile = pending(COMPILE.get(section));
-                boolean reSort = pending(RESORT.get(section));
-                CANCEL_TASKS.invoke(section);
-
                 long key = sectionKey(section.getSectionNode(), dx, dz);
                 boolean lostColumn = droppedKeys.contains(ChunkPos.fromSectionNode(key));
+                boolean recompile = false;
+                boolean reSort = false;
                 if (lostColumn) {
                     section.reset();
+                    recreated++;
+                } else {
+                    // The installed mesh and completed compile belong to this same world section.
+                    // Pending tasks may still hold an old-frame region or camera position.
+                    recompile = cancelPending(section, COMPILE);
+                    reSort = cancelPending(section, RESORT);
                 }
                 var origin = (BlockPos.MutableBlockPos) section.getRenderOrigin();
                 origin.set(Math.toIntExact(origin.getX() + bx), origin.getY(), Math.toIntExact(origin.getZ() + bz));
@@ -126,9 +131,9 @@ public final class ClientRenderShift {
                 SECTION_NODE.setLong(section, key);
                 if (recompile || lostColumn) {
                     tracker.setDirty(SectionPos.x(key), SectionPos.y(key), SectionPos.z(key), false);
-                    rebuilt++;
+                    reDirtied++;
                 }
-                if (reSort && !lostColumn) {
+                if (reSort) {
                     resort.add(section);
                 }
             }
@@ -138,8 +143,10 @@ public final class ClientRenderShift {
             try {
                 shiftGraph(graph, dx, dz, (int) bx, (int) bz, droppedKeys);
             } catch (GraphFieldWriteFailure failure) {
-                resetGraph = true;
-                return dropped;
+                // The coordinate caches have already shifted. Rebuild visibility over the
+                // existing ViewArea instead of releasing its meshes and dispatcher.
+                graph.waitAndReset(view);
+                ((AtomicBoolean) read(graph, "needsFrustumUpdate")).set(true);
             }
             var lastSort = (BlockPos) read(renderer, "lastTranslucentSortBlockPos");
             if (lastSort != null) {
@@ -155,24 +162,21 @@ public final class ClientRenderShift {
             resort.forEach(RenderSection::resortTransparency);
         } finally {
             lock.unlock();
-            if (resetGraph) {
-                reset(minecraft, epoch);
-            }
         }
-        log(minecraft, epoch, view.size(), rebuilt, start);
+        log(minecraft, epoch, view.size(), view.size() - recreated, recreated, 0, reDirtied, start);
         return dropped;
     }
 
     static void reset(Minecraft minecraft, long epoch) {
         long start = System.nanoTime();
         var renderer = minecraft.levelRenderer;
-        int rebuilt = renderer.viewArea() == null ? 0 : renderer.viewArea().size();
+        int dropped = renderer.viewArea() == null ? 0 : renderer.viewArea().size();
         renderer.resetLevelRenderData();
         minecraft.levelExtractor.allChanged();
         if (minecraft.level != null) {
             ((ClientFrameLevel) minecraft.level).farlands$lightMeshDirty().clear();
         }
-        log(minecraft, epoch, 0, rebuilt, start);
+        log(minecraft, epoch, dropped, 0, 0, dropped, 0, start);
     }
 
     @FunctionalInterface
@@ -316,11 +320,17 @@ public final class ClientRenderShift {
         }
     }
 
+    private static boolean cancelPending(RenderSection section, Field field) throws IllegalAccessException {
+        var task = (SectionTask) field.get(section);
+        if (!pending(task)) return false;
+        task.cancel();
+        field.set(section, null);
+        return true;
+    }
+
     private static boolean pending(Object task) throws IllegalAccessException {
-        return task != null && !((AtomicBoolean) ClientFrameSwitch.field(task.getClass().getSuperclass(),
-                "isCompleted").get(task)).get()
-                && !((AtomicBoolean) ClientFrameSwitch.field(task.getClass().getSuperclass(),
-                "isCancelled").get(task)).get();
+        return task != null && !((AtomicBoolean) TASK_COMPLETED.get(task)).get()
+                && !((AtomicBoolean) TASK_CANCELLED.get(task)).get();
     }
 
     private static long sectionKey(long key, int dx, int dz) {
@@ -356,21 +366,12 @@ public final class ClientRenderShift {
         }
     }
 
-    private static Method cancelTasksMethod() {
-        try {
-            var method = RenderSection.class.getDeclaredMethod("cancelTasks");
-            method.setAccessible(true);
-            return method;
-        } catch (NoSuchMethodException failure) {
-            throw new ExceptionInInitializerError(failure);
-        }
-    }
-
-    private static void log(Minecraft minecraft, long epoch, int sections, int rebuilt, long start) {
+    private static void log(Minecraft minecraft, long epoch, int sections, int kept, int recreated, int dropped,
+                            int reDirtied, long start) {
         LogUtils.getLogger().info("[Frame] render shift epoch={} sections={} rebuilt={} ms={}",
-                epoch, sections, rebuilt, (System.nanoTime() - start) / 1_000_000);
+                epoch, sections - dropped, reDirtied + dropped, (System.nanoTime() - start) / 1_000_000);
         if (minecraft.level instanceof ClientFrameLevel frame) {
-            frame.farlands$ringAuto().frameSwitched(epoch, sections, rebuilt);
+            frame.farlands$ringAuto().frameSwitched(epoch, sections, kept, recreated, dropped, reDirtied);
         }
     }
 }

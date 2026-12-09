@@ -46,11 +46,12 @@ public final class RingAuto {
                 now, epoch, survey.surface, survey.noMesh, survey.darkMesh, survey.okMesh, compileQueue);
     }
 
-    void frameSwitched(long epoch, int sections, int reDirtied) {
+    void frameSwitched(long epoch, int sections, int kept, int recreated, int dropped, int reDirtied) {
         switched = true;
         switchNanos = System.nanoTime();
         previousPlayer = null;
-        LOGGER.info("[RingAuto] switch epoch={} sections={} reDirtied={}", epoch, sections, reDirtied);
+        LOGGER.info("[RingAuto] switch epoch={} sections={} kept={} recreated={} dropped={} reDirtied={}",
+                epoch, sections, kept, recreated, dropped, reDirtied);
     }
 
     private static int compileQueueSize(Minecraft minecraft) {
