@@ -15,4 +15,5 @@ public interface ClientFrameLevel {
     LightMeshDirty farlands$lightMeshDirty();
     MeshProbe farlands$meshProbe();
     RingAuto farlands$ringAuto();
+    MeshAudit farlands$meshAudit();
 }

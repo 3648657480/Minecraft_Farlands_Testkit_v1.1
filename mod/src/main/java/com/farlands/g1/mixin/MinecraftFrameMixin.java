@@ -32,11 +32,13 @@ public abstract class MinecraftFrameMixin {
     }
 
     @Inject(method = "tick()V", at = @At("TAIL"))
-    private void farlands$sampleClientProbes(CallbackInfo ci) {
+    private void farlands$tickClientMeshes(CallbackInfo ci) {
         var minecraft = (Minecraft) (Object) this;
         if (LightRingProbe.ENABLED) LightRingProbe.clientTick(minecraft);
         if (minecraft.level instanceof ClientFrameLevel frame) {
-            frame.farlands$ringAuto().tick(minecraft, frame.farlands$frame().epoch());
+            long epoch = frame.farlands$frame().epoch();
+            frame.farlands$meshAudit().tick(minecraft, epoch);
+            frame.farlands$ringAuto().tick(minecraft, epoch);
         }
     }
 

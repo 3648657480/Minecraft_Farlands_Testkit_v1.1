@@ -54,7 +54,7 @@ public final class RingAuto {
                 epoch, sections, kept, recreated, dropped, reDirtied);
     }
 
-    private static int compileQueueSize(Minecraft minecraft) {
+    static int compileQueueSize(Minecraft minecraft) {
         var dispatcher = minecraft.levelRenderer.sectionRenderDispatcher();
         if (dispatcher == null) return -1;
         try {

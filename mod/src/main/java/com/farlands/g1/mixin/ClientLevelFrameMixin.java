@@ -2,6 +2,7 @@ package com.farlands.g1.mixin;
 
 import com.farlands.g1.client.ClientFrameLevel;
 import com.farlands.g1.client.LightMeshDirty;
+import com.farlands.g1.client.MeshAudit;
 import com.farlands.g1.client.MeshProbe;
 import com.farlands.g1.client.RingAuto;
 import com.farlands.g1.window.FrameCoordinates;
@@ -25,6 +26,12 @@ public abstract class ClientLevelFrameMixin implements ClientFrameLevel {
     @Unique private final LightMeshDirty farlands$lightMeshDirty = new LightMeshDirty();
     @Unique private final MeshProbe farlands$meshProbe = MeshProbe.ENABLED ? new MeshProbe() : null;
     @Unique private final RingAuto farlands$ringAuto = new RingAuto();
+    @Unique private final MeshAudit farlands$meshAudit = new MeshAudit();
+
+    @Override
+    public MeshAudit farlands$meshAudit() {
+        return farlands$meshAudit;
+    }
 
     @Override
     public RingAuto farlands$ringAuto() {

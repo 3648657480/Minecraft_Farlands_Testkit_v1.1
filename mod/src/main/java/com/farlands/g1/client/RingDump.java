@@ -150,7 +150,7 @@ public final class RingDump {
         }
     }
 
-    private static SectionUpdateTracker tracker(Minecraft minecraft) {
+    static SectionUpdateTracker tracker(Minecraft minecraft) {
         try {
             return (SectionUpdateTracker) TRACKER.get(minecraft.levelExtractor);
         } catch (IllegalAccessException failure) {
