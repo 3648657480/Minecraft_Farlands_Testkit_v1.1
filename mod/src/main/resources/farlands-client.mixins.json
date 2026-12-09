@@ -10,6 +10,7 @@
         "ClientQueuedLightMixin",
         "MinecraftFrameMixin",
         "LevelRendererFrameMixin",
+        "LevelExtractorPrecompileMixin",
         "SectionRenderDispatcherFrameMixin",
         "SectionCompilerMeshProbeMixin",
         "RenderSectionRegionMeshAccessor",

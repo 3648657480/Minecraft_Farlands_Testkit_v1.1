@@ -5,6 +5,7 @@ import com.farlands.g1.client.LightMeshDirty;
 import com.farlands.g1.client.MeshAudit;
 import com.farlands.g1.client.MeshProbe;
 import com.farlands.g1.client.RingAuto;
+import com.farlands.g1.client.SectionPrecompile;
 import com.farlands.g1.window.FrameCoordinates;
 import java.util.Deque;
 import net.minecraft.client.Minecraft;
@@ -27,6 +28,12 @@ public abstract class ClientLevelFrameMixin implements ClientFrameLevel {
     @Unique private final MeshProbe farlands$meshProbe = MeshProbe.ENABLED ? new MeshProbe() : null;
     @Unique private final RingAuto farlands$ringAuto = new RingAuto();
     @Unique private final MeshAudit farlands$meshAudit = new MeshAudit();
+    @Unique private final SectionPrecompile farlands$sectionPrecompile = new SectionPrecompile();
+
+    @Override
+    public SectionPrecompile farlands$sectionPrecompile() {
+        return farlands$sectionPrecompile;
+    }
 
     @Override
     public MeshAudit farlands$meshAudit() {

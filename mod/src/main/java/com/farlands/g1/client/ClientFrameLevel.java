@@ -16,4 +16,5 @@ public interface ClientFrameLevel {
     MeshProbe farlands$meshProbe();
     RingAuto farlands$ringAuto();
     MeshAudit farlands$meshAudit();
+    SectionPrecompile farlands$sectionPrecompile();
 }

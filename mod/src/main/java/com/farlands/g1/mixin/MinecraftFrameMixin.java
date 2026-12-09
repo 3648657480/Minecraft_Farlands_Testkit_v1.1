@@ -39,6 +39,7 @@ public abstract class MinecraftFrameMixin {
             long epoch = frame.farlands$frame().epoch();
             frame.farlands$meshAudit().tick(minecraft, epoch);
             frame.farlands$ringAuto().tick(minecraft, epoch);
+            frame.farlands$sectionPrecompile().tick();
         }
     }
 
