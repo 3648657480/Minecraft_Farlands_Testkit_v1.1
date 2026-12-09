@@ -48,6 +48,8 @@ public final class RingAuto {
         LOGGER.info("[RingAuto] verdict noChunk>0? {} noMesh>0? {} darkMesh>0? {} main={}",
                 survey.noChunk > 0, survey.noMesh > 0, survey.darkMesh > 0,
                 verdict(survey.noChunk, survey.noMesh, survey.darkMesh));
+        LOGGER.info("[RingAuto] meshless inView={} notInView={}",
+                survey.meshlessInView, survey.noMesh - survey.meshlessInView);
     }
 
     private static String verdict(int noChunk, int noMesh, int darkMesh) {
@@ -56,12 +58,13 @@ public final class RingAuto {
         return noMesh >= darkMesh ? "mesh" : "light";
     }
 
-    void frameSwitched(long epoch, int sections, int kept, int recreated, int dropped, int reDirtied) {
+    void frameSwitched(long epoch, int sections, int kept, int recreated, int dropped, int reDirtied,
+                       int keptCompiled) {
         switched = true;
         switchNanos = System.nanoTime();
         previousPlayer = null;
-        LOGGER.info("[RingAuto] switch epoch={} sections={} kept={} recreated={} dropped={} reDirtied={}",
-                epoch, sections, kept, recreated, dropped, reDirtied);
+        LOGGER.info("[RingAuto] switch epoch={} sections={} kept={} recreated={} dropped={} reDirtied={} keptCompiled={} keptUncompiled={}",
+                epoch, sections, kept, recreated, dropped, reDirtied, keptCompiled, kept - keptCompiled);
     }
 
     static int compileQueueSize(Minecraft minecraft) {

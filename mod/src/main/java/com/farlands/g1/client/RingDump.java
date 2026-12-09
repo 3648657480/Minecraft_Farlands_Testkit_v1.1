@@ -112,8 +112,9 @@ public final class RingDump {
                         || (survey.render != null && ClientRenderShift.hasPendingCompile(survey.render));
                 var x = origin.x().add(BigInteger.valueOf(column.x()));
                 var z = origin.z().add(BigInteger.valueOf(column.z()));
-                LOGGER.info("[RingDump] column=({},{}) surfaceY={} section={} hasMesh={} sky={} block={} dirty={}",
-                        x, z, survey.surfaceY, xyz(x, sectionY, z), survey.hasMesh, survey.sky, survey.blockLight, dirty);
+                LOGGER.info("[RingDump] column=({},{}) surfaceY={} section={} hasMesh={} inView={} sky={} block={} dirty={}",
+                        x, z, survey.surfaceY, xyz(x, sectionY, z), survey.hasMesh, survey.inView,
+                        survey.sky, survey.blockLight, dirty);
                 logged++;
             }
         }
@@ -127,11 +128,13 @@ public final class RingDump {
         private RenderSection render;
         private int surfaceY;
         private boolean hasMesh;
+        private boolean inView;
         private int sky;
         private int blockLight;
         int surface;
         int noChunk;
         int noMesh;
+        int meshlessInView;
         int darkMesh;
         int okMesh;
         int clientChunks;
@@ -147,7 +150,8 @@ public final class RingDump {
             block.set(SectionPos.sectionToBlockCoord(x, COLUMN_CENTER), surfaceY,
                     SectionPos.sectionToBlockCoord(z, COLUMN_CENTER));
             render = view.getRenderSectionAt(block);
-            hasMesh = render != null && render.getSectionMesh() != CompiledSectionMesh.UNCOMPILED;
+            inView = render != null && render.getSectionNode() == SectionPos.asLong(block);
+            hasMesh = inView && render.getSectionMesh() != CompiledSectionMesh.UNCOMPILED;
 
             // Read the light incident on the top face, above the potentially opaque surface block.
             block.setY(surfaceY + 1);
@@ -157,6 +161,7 @@ public final class RingDump {
                 surface++;
                 if (!hasMesh) {
                     noMesh++;
+                    if (inView) meshlessInView++;
                 } else if (sky > 0) {
                     okMesh++;
                 } else if (blockLight == 0) {

@@ -17,6 +17,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.RotatingSectionStorage;
 import net.minecraft.client.SectionUpdateTracker;
 import net.minecraft.client.renderer.SectionOcclusionGraph;
+import net.minecraft.client.renderer.chunk.CompiledSectionMesh;
 import net.minecraft.client.renderer.chunk.SectionRenderDispatcher.RenderSection;
 import net.minecraft.client.renderer.chunk.SectionRenderDispatcher.RenderSection.SectionTask;
 import net.minecraft.core.BlockPos;
@@ -38,6 +39,7 @@ public final class ClientRenderShift {
     private static final Field RESORT = ClientFrameSwitch.field(RenderSection.class, "lastResortTransparencyTask");
     private static final Field DIRTY_NODE = ClientFrameSwitch.field(SectionUpdateTracker.SectionDirtyState.class, "sectionNode");
     private static final Field RING_NODES = ClientFrameSwitch.field(RotatingSectionStorage.class, "nodes");
+    private static final Field RING_VALUE = ClientFrameSwitch.field(RING_NODES.getType().getComponentType(), "value");
     private static final Field RING_CENTER = ClientFrameSwitch.field(RotatingSectionStorage.class, "centerSectionPos");
     private static final Field TASK_COMPLETED = ClientFrameSwitch.field(SectionTask.class, "isCompleted");
     private static final Field TASK_CANCELLED = ClientFrameSwitch.field(SectionTask.class, "isCancelled");
@@ -90,6 +92,8 @@ public final class ClientRenderShift {
         lock.lock();
         int recreated = 0;
         int reDirtied = 0;
+        int keptCompiled = 0;
+        ShiftAudit audit;
         List<ChunkPos> dropped;
         try {
             awaitGraph(graph);
@@ -120,6 +124,9 @@ public final class ClientRenderShift {
                     section.reset();
                     recreated++;
                 } else {
+                    if (section.getSectionMesh() != CompiledSectionMesh.UNCOMPILED) {
+                        keptCompiled++;
+                    }
                     // The installed mesh and completed compile belong to this same world section.
                     // Pending tasks may still hold an old-frame region or camera position.
                     recompile = cancelPending(section, COMPILE);
@@ -160,10 +167,12 @@ public final class ClientRenderShift {
             var cameraPosition = (AtomicReference<?>) read(dispatcher, "cameraPosition");
             dispatcher.setCameraPosition(((net.minecraft.world.phys.Vec3) cameraPosition.get()).add(bx, 0, bz));
             resort.forEach(RenderSection::resortTransparency);
+            audit = audit(renderRing);
         } finally {
             lock.unlock();
         }
-        log(minecraft, epoch, view.size(), view.size() - recreated, recreated, 0, reDirtied, start);
+        log(minecraft, epoch, view.size(), view.size() - recreated, recreated, 0, reDirtied, keptCompiled, start);
+        audit.log(epoch);
         return dropped;
     }
 
@@ -176,7 +185,7 @@ public final class ClientRenderShift {
         if (minecraft.level != null) {
             ((ClientFrameLevel) minecraft.level).farlands$lightMeshDirty().clear();
         }
-        log(minecraft, epoch, dropped, 0, 0, dropped, 0, start);
+        log(minecraft, epoch, dropped, 0, 0, dropped, 0, 0, start);
     }
 
     @FunctionalInterface
@@ -189,6 +198,49 @@ public final class ClientRenderShift {
         // 26.3's iterator stops at length - 1. forEach visits the entire backing array.
         ring.forEach(values::add);
         return values;
+    }
+
+    private record ShiftAudit(int sections, int mismatched, int outside, int nullSlots) {
+        void log(long epoch) {
+            LogUtils.getLogger().info("[ShiftAudit] sections={} mismatched={} outside={} nullSlots={} epoch={}",
+                    sections, mismatched, outside, nullSlots, epoch);
+        }
+    }
+
+    private static ShiftAudit audit(RotatingSectionStorage<?> ring) throws IllegalAccessException {
+        var nodes = (Object[]) RING_NODES.get(ring);
+        var center = ring.centerSectionPos();
+        int radius = ring.radius();
+        int width = 2 * radius + 1;
+        int height = ring.height();
+        int minX = center.x() - radius;
+        int minZ = center.z() - radius;
+        int mismatched = 0;
+        int outside = 0;
+        int nullSlots = 0;
+        for (int i = 0; i < nodes.length; i++) {
+            var node = nodes[i];
+            var section = node == null ? null : (RenderSection) RING_VALUE.get(node);
+            if (section == null) {
+                nullSlots++;
+                continue;
+            }
+            // Storage index is (wrapped Z * height + Y offset) * width + wrapped X.
+            int x = minX + Math.floorMod(i % width - minX, width);
+            int y = ring.minY() + i / width % height;
+            int z = minZ + Math.floorMod(i / width / height - minZ, width);
+            long expected = SectionPos.asLong(x, y, z);
+            long actual = section.getSectionNode();
+            if (actual != expected || SectionPos.asLong(section.getRenderOrigin()) != expected) {
+                mismatched++;
+            }
+            if (SectionPos.x(actual) < minX || SectionPos.x(actual) > center.x() + radius
+                    || SectionPos.y(actual) < ring.minY() || SectionPos.y(actual) > ring.maxY()
+                    || SectionPos.z(actual) < minZ || SectionPos.z(actual) > center.z() + radius) {
+                outside++;
+            }
+        }
+        return new ShiftAudit(nodes.length - nullSlots, mismatched, outside, nullSlots);
     }
 
     private static boolean canShift(RotatingSectionStorage<?> ring, int dx, int dz) {
@@ -367,11 +419,11 @@ public final class ClientRenderShift {
     }
 
     private static void log(Minecraft minecraft, long epoch, int sections, int kept, int recreated, int dropped,
-                            int reDirtied, long start) {
+                            int reDirtied, int keptCompiled, long start) {
         LogUtils.getLogger().info("[Frame] render shift epoch={} sections={} rebuilt={} ms={}",
                 epoch, sections - dropped, reDirtied + dropped, (System.nanoTime() - start) / 1_000_000);
         if (minecraft.level instanceof ClientFrameLevel frame) {
-            frame.farlands$ringAuto().frameSwitched(epoch, sections, kept, recreated, dropped, reDirtied);
+            frame.farlands$ringAuto().frameSwitched(epoch, sections, kept, recreated, dropped, reDirtied, keptCompiled);
         }
     }
 }
