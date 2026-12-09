@@ -15,12 +15,13 @@ import net.minecraft.client.renderer.chunk.SectionRenderDispatcher.RenderSection
 import net.minecraft.client.renderer.extract.LevelExtractor;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
+import net.minecraft.server.level.ChunkTrackingView;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.levelgen.Heightmap;
 import org.slf4j.Logger;
 
-/** Read-only snapshot of the loaded columns in the current render window. */
+/** Read-only column survey in the current render window. */
 public final class RingDump {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final int LIMIT = 24;
@@ -54,6 +55,16 @@ public final class RingDump {
         var survey = new Survey(level, view);
         var columns = detail ? new ArrayList<Column>() : null;
         var chunks = level.getChunkSource();
+        int serverX = 0;
+        int serverZ = 0;
+        int serverRadius = 0;
+        if (!detail) {
+            var storage = ClientFrameSwitch.read(chunks, "storage");
+            serverX = (int) ClientFrameSwitch.read(storage, "viewCenterX");
+            serverZ = (int) ClientFrameSwitch.read(storage, "viewCenterZ");
+            serverRadius = (int) ClientFrameSwitch.read(player.connection, "serverChunkRadius");
+            survey.clientChunks = chunks.getLoadedChunksCount();
+        }
         double playerX = player.getX();
         double playerZ = player.getZ();
         for (int dz = -radius; dz <= radius; dz++) {
@@ -63,9 +74,13 @@ public final class RingDump {
                 int x = center.x() + dx;
                 double deltaX = x * 16.0 + COLUMN_CENTER - playerX;
                 double distanceSquared = deltaX * deltaX + deltaZ * deltaZ;
-                if (!detail && distanceSquared < edgeDistanceSquared) continue;
+                if (!detail && !ChunkTrackingView.isInViewDistance(serverX, serverZ, serverRadius, x, z)) continue;
                 var chunk = chunks.getChunk(x, z, false);
-                if (chunk == null || !chunk.hasPrimedHeightmap(Heightmap.Types.WORLD_SURFACE)) continue;
+                if (chunk == null) {
+                    if (!detail) survey.noChunk++;
+                    continue;
+                }
+                if (!chunk.hasPrimedHeightmap(Heightmap.Types.WORLD_SURFACE)) continue;
                 if (detail) {
                     columns.add(new Column(x, z, chunk, distanceSquared));
                 } else {
@@ -115,9 +130,11 @@ public final class RingDump {
         private int sky;
         private int blockLight;
         int surface;
+        int noChunk;
         int noMesh;
         int darkMesh;
         int okMesh;
+        int clientChunks;
 
         private Survey(ClientLevel level, ViewArea view) {
             this.level = level;

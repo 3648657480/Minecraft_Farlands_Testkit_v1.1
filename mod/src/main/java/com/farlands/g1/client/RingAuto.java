@@ -9,7 +9,7 @@ import org.slf4j.Logger;
 /** Client-thread survey state for one level. */
 public final class RingAuto {
     private static final Logger LOGGER = LogUtils.getLogger();
-    private static final int INTERVAL_TICKS = 100;
+    private static final int INTERVAL_TICKS = 50;
     private static final long POST_SWITCH_NANOS = TimeUnit.SECONDS.toNanos(10);
 
     private LocalPlayer previousPlayer;
@@ -42,8 +42,18 @@ public final class RingAuto {
         int compileQueue = compileQueueSize(minecraft);
         var survey = RingDump.scan(minecraft, false);
         if (survey == null) return;
-        LOGGER.info("[RingAuto] t={} epoch={} surface={} noMesh={} darkMesh={} okMesh={} compileQueue={}",
-                now, epoch, survey.surface, survey.noMesh, survey.darkMesh, survey.okMesh, compileQueue);
+        LOGGER.info("[RingAuto] t={} epoch={} surface={} noChunk={} noMesh={} darkMesh={} okMesh={} clientChunks={} compileQueue={}",
+                now, epoch, survey.surface, survey.noChunk, survey.noMesh, survey.darkMesh, survey.okMesh,
+                survey.clientChunks, compileQueue);
+        LOGGER.info("[RingAuto] verdict noChunk>0? {} noMesh>0? {} darkMesh>0? {} main={}",
+                survey.noChunk > 0, survey.noMesh > 0, survey.darkMesh > 0,
+                verdict(survey.noChunk, survey.noMesh, survey.darkMesh));
+    }
+
+    private static String verdict(int noChunk, int noMesh, int darkMesh) {
+        if (noChunk == 0 && noMesh == 0 && darkMesh == 0) return "none";
+        if (noChunk >= noMesh && noChunk >= darkMesh) return "chunk-load";
+        return noMesh >= darkMesh ? "mesh" : "light";
     }
 
     void frameSwitched(long epoch, int sections, int kept, int recreated, int dropped, int reDirtied) {
