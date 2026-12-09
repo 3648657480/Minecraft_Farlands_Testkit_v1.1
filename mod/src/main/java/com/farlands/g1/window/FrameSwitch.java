@@ -238,6 +238,11 @@ public final class FrameSwitch {
         }
     }
 
+    public interface MovementAccess {
+        boolean farlands$awaitingFrameAck();
+        void farlands$expectFrameAck(ServerLevel level, long epoch);
+    }
+
     private static final class TrackingUpdate {
         private static final Method METHOD;
 
@@ -402,6 +407,9 @@ public final class FrameSwitch {
                         chunk, source.getLightEngine(), null, null));
                 ((LoadingWindow.SendStats) owner.connection.chunkSender)
                         .farlands$recordChunkSent(level.getServer().getTickCount());
+                if (SenderSample.ENABLED) {
+                    ((SenderSample.Access) owner.connection.chunkSender).farlands$senderSample().sent(level, chunk, true);
+                }
                 sent++;
             }
             int remaining = pending.size();

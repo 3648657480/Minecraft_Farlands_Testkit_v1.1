@@ -320,6 +320,11 @@ public class MovingOriginTickMixin implements FrameCoordinates.Access, FrameSwit
             return;
         }
         farlands$lastGateTick = tick;
+        var movement = (FrameSwitch.MovementAccess) owner.connection;
+        if (FARLANDS_CLIENT_APPLY && movement.farlands$awaitingFrameAck()) {
+            farlands$deferSwitch("frameAck");
+            return;
+        }
         var reason = new StringBuilder();
         if (!FrameSwitchGate.isQuiet(level, reason)) {
             farlands$deferSwitch(reason.toString());
@@ -347,6 +352,9 @@ public class MovingOriginTickMixin implements FrameCoordinates.Access, FrameSwit
         }
         if (farlands$loadingWindow != null) {
             farlands$loadingWindow.rebase(dx, dz);
+        }
+        if (FARLANDS_CLIENT_APPLY) {
+            movement.farlands$expectFrameAck(level, nextEpoch);
         }
         farlands$sendFrameChange(level, origin, nextEpoch);
         if (FARLANDS_CLIENT_APPLY) {

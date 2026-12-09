@@ -14,6 +14,7 @@ import java.lang.reflect.Method;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Queue;
@@ -201,8 +202,18 @@ public final class ClientFrameSwitch {
                     FrameSwitch.ChunkResends.BULK, chunks, dropped, packet.epoch());
             ok = true;
             if (SenderSample.ENABLED && !farTeleport) {
+                var kept = new HashSet<FrameCoordinates.AbsoluteChunk>();
+                var slots = chunkSlots(read(cache, "storage"));
+                var current = new FrameCoordinates(origin);
+                for (int index = 0; index < slots.length(); index++) {
+                    var chunk = slots.get(index);
+                    if (chunk != null) {
+                        var pos = chunk.getPos();
+                        kept.add(current.absoluteChunk(pos.x(), pos.z()));
+                    }
+                }
                 SenderSample.clientApplied(minecraft.getSingleplayerServer(), level.dimension(), packet.epoch(),
-                        chunks, dropped);
+                        kept, dropped);
             }
         } catch (ReflectiveOperationException | RuntimeException | Error failure) {
             throw new IllegalStateException("[Frame] client apply failed epoch=" + packet.epoch()

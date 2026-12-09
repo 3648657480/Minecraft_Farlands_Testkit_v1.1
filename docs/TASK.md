@@ -1,56 +1,38 @@
-# 本轮任务清单（R13）— 切帧后网格积压（第八批）
+# 本轮任务清单（R13）— 切帧后为什么整片重发（第九批）
 
-> 实测时间序列（2026-12-09）：
-> ```
-> epoch=0  noMesh 269→222→88→17→19→22   compileQueue=0     （稳态）
-> epoch=1  noMesh=309/593                 compileQueue=73    （切帧后）
-> switch epoch=1 sections=57624 reDirtied=0
-> ```
-> 交接判断：切帧后网格缺失从 ~10% 跳到 52%，且 `reDirtied=0` 说明**不是**取消任务重标脏，
-> 而是渲染段被当成新段/空网格处理了。
+> 第八轮结论：切帧时网格全部保留（`sections=57624 kept=57624 recreated=0`），
+> 但切帧后 5 秒仍有 `noMesh=315/591`、`compileQueue=35`、`darkMesh=28`。
+> 结合此前 `[LightRing] recv` 每秒 200–300 个区块包 → 怀疑切帧后服务端把整片列重发。
 
 ## 目标
 
-切帧时**保留已编译网格**，切帧后 `noMesh` 不应显著高于稳态（目标：切帧后 5 秒内回到 <60）。
+用计数回答：切帧后是否发生了整片重发；如果是，是哪一步造成的。
 
-- [x] **1. 审计 `ClientRenderShift`**
-      查清切帧时对 `ViewArea` / `SectionRenderDispatcher` 的每一段做了什么：
-      - 哪些段被 `setSectionNode` 重键并保留 `lastCompileTask`/已编译网格；
-      - 哪些段走了 `dispose()`/新建/重新 setDirty 的路径；
-      - `rotate(dirtyRing, dx, dz)` 之后是否有段落入空槽而丢失网格。
-      给出**分类计数**：`kept / recreated / dropped`，并说明每种的触发条件。
+- [x] **1. 切帧后入队统计**
+      以切帧 epoch 为界，统计其后 100 tick 内：
+      - `markChunkPendingToSend` 调用次数（新增入队）；
+      - `sendNextChunks` 实际发送的列数；
+      - 与切帧时 `kept` 列数的比值。
+      输出一行：`[Resend] epoch=N window=100 ticks enqueued=… sent=… kept=… ratio=…`
 
-- [x] **2. 修复：能平移就平移**
-      对落在新的渲染环内、且已有编译结果的段，只平移键与 origin，**不重建、不标脏**；
-      只有真正越界的段才丢弃。
+- [x] **2. 归因**
+      若 `ratio` 接近 1：核对 `ChunkMap.updateChunkTracking` 的差集计算为何认为这些列“新进入视野”：
+      - `ChunkTrackingView` 平移后，其 `center` 与 `viewDistance` 是否与新帧一致；
+      - `ChunkMap` 里玩家 `ChunkTrackingView` 引用是否指向平移后的对象；
+      - `isChunkTracked` 的判断在新旧键上是否一致。
+      给出文件:行证据并修复。
 
-- [x] **3. 切帧日志加字段**
-      ```
-      [RingAuto] switch epoch=… sections=… kept=… recreated=… dropped=… reDirtied=…
-      ```
+- [x] **3. 验证**
+      修复后 `[Resend]` 的 `ratio` 应接近 0（只有真正新进入视野的列）。
 
 - [x] **4. 构建 + 安装 + 提交**
-      `:mod:build` 成功、覆盖安装、中文提交、`docs/STATUS.md` 追加“切帧网格保留 · 62”。
-
-### 62.1 改码前审计
-
-- 实机 epoch 0→1，原点差 (-82,0,-5)，渲染环 57624 段，缓存保留 2181 列且丢列为 0。旧版成功事务路径复算为 `kept=57624 recreated=0 dropped=0 reDirtied=0`。计数覆盖整个段池，包含原本未编译的段。
-- 环内保留路径直接写 `sectionNode`、origin 和边界。旧版对每段调用 `cancelTasks`，清除已完成任务引用。只有取消未完成编译或缓存丢列时补标脏。缓存丢列且仍有渲染槽时清网格并重排，归入 recreated。整池回退释放 ViewArea 和 dispatcher，旧池归入 dropped。原版相机移动时，移出窗口的段经 `setSectionNode → reset` 回收槽位。
-- dirty/render 两环各按自身宽度对 X/Z 取模，Y 不动，旧槽到新槽是一一置换。配套 fork 的索引公式与旋转一致，旋转本身没有空槽丢失路径。
-- 旧实机最后一条切帧前样本是切帧前约 22 秒的 16/160，切帧后约 3 秒为 309/593，约 8 秒仍为 309/593。客户端切帧所在窗口 0 个区块包，随后汇总记录 81 和 461 个包。前后样本覆盖数量不同，现有日志无法给出同一绝对段的网格损失数。
-- 旧版隔离客户端各检查 3887 段，epoch 1/2 分别保留 1898/2012 个已有网格引用，事务结束及首个相机重定位均无网格丢失。这两次切帧复现了旧版事务的保留路径。
-
-### 62.2 修改与日志口径
-
-- 保留环内段对象、网格及已完成编译引用；只取消需要重新排队的未完成任务。未完成编译的补标保留原来的更新请求，单独计入 `reDirtied`。缓存实际丢列时，仍在窗口内的对应槽清空后重排。
-- 遮挡图字段写入失败时，在现有 ViewArea 上回退重建遮挡图。整池重置仍用于无法平移的回退路径。
-- `sections = kept + recreated + dropped`。kept 为平移保留的旧段，recreated 为缓存丢列后原槽待重建，dropped 为整池回退时释放的旧段。reDirtied 统计事务中的显式补标，独立于这三类。正常相机移动后的槽复用属于后续渲染窗口更新。
+      `:mod:build` 成功、覆盖安装、中文提交、`docs/STATUS.md` 追加“切帧重发归因 · 63”。
 
 ## 验收
 
-- 隔离客户端切帧前后 `kept` 应接近段总数，`recreated` 接近 0；
-- 实机复测：切帧后 5 秒 `noMesh/surface` 应回到稳态水平（<15%），黑圈消失。
+- 一次飞行即可：切帧后 `[Resend] ratio` 从接近 1 降到接近 0；
+- 若 ratio 本就接近 0，则回到“网格为何缺失”，另查。
 
 ## 阻塞记录
 
-- 原路线 24/20 的暗圈画面与 5 秒指标留待实机复测。恢复条件为在目标实例重走同种子、同起点和同方向路线，记录切帧前样本、切帧行和切帧后 5 秒内的地表统计与画面。
+（无）

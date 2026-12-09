@@ -110,6 +110,9 @@ abstract class PlayerChunkSenderLoadStatsMixin implements LoadingWindow.SendStat
     private static void farlands$countSend(ServerGamePacketListenerImpl connection, ServerLevel level,
             LevelChunk chunk, CallbackInfo ci) {
         ((LoadingWindow.SendStats) connection.chunkSender).farlands$recordChunkSent(level.getServer().getTickCount());
+        if (SenderSample.ENABLED) {
+            ((SenderSample.Access) connection.chunkSender).farlands$senderSample().sent(level, chunk, false);
+        }
     }
 
     @Override
