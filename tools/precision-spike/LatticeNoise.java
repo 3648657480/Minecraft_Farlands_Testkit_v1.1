@@ -1,34 +1,128 @@
 import java.math.BigInteger;
+import java.util.HashMap;
+import java.util.Map;
 
 final class LatticeNoise {
     private static final BigInteger MASK = BigInteger.ONE.shiftLeft(64).subtract(BigInteger.ONE);
     private static final BigInteger GAMMA = new BigInteger("9e3779b97f4a7c15", 16);
     private static final BigInteger MIX_1 = new BigInteger("bf58476d1ce4e5b9", 16);
     private static final BigInteger MIX_2 = new BigInteger("94d049bb133111eb", 16);
-    private static final BigInteger COARSE_SIZE = BigInteger.valueOf(32);
-    private static final BigInteger FINE_SIZE = BigInteger.valueOf(16);
+    private static final int COARSE_SIZE = 32;
+    private static final int FINE_SIZE = COARSE_SIZE / 2;
+    private final LatticeCache coarseCache;
+    private final LatticeCache fineCache;
 
-    double sample(BigInteger x, BigInteger y, BigInteger z, int seed) {
-        return 6.0 * octave(x, y, z, seed, COARSE_SIZE)
-                + octave(x, y, z, seed + 1, FINE_SIZE);
+    LatticeNoise(int seed) {
+        coarseCache = new LatticeCache(seed);
+        fineCache = new LatticeCache(seed + 1);
     }
 
-    private static double octave(BigInteger x, BigInteger y, BigInteger z, int seed, BigInteger cellSize) {
-        Axis ax = split(x, cellSize);
-        Axis ay = split(y, cellSize);
-        Axis az = split(z, cellSize);
-        BigInteger x1 = ax.cell.add(BigInteger.ONE);
-        BigInteger y1 = ay.cell.add(BigInteger.ONE);
-        BigInteger z1 = az.cell.add(BigInteger.ONE);
-
-        double z0y0 = lerp(value(ax.cell, ay.cell, az.cell, seed), value(x1, ay.cell, az.cell, seed), ax.weight);
-        double z0y1 = lerp(value(ax.cell, y1, az.cell, seed), value(x1, y1, az.cell, seed), ax.weight);
-        double z1y0 = lerp(value(ax.cell, ay.cell, z1, seed), value(x1, ay.cell, z1, seed), ax.weight);
-        double z1y1 = lerp(value(ax.cell, y1, z1, seed), value(x1, y1, z1, seed), ax.weight);
-        return lerp(lerp(z0y0, z0y1, ay.weight), lerp(z1y0, z1y1, ay.weight), az.weight);
+    ColumnSampler column(BigInteger x, int firstY, BigInteger z) {
+        Axis ax = split(x);
+        Axis ay = split(BigInteger.valueOf(firstY));
+        Axis az = split(z);
+        return new ColumnSampler(new OctaveColumn(ax, ay, az, coarseCache, COARSE_SIZE),
+                new OctaveColumn(fineAxis(ax), fineAxis(ay), fineAxis(az), fineCache, FINE_SIZE));
     }
 
-    private static Axis split(BigInteger coordinate, BigInteger cellSize) {
+    static final class ColumnSampler {
+        private final OctaveColumn coarse;
+        private final OctaveColumn fine;
+
+        private ColumnSampler(OctaveColumn coarse, OctaveColumn fine) {
+            this.coarse = coarse;
+            this.fine = fine;
+        }
+
+        double sample() {
+            return 6.0 * coarse.sample() + fine.sample();
+        }
+
+        void advance(int blocks) {
+            coarse.advance(blocks);
+            fine.advance(blocks);
+        }
+    }
+
+    private static final class OctaveColumn {
+        private final double cellSize;
+        private final LatticeColumn x0z0;
+        private final LatticeColumn x1z0;
+        private final LatticeColumn x0z1;
+        private final LatticeColumn x1z1;
+        private final double weightX;
+        private final double weightZ;
+        private BigInteger y0;
+        private BigInteger y1;
+        private double fractionY;
+
+        OctaveColumn(Axis ax, Axis ay, Axis az, LatticeCache cache, int cellSize) {
+            this.cellSize = cellSize;
+            BigInteger x1 = ax.cell.add(BigInteger.ONE);
+            BigInteger z1 = az.cell.add(BigInteger.ONE);
+            x0z0 = cache.column(ax.cell, az.cell);
+            x1z0 = cache.column(x1, az.cell);
+            x0z1 = cache.column(ax.cell, z1);
+            x1z1 = cache.column(x1, z1);
+            weightX = smooth(ax.fraction / this.cellSize);
+            weightZ = smooth(az.fraction / this.cellSize);
+            y0 = ay.cell;
+            y1 = y0.add(BigInteger.ONE);
+            fractionY = ay.fraction;
+        }
+
+        double sample() {
+            double weightY = smooth(fractionY / cellSize);
+            double z0y0 = lerp(x0z0.value(y0), x1z0.value(y0), weightX);
+            double z0y1 = lerp(x0z0.value(y1), x1z0.value(y1), weightX);
+            double z1y0 = lerp(x0z1.value(y0), x1z1.value(y0), weightX);
+            double z1y1 = lerp(x0z1.value(y1), x1z1.value(y1), weightX);
+            return lerp(lerp(z0y0, z0y1, weightY), lerp(z1y0, z1y1, weightY), weightZ);
+        }
+
+        void advance(int blocks) {
+            // The vertical sampling step fits within a lattice cell.
+            fractionY += blocks;
+            if (fractionY >= cellSize) {
+                fractionY -= cellSize;
+                y0 = y1;
+                y1 = y1.add(BigInteger.ONE);
+            }
+        }
+    }
+
+    private static final class LatticeCache {
+        private final int seed;
+        private final Map<HorizontalCell, LatticeColumn> columns = new HashMap<>();
+
+        LatticeCache(int seed) {
+            this.seed = seed;
+        }
+
+        LatticeColumn column(BigInteger x, BigInteger z) {
+            return columns.computeIfAbsent(new HorizontalCell(x, z), cell -> new LatticeColumn(cell, seed));
+        }
+    }
+
+    private static final class LatticeColumn {
+        private final HorizontalCell cell;
+        private final int seed;
+        private final Map<BigInteger, Double> values = new HashMap<>();
+
+        LatticeColumn(HorizontalCell cell, int seed) {
+            this.cell = cell;
+            this.seed = seed;
+        }
+
+        double value(BigInteger y) {
+            return values.computeIfAbsent(y, cellY -> LatticeNoise.value(cell.x, cellY, cell.z, seed));
+        }
+    }
+
+    private record HorizontalCell(BigInteger x, BigInteger z) {}
+
+    private static Axis split(BigInteger coordinate) {
+        BigInteger cellSize = BigInteger.valueOf(COARSE_SIZE);
         BigInteger[] parts = coordinate.divideAndRemainder(cellSize);
         BigInteger cell = parts[0];
         BigInteger frac = parts[1];
@@ -37,8 +131,20 @@ final class LatticeNoise {
             cell = cell.subtract(BigInteger.ONE);
             frac = frac.add(cellSize);
         }
-        double u = frac.doubleValue() / cellSize.doubleValue();
-        return new Axis(cell, u * u * (3.0 - 2.0 * u));
+        // The remainder is in [0, 32), so conversion to double is exact.
+        return new Axis(cell, frac.doubleValue());
+    }
+
+    private static Axis fineAxis(Axis coarse) {
+        BigInteger cell = coarse.cell.shiftLeft(1);
+        if (coarse.fraction >= FINE_SIZE) {
+            return new Axis(cell.add(BigInteger.ONE), coarse.fraction - FINE_SIZE);
+        }
+        return new Axis(cell, coarse.fraction);
+    }
+
+    private static double smooth(double u) {
+        return u * u * (3.0 - 2.0 * u);
     }
 
     static BigInteger hash(BigInteger x, BigInteger y, BigInteger z, int seed) {
@@ -71,9 +177,9 @@ final class LatticeNoise {
         return hash(x, y, z, seed).shiftRight(11).doubleValue() * 0x1.0p-52 - 1.0;
     }
 
-    private static double lerp(double a, double b, double weight) {
+    static double lerp(double a, double b, double weight) {
         return a + (b - a) * weight;
     }
 
-    private record Axis(BigInteger cell, double weight) {}
+    private record Axis(BigInteger cell, double fraction) {}
 }
