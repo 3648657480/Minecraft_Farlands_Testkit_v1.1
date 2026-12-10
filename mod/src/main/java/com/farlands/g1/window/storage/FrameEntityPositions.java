@@ -2,6 +2,8 @@ package com.farlands.g1.window.storage;
 
 import com.farlands.g1.window.FrameCoordinates;
 import com.mojang.logging.LogUtils;
+import java.math.BigDecimal;
+import java.util.Optional;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
@@ -12,6 +14,7 @@ import org.slf4j.Logger;
 /** Pos is absolute on disk. Once the level frame exists, decode Pos into local coordinates exactly once. */
 public final class FrameEntityPositions {
     private static final Logger LOGGER = LogUtils.getLogger();
+    private static final String EXACT_POS = "farlands:absolute_pos";
 
     private FrameEntityPositions() {}
 
@@ -47,6 +50,45 @@ public final class FrameEntityPositions {
         }
     }
 
+    public static void exactEntities(CompoundTag tag, String key, FrameCoordinates frame, boolean save) {
+        for (var element : tag.getListOrEmpty(key)) {
+            if (element instanceof CompoundTag entry) {
+                if (save) {
+                    entry.read("Pos", Vec3.CODEC).ifPresent(pos -> writeExact(entry, pos, frame));
+                } else {
+                    var exact = readExact(entry, frame);
+                    if (exact.isPresent()) {
+                        entry.store("Pos", Vec3.CODEC, exact.get());
+                        entry.remove(EXACT_POS);
+                    } else {
+                        position(entry, frame, false);
+                    }
+                }
+                exactEntities(entry, "Passengers", frame, save);
+            }
+        }
+    }
+
+    private static void writeExact(CompoundTag tag, Vec3 local, FrameCoordinates frame) {
+        var exact = new CompoundTag();
+        exact.putString("x", new BigDecimal(frame.blocks().blockXFromLocal(0))
+                .add(BigDecimal.valueOf(local.x)).toPlainString());
+        exact.putDouble("y", local.y);
+        exact.putString("z", new BigDecimal(frame.blocks().blockZFromLocal(0))
+                .add(BigDecimal.valueOf(local.z)).toPlainString());
+        tag.put(EXACT_POS, exact);
+        tag.remove("Pos");
+    }
+
+    public static Optional<Vec3> readExact(CompoundTag tag, FrameCoordinates frame) {
+        return tag.getCompound(EXACT_POS).map(exact -> new Vec3(
+                new BigDecimal(exact.getString("x").orElseThrow())
+                        .subtract(new BigDecimal(frame.blocks().blockXFromLocal(0))).doubleValue(),
+                exact.getDouble("y").orElseThrow(),
+                new BigDecimal(exact.getString("z").orElseThrow())
+                        .subtract(new BigDecimal(frame.blocks().blockZFromLocal(0))).doubleValue()));
+    }
+
     public static void player(CompoundTag tag, ServerLevel level, boolean save) {
         player(tag, level, FrameCoordinates.of(level), save);
     }
@@ -73,6 +115,15 @@ public final class FrameEntityPositions {
         if (!(squared < 1e-12)) {
             throw new IllegalStateException("[Frame] entity-save-v1 position mismatch uuid=" + entity.getUUID()
                     + " saved=" + saved + " loaded=" + absolute + " frame=" + frame.sectionOrigin());
+        }
+        return Math.sqrt(squared);
+    }
+
+    public static double verifyLocal(Entity entity, Vec3 expected) {
+        double squared = entity.position().distanceToSqr(expected);
+        if (!(squared < 1e-12)) {
+            throw new IllegalStateException("[Frame] local position mismatch uuid=" + entity.getUUID()
+                    + " expected=" + expected + " loaded=" + entity.position());
         }
         return Math.sqrt(squared);
     }

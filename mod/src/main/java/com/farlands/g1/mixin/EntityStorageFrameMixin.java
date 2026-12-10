@@ -1,15 +1,19 @@
 package com.farlands.g1.mixin;
 
 import com.farlands.g1.window.FrameCoordinates;
-import com.farlands.g1.window.LocalFrame;
+import com.farlands.g1.window.FrameCoordinates.AbsoluteChunk;
 import com.farlands.g1.window.storage.FrameEntityPositions;
+import com.farlands.g1.window.storage.FrameRegionSidecar;
+import it.unimi.dsi.fastutil.longs.LongSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.UUIDUtil;
@@ -38,19 +42,43 @@ import org.spongepowered.asm.mixin.injection.callback.LocalCapture;
 public class EntityStorageFrameMixin {
     @Shadow @Final private ServerLevel level;
     @Unique private boolean farlands$reportedPosition;
+    @Unique private final Set<AbsoluteChunk> farlands$emptyWideColumns = ConcurrentHashMap.newKeySet();
 
     @Unique
-    private static ChunkPos farlands$absolute(FrameCoordinates frame, ChunkPos local) {
-        return frame.isIdentity() ? local : new ChunkPos(LocalFrame.absoluteIntNarrow(frame.absoluteChunkX(local.x()), "entity region chunk X"),
-                LocalFrame.absoluteIntNarrow(frame.absoluteChunkZ(local.z()), "entity region chunk Z"));
+    private static ChunkPos farlands$regionColumn(AbsoluteChunk absolute) {
+        return new ChunkPos(absolute.x().intValueExact(), absolute.z().intValueExact());
     }
 
-    // Only region addresses and the negative cache use absolute columns.
-    // ChunkEntities keeps its local column for the in-memory section manager.
-    @Redirect(method = {"loadEntities", "storeEntities", "lambda$loadEntities$0"},
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/ChunkPos;pack()J"))
-    private long farlands$absoluteEmptyKey(ChunkPos local) {
-        return farlands$absolute(FrameCoordinates.of(level), local).pack();
+    @Unique
+    private AbsoluteChunk farlands$absolute(ChunkPos local) {
+        return FrameCoordinates.of(level).absoluteChunk(local.x(), local.z());
+    }
+
+    @Redirect(method = "loadEntities", at = @At(value = "INVOKE",
+            target = "Lit/unimi/dsi/fastutil/longs/LongSet;contains(J)Z"))
+    private boolean farlands$isEmpty(LongSet cache, long key) {
+        if (FrameCoordinates.of(level).isIdentity()) return cache.contains(key);
+        var column = farlands$absolute(ChunkPos.unpack(key));
+        return FrameRegionSidecar.needsSidecar(column) ? farlands$emptyWideColumns.contains(column)
+                : cache.contains(farlands$regionColumn(column).pack());
+    }
+
+    @Redirect(method = {"storeEntities", "lambda$loadEntities$0"}, at = @At(value = "INVOKE",
+            target = "Lit/unimi/dsi/fastutil/longs/LongSet;add(J)Z"))
+    private boolean farlands$markEmpty(LongSet cache, long key) {
+        if (FrameCoordinates.of(level).isIdentity()) return cache.add(key);
+        var column = farlands$absolute(ChunkPos.unpack(key));
+        return FrameRegionSidecar.needsSidecar(column) ? farlands$emptyWideColumns.add(column)
+                : cache.add(farlands$regionColumn(column).pack());
+    }
+
+    @Redirect(method = "storeEntities", at = @At(value = "INVOKE",
+            target = "Lit/unimi/dsi/fastutil/longs/LongSet;remove(J)Z"))
+    private boolean farlands$clearEmpty(LongSet cache, long key) {
+        if (FrameCoordinates.of(level).isIdentity()) return cache.remove(key);
+        var column = farlands$absolute(ChunkPos.unpack(key));
+        return FrameRegionSidecar.needsSidecar(column) ? farlands$emptyWideColumns.remove(column)
+                : cache.remove(farlands$regionColumn(column).pack());
     }
 
     @Redirect(method = "loadEntities", at = @At(value = "INVOKE", target =
@@ -58,13 +86,22 @@ public class EntityStorageFrameMixin {
                     + "Ljava/util/concurrent/CompletableFuture;"), require = 1, allow = 1)
     private CompletableFuture<Optional<CompoundTag>> farlands$readAbsolute(SimpleRegionStorage storage,
             ChunkPos local) {
-        return storage.read(farlands$absolute(FrameCoordinates.of(level), local));
+        if (FrameCoordinates.of(level).isIdentity()) return storage.read(local);
+        var column = farlands$absolute(local);
+        if (!FrameRegionSidecar.needsSidecar(column)) return storage.read(farlands$regionColumn(column));
+        return FrameRegionSidecar.read(storage, column).thenApply(result -> result.map(tag -> {
+            // The sidecar header verifies the absolute column before handing the local key to vanilla.
+            tag.store("Position", ChunkPos.CODEC, local);
+            return tag;
+        }));
     }
 
     @Redirect(method = "lambda$loadEntities$0", at = @At(value = "INVOKE", target =
             "Ljava/util/Objects;equals(Ljava/lang/Object;Ljava/lang/Object;)Z"), require = 1, allow = 1)
     private boolean farlands$checkAbsoluteColumn(Object local, Object saved) {
-        return Objects.equals(farlands$absolute(FrameCoordinates.of(level), (ChunkPos) local), saved);
+        if (FrameCoordinates.of(level).isIdentity()) return Objects.equals(local, saved);
+        var column = farlands$absolute((ChunkPos) local);
+        return Objects.equals(FrameRegionSidecar.needsSidecar(column) ? local : farlands$regionColumn(column), saved);
     }
 
     @Redirect(method = "storeEntities", at = @At(value = "INVOKE", target =
@@ -73,7 +110,12 @@ public class EntityStorageFrameMixin {
             require = 1, allow = 1)
     private CompletableFuture<Void> farlands$deleteAbsolute(SimpleRegionStorage storage, ChunkPos local,
             Supplier<CompoundTag> empty) {
-        return storage.write(farlands$absolute(FrameCoordinates.of(level), local), empty);
+        if (FrameCoordinates.of(level).isIdentity()) return storage.write(local, empty);
+        var column = farlands$absolute(local);
+        if (!FrameRegionSidecar.needsSidecar(column)) return storage.write(farlands$regionColumn(column), empty);
+        return FrameRegionSidecar.write(storage, column, empty).whenComplete((result, failure) -> {
+            if (failure != null) farlands$emptyWideColumns.remove(column);
+        });
     }
 
     @Redirect(method = "storeEntities", at = @At(value = "INVOKE", target =
@@ -83,11 +125,16 @@ public class EntityStorageFrameMixin {
     private CompletableFuture<Void> farlands$writeAbsolute(SimpleRegionStorage storage, ChunkPos local,
             CompoundTag tag) {
         var frame = FrameCoordinates.of(level);
-        ChunkPos absolute = farlands$absolute(frame, local);
-        if (!frame.isIdentity()) {
-            tag.store("Position", ChunkPos.CODEC, absolute);
-            FrameEntityPositions.entities(tag, "Entities", frame, true);
+        if (frame.isIdentity()) return storage.write(local, tag);
+        var column = frame.absoluteChunk(local.x(), local.z());
+        if (FrameRegionSidecar.needsSidecar(column)) {
+            tag.remove("Position");
+            FrameEntityPositions.exactEntities(tag, "Entities", frame, true);
+            return FrameRegionSidecar.write(storage, column, () -> tag);
         }
+        ChunkPos absolute = farlands$regionColumn(column);
+        tag.store("Position", ChunkPos.CODEC, absolute);
+        FrameEntityPositions.entities(tag, "Entities", frame, true);
         return storage.write(absolute, tag);
     }
 
@@ -101,7 +148,7 @@ public class EntityStorageFrameMixin {
         var frame = FrameCoordinates.of(level);
         if (!frame.isIdentity()) {
             tag = tag.copy();
-            FrameEntityPositions.entities(tag, "Entities", frame, false);
+            FrameEntityPositions.exactEntities(tag, "Entities", frame, false);
         }
         return TagValueInput.create(reporter, registries, tag);
     }
@@ -118,16 +165,19 @@ public class EntityStorageFrameMixin {
             return;
         }
         Map<UUID, Vec3> expected = new HashMap<>();
+        boolean wide = FrameRegionSidecar.needsSidecar(frame.absoluteChunk(local.x(), local.z()));
         for (var element : upgraded.getListOrEmpty("Entities")) {
             if (element instanceof CompoundTag entity) {
                 entity.read("UUID", UUIDUtil.CODEC).ifPresent(uuid ->
-                        entity.read("Pos", Vec3.CODEC).ifPresent(pos -> expected.put(uuid, pos)));
+                        (wide ? FrameEntityPositions.readExact(entity, frame) : entity.read("Pos", Vec3.CODEC))
+                                .ifPresent(pos -> expected.put(uuid, pos)));
             }
         }
         for (Entity entity : loaded) {
             Vec3 saved = expected.get(entity.getUUID());
             if (saved != null) {
-                double error = FrameEntityPositions.verify(entity, saved, frame);
+                double error = wide ? FrameEntityPositions.verifyLocal(entity, saved)
+                        : FrameEntityPositions.verify(entity, saved, frame);
                 if (!farlands$reportedPosition && entity instanceof net.minecraft.world.entity.Mob) {
                     farlands$reportedPosition = true;
                     FrameEntityPositions.report(entity, error);
