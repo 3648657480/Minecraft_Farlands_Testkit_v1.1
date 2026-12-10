@@ -1,5 +1,7 @@
 package com.farlands.g1.mixin;
 
+import com.farlands.g1.window.ChunkWriteTiming;
+import com.farlands.g1.window.FarTeleport;
 import com.farlands.g1.window.FrameCoordinates;
 import com.farlands.g1.window.FrameCoordinates.AbsoluteChunk;
 import com.farlands.g1.window.FrameStructureKeys.StorageAccess;
@@ -8,7 +10,9 @@ import com.farlands.g1.window.storage.FrameChunkStorage;
 import com.mojang.datafixers.DataFixer;
 import com.mojang.logging.LogUtils;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.WeakHashMap;
 import java.util.concurrent.Callable;
@@ -27,6 +31,7 @@ import net.minecraft.util.datafix.DataFixTypes;
 import net.minecraft.util.thread.BlockableEventLoop;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.TicketStorage;
+import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LightChunkGetter;
@@ -48,13 +53,50 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(ChunkMap.class)
-public abstract class ChunkMapFrameStorageMixin extends SimpleRegionStorage implements StorageAccess, com.farlands.g1.window.ChunkWriteTiming.Access {
+public abstract class ChunkMapFrameStorageMixin extends SimpleRegionStorage
+        implements StorageAccess, FarTeleport.DestinationReads, ChunkWriteTiming.Access {
     @Shadow @Final private ServerLevel level;
     @Shadow private CompoundTag upgradeChunkTag(CompoundTag tag) {
         throw new AssertionError();
     }
 
+    @Shadow private boolean save(ChunkAccess chunk) { throw new AssertionError(); }
+
     @Unique private FarSectionStore farlands$frameStore;
+    @Unique private final Map<AbsoluteChunk, CompletableFuture<Optional<CompoundTag>>> farlands$destinationReads =
+            new HashMap<>();
+    @Unique private FrameCoordinates farlands$prefetchFrame;
+
+    @Override
+    public void farlands$prefetchDestination(FrameCoordinates frame, ChunkPos center) {
+        farlands$discardDestinationReads();
+        farlands$prefetchFrame = frame;
+        // These are absolute disk requests. POI, generation and live holders still use the published frame.
+        for (int dz = -2; dz <= 2; dz++) {
+            for (int dx = -2; dx <= 2; dx++) {
+                var local = new ChunkPos(center.x() + dx, center.z() + dz);
+                var absolute = frame.absoluteChunk(local.x(), local.z());
+                farlands$destinationReads.put(absolute, farlands$loadAbsolute(absolute));
+            }
+        }
+    }
+
+    @Override
+    public void farlands$discardDestinationReads() {
+        farlands$destinationReads.clear();
+        farlands$prefetchFrame = null;
+    }
+
+    @Redirect(method = "lambda$scheduleUnload$0", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/server/level/ChunkMap;save(Lnet/minecraft/world/level/chunk/ChunkAccess;)Z"))
+    private boolean farlands$countUnloadSave(ChunkMap map, ChunkAccess chunk) {
+        FarTeleport request = ((FarTeleport.Access) level).farlands$unloadingTeleport();
+        if (request == null) return save(chunk);
+        long started = System.nanoTime();
+        boolean submitted = save(chunk);
+        request.recordSave(submitted, System.nanoTime() - started);
+        return submitted;
+    }
 
     protected ChunkMapFrameStorageMixin(RegionStorageInfo info, Path path, DataFixer fixer,
             boolean sync, DataFixTypes fixType) {
@@ -74,26 +116,30 @@ public abstract class ChunkMapFrameStorageMixin extends SimpleRegionStorage impl
     private void farlands$readAbsolute(ChunkPos local,
             CallbackInfoReturnable<CompletableFuture<Optional<CompoundTag>>> cir) {
         var frame = FrameCoordinates.of(level);
-        if (frame.isIdentity() && FrameChunkStorage.usesRegion(local.x(), local.z())) {
-            return;
-        }
-        var absolute = frame.isIdentity() ? new AbsoluteChunk(local.x(), local.z())
-                : frame.absoluteChunk(local.x(), local.z());
+        boolean vanillaRegion = frame.isIdentity() && FrameChunkStorage.usesRegion(local.x(), local.z());
+        boolean prefetchActive = frame.equals(farlands$prefetchFrame);
+        if (vanillaRegion && !prefetchActive) return;
+
+        var absolute = frame.absoluteChunk(local.x(), local.z());
+        var prefetched = prefetchActive ? farlands$destinationReads.remove(absolute) : null;
+        if (prefetched == null && vanillaRegion) return;
+        var source = prefetched == null ? farlands$loadAbsolute(absolute) : prefetched;
+        cir.setReturnValue(source.thenApply(tags -> tags.map(tag -> {
+            FrameChunkStorage.verifyLocation(tag, absolute, local);
+            return tag;
+        })));
+    }
+
+    @Unique
+    private CompletableFuture<Optional<CompoundTag>> farlands$loadAbsolute(AbsoluteChunk absolute) {
         CompletableFuture<Optional<CompoundTag>> source;
         if (FrameChunkStorage.usesRegion(absolute)) {
-            if (absolute.x() == local.x() && absolute.z() == local.z()) {
-                return;
-            }
-            source = read(new ChunkPos((int) absolute.x(), (int) absolute.z()));
+            source = read(new ChunkPos(absolute.x().intValueExact(), absolute.z().intValueExact()));
         } else {
             source = farlands$submitSidecar(() -> FrameChunkStorage.readSidecar(farlands$frameStore, absolute));
         }
-
-        cir.setReturnValue(source.thenApplyAsync(tags -> tags.map(tag -> {
-            CompoundTag upgraded = upgradeChunkTag(tag);
-            FrameChunkStorage.verifyLocation(upgraded, absolute, local);
-            return upgraded;
-        }), Util.backgroundExecutor().forName("upgradeChunk")));
+        return source.thenApplyAsync(tags -> tags.map(this::upgradeChunkTag),
+                Util.backgroundExecutor().forName("upgradeChunk"));
     }
 
     @Unique private static final boolean FARLANDS_READY_TIMING =
@@ -154,16 +200,15 @@ public abstract class ChunkMapFrameStorageMixin extends SimpleRegionStorage impl
 
     @Inject(method = "saveChunksEagerly", at = @At("HEAD"), cancellable = true)
     private void farlands$yieldEagerSavesForTeleport(java.util.function.BooleanSupplier hasTimeLeft, CallbackInfo ci) {
-        if (((com.farlands.g1.window.FarTeleport.Access) level).farlands$deferEagerSaves()) {
+        if (((FarTeleport.Access) level).farlands$deferEagerSaves()) {
             ci.cancel();
         }
     }
 
-    @Unique private final com.farlands.g1.window.ChunkWriteTiming farlands$writeTiming =
-            new com.farlands.g1.window.ChunkWriteTiming();
+    @Unique private final ChunkWriteTiming farlands$writeTiming = new ChunkWriteTiming();
 
     @Override
-    public com.farlands.g1.window.ChunkWriteTiming farlands$chunkWriteTiming() {
+    public ChunkWriteTiming farlands$chunkWriteTiming() {
         return farlands$writeTiming;
     }
 
@@ -188,18 +233,22 @@ public abstract class ChunkMapFrameStorageMixin extends SimpleRegionStorage impl
     @Unique
     private CompletableFuture<Void> farlands$submitWrite(ChunkPos local, Supplier<CompoundTag> snapshot) {
         var frame = FrameCoordinates.of(level);
-        // Keep existing far columns in their sidecar, including when the origin is zero.
-        if (frame.isIdentity() && FrameChunkStorage.usesRegion(local.x(), local.z())) {
+        FarTeleport request = ((FarTeleport.Access) level).farlands$unloadingTeleport();
+        if (request == null && farlands$destinationReads.isEmpty()
+                && frame.isIdentity() && FrameChunkStorage.usesRegion(local.x(), local.z())) {
             return write(local, snapshot);
         }
-        var absolute = frame.isIdentity() ? new AbsoluteChunk(local.x(), local.z())
-                : frame.absoluteChunk(local.x(), local.z());
+        var absolute = frame.absoluteChunk(local.x(), local.z());
+        farlands$destinationReads.remove(absolute);
+        var write = farlands$writeAt(absolute, snapshot);
+        if (request != null) request.trackWrite(absolute, write);
+        return write;
+    }
+
+    @Unique
+    private CompletableFuture<Void> farlands$writeAt(AbsoluteChunk absolute, Supplier<CompoundTag> snapshot) {
         if (FrameChunkStorage.usesRegion(absolute)) {
-            if (absolute.x() == local.x() && absolute.z() == local.z()) {
-                return write(local, snapshot);
-            }
-            return write(new ChunkPos((int) absolute.x(), (int) absolute.z()),
-                    snapshot);
+            return write(new ChunkPos(absolute.x().intValueExact(), absolute.z().intValueExact()), snapshot);
         }
         return farlands$submitSidecar(() -> {
             if (!SharedConstants.DEBUG_DONT_SAVE_WORLD) {
@@ -213,7 +262,7 @@ public abstract class ChunkMapFrameStorageMixin extends SimpleRegionStorage impl
     public CompletableFuture<Void> farlands$scanStructureChunk(ChunkScanAccess scanner, AbsoluteChunk absolute,
             StreamTagVisitor visitor) {
         if (FrameChunkStorage.usesRegion(absolute)) {
-            return scanner.scanChunk(new ChunkPos((int) absolute.x(), (int) absolute.z()), visitor);
+            return scanner.scanChunk(new ChunkPos(absolute.x().intValueExact(), absolute.z().intValueExact()), visitor);
         }
         return farlands$submitSidecar(() -> {
             FrameChunkStorage.readSidecar(farlands$frameStore, absolute).ifPresent(tag -> tag.acceptAsRoot(visitor));

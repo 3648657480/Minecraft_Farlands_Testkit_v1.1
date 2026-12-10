@@ -19,8 +19,8 @@ public final class FrameEntityPositions {
         if (frame.isIdentity()) {
             return pos;
         }
-        double dx = frame.blocks().blockXFromLocal(0);
-        double dz = frame.blocks().blockZFromLocal(0);
+        double dx = frame.blocks().blockXFromLocal(0).doubleValue();
+        double dz = frame.blocks().blockZFromLocal(0).doubleValue();
         return new Vec3(save ? pos.x + dx : pos.x - dx, pos.y, save ? pos.z + dz : pos.z - dz);
     }
 
@@ -48,7 +48,10 @@ public final class FrameEntityPositions {
     }
 
     public static void player(CompoundTag tag, ServerLevel level, boolean save) {
-        var frame = FrameCoordinates.of(level);
+        player(tag, level, FrameCoordinates.of(level), save);
+    }
+
+    public static void player(CompoundTag tag, ServerLevel level, FrameCoordinates frame, boolean save) {
         if (!frame.isIdentity()) {
             position(tag, frame, save);
             tag.getCompound("RootVehicle").flatMap(vehicle -> vehicle.getCompound("Entity"))

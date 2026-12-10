@@ -14,25 +14,47 @@ import net.minecraft.world.level.chunk.storage.SectionStorage;
 public final class EmptyFrameSwitch {
     private EmptyFrameSwitch() {}
 
-    public static boolean ready(ServerLevel level) {
+    public static boolean ready(ServerLevel level, StringBuilder reason) {
         Object chunks = level.getChunkSource().chunkMap;
-        if (!((Map<?, ?>) FrameSwitchGate.field(FrameSwitchGate.field(chunks, "ticketStorage"), "tickets")).isEmpty()) return false;
+        Object tickets = FrameSwitchGate.field(chunks, "ticketStorage");
+        if (!((Map<?, ?>) FrameSwitchGate.field(tickets, "tickets")).isEmpty()) {
+            reason.append("tickets");
+            return false;
+        }
         for (String field : List.of("updatingChunkMap", "visibleChunkMap", "pendingUnloads", "entityMap")) {
-            if (!((Map<?, ?>) FrameSwitchGate.field(chunks, field)).isEmpty()) return false;
+            if (!((Map<?, ?>) FrameSwitchGate.field(chunks, field)).isEmpty()) {
+                reason.append(field);
+                return false;
+            }
         }
         Object manager = FrameSwitchGate.field(level, "entityManager");
         Object sections = FrameSwitchGate.field(manager, "sectionStorage");
-        if (!((Map<?, ?>) FrameSwitchGate.field(sections, "sections")).isEmpty()) return false;
+        if (!((Map<?, ?>) FrameSwitchGate.field(sections, "sections")).isEmpty()) {
+            reason.append("entitySections");
+            return false;
+        }
         Object poi = FrameSwitchGate.field(chunks, "poiManager");
-        if (!((Collection<?>) FrameSwitchGate.field(poi, "dirtyChunks")).isEmpty()) return false;
-        return FrameSwitchGate.isQuiet(level, new StringBuilder()) && FrameSwitchGate.isLightQuiet(level);
+        if (!((Collection<?>) FrameSwitchGate.field(poi, "dirtyChunks")).isEmpty()) {
+            reason.append("dirtyPoi");
+            return false;
+        }
+        if (!FrameSwitchGate.isQuietForEmptyFrame(level, reason)) return false;
+        if (!FrameSwitchGate.isLightQuiet(level)) {
+            reason.append("light");
+            return false;
+        }
+        return true;
     }
 
     public static void commit(ServerLevel level, FrameCoordinates destination) {
-        if (!ready(level)) throw new IllegalStateException("old frame is still active");
+        var reason = new StringBuilder();
+        if (!ready(level, reason)) throw new IllegalStateException("old frame is still active: " + reason);
         var undo = new ArrayDeque<Runnable>();
         try {
             Object chunks = level.getChunkSource().chunkMap;
+            clear(chunks, "chunkTypeCache", undo);
+            clear(chunks, "nextChunkSaveTime", undo);
+            clear(chunks, "chunksToEagerlySave", undo);
             Object cache = level.getChunkSource();
             java.util.Arrays.fill((Object[]) FrameSwitchGate.field(cache, "lastChunk"), null);
             java.util.Arrays.fill((Object[]) FrameSwitchGate.field(cache, "lastChunkStatus"), null);
@@ -44,6 +66,9 @@ public final class EmptyFrameSwitch {
             clear(manager, "chunkVisibility", undo);
             clear(manager, "chunkLoadStatuses", undo);
             Object poi = FrameSwitchGate.field(chunks, "poiManager");
+            synchronized (FrameSwitchGate.field(poi, "loadLock")) {
+                clear(poi, "pendingLoads", undo);
+            }
             clear(poi, "storage", undo);
             clear(poi, "loadedChunks", undo);
             Field inherited = SectionStorage.class.getDeclaredField("loadedChunks");

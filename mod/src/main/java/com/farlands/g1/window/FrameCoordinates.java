@@ -13,7 +13,11 @@ public final class FrameCoordinates {
         FrameCoordinates farlands$runtimeFrame();
     }
 
-    public record AbsoluteChunk(long x, long z) {}
+    public record AbsoluteChunk(BigInteger x, BigInteger z) {
+        public AbsoluteChunk(int x, int z) {
+            this(BigInteger.valueOf(x), BigInteger.valueOf(z));
+        }
+    }
 
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final AtomicLong CONVERSIONS = new AtomicLong();
@@ -55,24 +59,24 @@ public final class FrameCoordinates {
         return new AbsoluteChunk(absoluteChunkX(localChunkX), absoluteChunkZ(localChunkZ));
     }
 
-    public long absoluteChunkX(int localChunkX) {
+    public BigInteger absoluteChunkX(int localChunkX) {
         return absolute(localChunkX, originX, "chunk X");
     }
 
-    public long absoluteChunkZ(int localChunkZ) {
+    public BigInteger absoluteChunkZ(int localChunkZ) {
         return absolute(localChunkZ, originZ, "chunk Z");
     }
 
-    public int localChunkX(long absoluteChunkX) {
+    public int localChunkX(BigInteger absoluteChunkX) {
         return local(absoluteChunkX, originX, "chunk X");
     }
 
-    public int localChunkZ(long absoluteChunkZ) {
+    public int localChunkZ(BigInteger absoluteChunkZ) {
         return local(absoluteChunkZ, originZ, "chunk Z");
     }
 
-    private static long absolute(int local, BigInteger origin, String axis) {
-        long absolute = LocalFrame.toAbsolute(local, origin, axis);
+    private static BigInteger absolute(int local, BigInteger origin, String axis) {
+        BigInteger absolute = LocalFrame.toAbsolute(local, origin);
         if (FrameDiagnostics.ADAPTER) {
             long count = CONVERSIONS.incrementAndGet();
             if (count % SAMPLE_INTERVAL != 0) {
@@ -85,22 +89,22 @@ public final class FrameCoordinates {
         return absolute;
     }
 
-    private static int local(long absolute, BigInteger origin, String axis) {
+    private static int local(BigInteger absolute, BigInteger origin, String axis) {
         int local = LocalFrame.toLocal(absolute, origin, axis);
         if (FrameDiagnostics.ADAPTER) {
             long count = CONVERSIONS.incrementAndGet();
             if (count % SAMPLE_INTERVAL != 0) {
                 return local;
             }
-            long roundTrip = LocalFrame.toAbsolute(local, origin, axis);
-            checkRoundTrip(roundTrip == absolute, axis, origin, local, absolute, roundTrip);
+            BigInteger roundTrip = LocalFrame.toAbsolute(local, origin);
+            checkRoundTrip(roundTrip.equals(absolute), axis, origin, local, absolute, roundTrip);
             LOGGER.info("[Frame] adapter ok n={}", count);
         }
         return local;
     }
 
     private static void checkRoundTrip(boolean matches, String axis, BigInteger origin, int local,
-            long absolute, long roundTrip) {
+            BigInteger absolute, Object roundTrip) {
         if (!matches) {
             throw new IllegalStateException("[Frame] adapter mismatch axis=" + axis + ", origin=" + origin
                     + ", local=" + local + ", absolute=" + absolute + ", roundTrip=" + roundTrip);

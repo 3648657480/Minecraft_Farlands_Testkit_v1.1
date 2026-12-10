@@ -35,6 +35,15 @@ public final class FrameSwitchGate {
 
     /** Result of the gate: true means the level is quiet enough to switch. */
     public static boolean isQuiet(ServerLevel level, StringBuilder reason) {
+        return isQuiet(level, reason, true);
+    }
+
+    static boolean isQuietForEmptyFrame(ServerLevel level, StringBuilder reason) {
+        // The storage mixins capture absolute addresses and snapshot coordinates at submission.
+        return isQuiet(level, reason, false);
+    }
+
+    private static boolean isQuiet(ServerLevel level, StringBuilder reason, boolean waitForWrites) {
         Object chunkMap = level.getChunkSource().chunkMap;
         if (hasWork(chunkMap, "pendingUnloads")) {
             reason.append("pendingUnloads");
@@ -48,7 +57,7 @@ public final class FrameSwitchGate {
             reason.append("genTasks");
             return false;
         }
-        if (longField(chunkMap, "activeChunkWrites") > 0L) {
+        if (waitForWrites && longField(chunkMap, "activeChunkWrites") > 0L) {
             reason.append("writes");
             return false;
         }

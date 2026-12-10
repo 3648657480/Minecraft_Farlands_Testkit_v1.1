@@ -21,6 +21,7 @@ import com.farlands.g1.util.FarConfig;
 import com.farlands.g1.util.FarProjection;
 import com.farlands.g1.window.FrameCoordinates;
 
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -1062,7 +1063,7 @@ public abstract class MinecraftServerTestGenMixin {
         }
     }
 
-    private record ScanSample(long x, long z, int minY, int maxY, double stddev, double varied) {
+    private record ScanSample(BigInteger x, BigInteger z, int minY, int maxY, double stddev, double varied) {
         void print(String prefix) {
             System.out.printf(Locale.ROOT, "[Scan] %schunk=(%d,%d) minY=%d maxY=%d stddev=%.6f varied=%.6f%n",
                     prefix, x, z, minY, maxY, stddev, varied);
@@ -1079,13 +1080,13 @@ public abstract class MinecraftServerTestGenMixin {
         var frame = FrameCoordinates.of(level);
         var origin = frame.sectionOrigin();
         boolean absolute = System.getProperty("farlands.testgen.origin") != null;
-        int centerX = absolute ? frame.localChunkX(Long.parseLong(center[0].trim()))
+        int centerX = absolute ? frame.localChunkX(new BigInteger(center[0].trim()))
                 : Integer.parseInt(center[0].trim());
-        int centerZ = absolute ? frame.localChunkZ(Long.parseLong(center[1].trim()))
+        int centerZ = absolute ? frame.localChunkZ(new BigInteger(center[1].trim()))
                 : Integer.parseInt(center[1].trim());
         int minX = Math.subtractExact(centerX, 8);
-        int minZ = absolute ? frame.localChunkZ(-16) : -16;
-        int maxZ = absolute ? frame.localChunkZ(16) : 16;
+        int minZ = absolute ? frame.localChunkZ(BigInteger.valueOf(-16)) : -16;
+        int maxZ = absolute ? frame.localChunkZ(BigInteger.valueOf(16)) : 16;
         System.out.printf(Locale.ROOT,
                 "[Scan] start version=testgen-scan-v2 dimension=%s seed=%d origin=(%s,%s,%s) center=(%d,%d)%n",
                 level.dimension().identifier(), level.getSeed(),
@@ -1175,14 +1176,14 @@ public abstract class MinecraftServerTestGenMixin {
         var frame = FrameCoordinates.of(level);
         var origin = frame.sectionOrigin();
         boolean absolute = System.getProperty("farlands.testgen.origin") != null;
-        int centerX = absolute ? frame.localChunkX(Long.parseLong(center[0].trim()))
+        int centerX = absolute ? frame.localChunkX(new BigInteger(center[0].trim()))
                 : Integer.parseInt(center[0].trim());
-        int z = absolute ? frame.localChunkZ(Long.parseLong(center[1].trim()))
+        int z = absolute ? frame.localChunkZ(new BigInteger(center[1].trim()))
                 : Integer.parseInt(center[1].trim());
         int minX = Math.subtractExact(centerX, radius);
         int maxX = Math.addExact(centerX, radius);
         int width = Math.addExact(Math.multiplyExact(radius, 2), 1);
-        long absoluteZ = frame.absoluteChunkZ(z);
+        BigInteger absoluteZ = frame.absoluteChunkZ(z);
         System.out.printf(Locale.ROOT,
                 "[Seam] start version=testgen-seam-v3 dimension=%s seed=%d origin=(%s,%s,%s) center=(%d,%d) radius=%d%n",
                 level.dimension().identifier(), level.getSeed(), origin.x(), origin.y(), origin.z(),
@@ -1261,10 +1262,10 @@ public abstract class MinecraftServerTestGenMixin {
                 int reversedX = (15 - column / 16) * 16 + column % 16;
                 mirror &= left[column] == right[reversedX];
             }
-            long rightX = frame.absoluteChunkX(minX + index);
+            BigInteger rightX = frame.absoluteChunkX(minX + index);
             System.out.printf(Locale.ROOT,
                     "[Seam] boundary=(%d,%d)->(%d,%d) meanAbs=%.4f maxAbs=%d sameHeightsHash=%b sameHeights=%b mirrorX=%b%n",
-                    rightX - 1, absoluteZ, rightX, absoluteZ, sum / 16.0, max,
+                    rightX.subtract(BigInteger.ONE), absoluteZ, rightX, absoluteZ, sum / 16.0, max,
                     Arrays.hashCode(left) == Arrays.hashCode(right), Arrays.equals(left, right), mirror);
         }
         System.out.printf(Locale.ROOT, "[Seam] done chunks=%d pathInterp=%d%n", width,
@@ -1283,9 +1284,9 @@ public abstract class MinecraftServerTestGenMixin {
         }
         var frame = FrameCoordinates.of(level);
         boolean hasBenchmarkOrigin = System.getProperty("farlands.testgen.origin") != null;
-        int centerX = hasBenchmarkOrigin ? frame.localChunkX(Long.parseLong(center[0].trim()))
+        int centerX = hasBenchmarkOrigin ? frame.localChunkX(new BigInteger(center[0].trim()))
                 : Integer.parseInt(center[0].trim());
-        int centerZ = hasBenchmarkOrigin ? frame.localChunkZ(Long.parseLong(center[1].trim()))
+        int centerZ = hasBenchmarkOrigin ? frame.localChunkZ(new BigInteger(center[1].trim()))
                 : Integer.parseInt(center[1].trim());
         // For even widths, the extra row and column are on the negative sides.
         int minX = Math.subtractExact(centerX, grid / 2);
@@ -1307,8 +1308,8 @@ public abstract class MinecraftServerTestGenMixin {
             "[Bench] start version=testgen-grid-v4 dimension=%s center=(%d,%d) min=(%d,%d) grid=%d%n",
             level.dimension().identifier(), centerX, centerZ, minX, minZ, grid);
         if (hasBenchmarkOrigin) {
-            long absoluteMinX = Math.multiplyExact(frame.absoluteChunkX(minX), SectionPos.SECTION_SIZE);
-            long absoluteMinZ = Math.multiplyExact(frame.absoluteChunkZ(minZ), SectionPos.SECTION_SIZE);
+            BigInteger absoluteMinX = frame.absoluteChunkX(minX).shiftLeft(SectionPos.SECTION_BITS);
+            BigInteger absoluteMinZ = frame.absoluteChunkZ(minZ).shiftLeft(SectionPos.SECTION_BITS);
             System.out.printf(Locale.ROOT, "[Bench] frame origin=(%s,%s,%s) absoluteMin=(%d,%d)%n",
                     origin.x(), origin.y(), origin.z(), absoluteMinX, absoluteMinZ);
         }

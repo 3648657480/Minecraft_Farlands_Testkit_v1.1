@@ -1,5 +1,6 @@
 package com.farlands.g1.mixin;
 
+import com.farlands.g1.window.FarTeleport;
 import com.farlands.g1.window.LoadingWindow;
 import com.farlands.g1.window.SenderSample;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
@@ -109,6 +110,7 @@ abstract class PlayerChunkSenderLoadStatsMixin implements LoadingWindow.SendStat
     @Inject(method = "sendChunk", at = @At("RETURN"))
     private static void farlands$countSend(ServerGamePacketListenerImpl connection, ServerLevel level,
             LevelChunk chunk, CallbackInfo ci) {
+        ((FarTeleport.PlayerTiming) connection).farlands$targetChunkSent(level, chunk.getPos());
         ((LoadingWindow.SendStats) connection.chunkSender).farlands$recordChunkSent(level.getServer().getTickCount());
         if (SenderSample.ENABLED) {
             ((SenderSample.Access) connection.chunkSender).farlands$senderSample().sent(level, chunk, false);

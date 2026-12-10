@@ -8,6 +8,7 @@ import com.mojang.serialization.Codec;
 import com.mojang.serialization.DataResult;
 import com.mojang.serialization.DynamicOps;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
+import java.math.BigInteger;
 import java.util.List;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -17,15 +18,25 @@ import net.minecraft.world.level.TicketStorage;
 import net.minecraft.world.level.saveddata.SavedDataType;
 
 public final class FrameTicketStorage {
+    private static final Codec<BigInteger> INTEGER = Codec.either(Codec.LONG, Codec.STRING)
+            .comapFlatMap(value -> value.map(number -> DataResult.success(BigInteger.valueOf(number)), number -> {
+                try {
+                    return DataResult.success(new BigInteger(number));
+                } catch (NumberFormatException cause) {
+                    return DataResult.error(() -> "Invalid absolute coordinate: " + number);
+                }
+            }), number -> number.bitLength() <= 63
+                    ? Either.left(number.longValueExact()) : Either.right(number.toString()));
+
     private static final Codec<AbsoluteChunk> WIDE_POSITION = RecordCodecBuilder.create(instance ->
-            instance.group(Codec.LONG.fieldOf("x").forGetter(AbsoluteChunk::x),
-                    Codec.LONG.fieldOf("z").forGetter(AbsoluteChunk::z)).apply(instance, AbsoluteChunk::new));
+            instance.group(INTEGER.fieldOf("x").forGetter(AbsoluteChunk::x),
+                    INTEGER.fieldOf("z").forGetter(AbsoluteChunk::z)).apply(instance, AbsoluteChunk::new));
 
     // Preserve vanilla [int, int] entries and give wider coordinates an unambiguous form.
     private static final Codec<AbsoluteChunk> POSITION = Codec.either(ChunkPos.CODEC, WIDE_POSITION)
             .xmap(value -> value.map(pos -> new AbsoluteChunk(pos.x(), pos.z()), Function.identity()),
-                    pos -> (int) pos.x() == pos.x() && (int) pos.z() == pos.z()
-                            ? Either.left(new ChunkPos((int) pos.x(), (int) pos.z()))
+                    pos -> pos.x().bitLength() <= 31 && pos.z().bitLength() <= 31
+                            ? Either.left(new ChunkPos(pos.x().intValueExact(), pos.z().intValueExact()))
                             : Either.right(pos));
 
     private static final Codec<List<Pair<AbsoluteChunk, Ticket>>> PACKED = Codec.mapPair(

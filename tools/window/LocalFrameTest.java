@@ -21,39 +21,45 @@ class LocalFrameTest {
 
         LocalFrame negative = new LocalFrame(address(-3, 11, 7));
         for (int local : boundaries) {
-            long absolute = (long) local - 3;
+            BigInteger absolute = BigInteger.valueOf((long) local - 3);
             equal(absolute, negative.chunkFromLocal(local));
             equal(local, negative.localChunk(absolute));
             equal(absolute, negative.sectionFromLocal(local));
             equal(local, negative.localSection(absolute));
-            equal((negative.blockXFromLocal(local) >> 4), negative.sectionFromLocal(local >> 4));
+            equal((negative.blockXFromLocal(local).shiftRight(4)), negative.sectionFromLocal(local >> 4));
         }
-        equal(-4, negative.sectionFromLocal(-1 >> 4));
+        equal(BigInteger.valueOf(-4), negative.sectionFromLocal(-1 >> 4));
 
         LocalFrame far = new LocalFrame(address(1_000_000_000_000L, 0, -1_000_000_000_000L));
         equal(-1, far.localBlockX(far.blockXFromLocal(-1)));
         equal(1, far.localBlockZ(far.blockZFromLocal(1)));
-        overflow(() -> far.localBlockX(0), "absolute=0, origin=16000000000000, local=-16000000000000");
-        overflow(() -> far.localBlockZ(0), "absolute=0, origin=-16000000000000, local=16000000000000");
-        overflow(() -> far.localChunk(0), "absolute=0, origin=1000000000000, local=-1000000000000");
-        overflow(() -> far.localSection(0), "absolute=0, origin=1000000000000, local=-1000000000000");
-        overflow(() -> far.localBlockY(2147483648L), "absolute=2147483648, origin=0, local=2147483648");
+        overflow(() -> far.localBlockX(BigInteger.ZERO), "absolute=0, origin=16000000000000, local=-16000000000000");
+        overflow(() -> far.localBlockZ(BigInteger.ZERO), "absolute=0, origin=-16000000000000, local=16000000000000");
+        overflow(() -> far.localChunk(BigInteger.ZERO), "absolute=0, origin=1000000000000, local=-1000000000000");
+        overflow(() -> far.localSection(BigInteger.ZERO), "absolute=0, origin=1000000000000, local=-1000000000000");
+        overflow(() -> far.localBlockY(BigInteger.valueOf(2147483648L)), "absolute=2147483648, origin=0, local=2147483648");
 
         LocalFrame huge = new LocalFrame(new Address(BigInteger.ONE.shiftLeft(80),
                 BigInteger.ZERO, BigInteger.ONE.shiftLeft(80).negate()));
-        overflow(() -> huge.blockXFromLocal(1),
-                "local=1, origin=19342813113834066795298816, absolute=19342813113834066795298817");
-        overflow(() -> huge.blockZFromLocal(-1),
-                "local=-1, origin=-19342813113834066795298816, absolute=-19342813113834066795298817");
+        BigInteger hugeX = new BigInteger("19342813113834066795298817");
+        BigInteger hugeZ = hugeX.negate();
+        equal(hugeX, huge.blockXFromLocal(1));
+        equal(hugeZ, huge.blockZFromLocal(-1));
+        equal(1, huge.localBlockX(hugeX));
+        equal(-1, huge.localBlockZ(hugeZ));
+        overflow(() -> LocalFrame.absoluteNarrow(hugeX, "block X"), "absolute=" + hugeX);
+        overflow(() -> LocalFrame.absoluteNarrow(hugeZ, "block Z"), "absolute=" + hugeZ);
 
         LocalFrame edge = new LocalFrame(address(1L << 59, 0, -(1L << 59)));
-        equal(Long.MAX_VALUE, edge.blockXFromLocal(-1));
-        equal(-1, edge.localBlockX(Long.MAX_VALUE));
-        equal(Long.MIN_VALUE, edge.blockZFromLocal(0));
-        equal(0, edge.localBlockZ(Long.MIN_VALUE));
+        BigInteger max = BigInteger.valueOf(Long.MAX_VALUE);
+        BigInteger min = BigInteger.valueOf(Long.MIN_VALUE);
+        equal(max, edge.blockXFromLocal(-1));
+        equal(-1, edge.localBlockX(max));
+        equal(min, edge.blockZFromLocal(0));
+        equal(0, edge.localBlockZ(min));
 
         LocalFrame shifted = negative.withOrigin(address(5, -8, -2));
-        long absolute = -17;
+        BigInteger absolute = BigInteger.valueOf(-17);
         equal((-3L - 5) * 16, shifted.localBlockX(absolute) - negative.localBlockX(absolute));
         equal((7L - (-2)) * 16, shifted.localBlockZ(absolute) - negative.localBlockZ(absolute));
         equal(negative.localBlockY(absolute), shifted.localBlockY(absolute));
@@ -70,25 +76,31 @@ class LocalFrameTest {
         long z = (long) absolute + 16L * origin;
         checkBlock(absolute, x, 16L * origin, frame::localBlockX, frame::blockXFromLocal);
         checkBlock(absolute, z, -16L * origin, frame::localBlockZ, frame::blockZFromLocal);
-        equal(absolute, frame.localBlockY(absolute));
-        equal(absolute, frame.blockYFromLocal(frame.localBlockY(absolute)));
+        equal(absolute, frame.localBlockY(BigInteger.valueOf(absolute)));
+        equal(BigInteger.valueOf(absolute), frame.blockYFromLocal(absolute));
     }
 
     private static void checkBlock(long absolute, long expected, long offset,
-                                   java.util.function.LongToIntFunction toLocal,
-                                   java.util.function.IntToLongFunction toAbsolute) {
+                                   java.util.function.ToIntFunction<BigInteger> toLocal,
+                                   java.util.function.IntFunction<BigInteger> toAbsolute) {
         if (expected < Integer.MIN_VALUE || expected > Integer.MAX_VALUE) {
-            overflow(() -> toLocal.applyAsInt(absolute),
+            overflow(() -> toLocal.applyAsInt(BigInteger.valueOf(absolute)),
                     "absolute=" + absolute + ", origin=" + offset + ", local=" + expected);
         } else {
-            int local = toLocal.applyAsInt(absolute);
+            int local = toLocal.applyAsInt(BigInteger.valueOf(absolute));
             equal(expected, local);
-            equal(absolute, toAbsolute.applyAsLong(local));
+            equal(BigInteger.valueOf(absolute), toAbsolute.apply(local));
         }
     }
 
     private static Address address(long x, long y, long z) {
         return new Address(BigInteger.valueOf(x), BigInteger.valueOf(y), BigInteger.valueOf(z));
+    }
+
+    private static void equal(BigInteger expected, BigInteger actual) {
+        if (!expected.equals(actual)) {
+            throw new AssertionError("Expected " + expected + ", got " + actual);
+        }
     }
 
     private static void equal(long expected, long actual) {

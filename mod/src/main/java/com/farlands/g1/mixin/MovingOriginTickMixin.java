@@ -68,6 +68,12 @@ public class MovingOriginTickMixin implements FrameCoordinates.Access, FrameSwit
     }
 
     @Override
+    public com.farlands.g1.window.FarTeleport farlands$unloadingTeleport() {
+        return farlands$pendingTeleport != null && farlands$pendingTeleport.isUnloading()
+                ? farlands$pendingTeleport : null;
+    }
+
+    @Override
     public void farlands$publishTeleportFrame(FrameCoordinates frame) {
         farlands$publishFrame(frame, Math.incrementExact(farlands$frameEpoch));
         farlands$lastFrameOrigin = frame.sectionOrigin();
@@ -159,7 +165,7 @@ public class MovingOriginTickMixin implements FrameCoordinates.Access, FrameSwit
         if (farlands$constructionTiming != null) {
             farlands$constructionTiming.end(Phase.ORIGIN_READ);
         }
-        FARLANDS_MOVING_ORIGIN_LOGGER.info("[Frame] entity-save-v1 startup dimension={} section={} perf=frame-diagnostics-v1 save=zero-frame-v1 load=lookahead-v1 tp=tp-far-v1 loadDriver=tick-v2 prefetchLoginGate=v1 loadColumns={}",
+        FARLANDS_MOVING_ORIGIN_LOGGER.info("[Frame] entity-save-v1 startup dimension={} section={} perf=frame-diagnostics-v1 save=zero-frame-v1 load=lookahead-v1 tp=tp68-v1 loadDriver=tick-v2 prefetchLoginGate=v1 loadColumns={}",
                 dimension.identifier(), farlands$runtimeFrame.sectionOrigin(), FARLANDS_LOAD_COLUMNS);
         if (SenderSample.ENABLED) {
             FARLANDS_MOVING_ORIGIN_LOGGER.info("[SwitchCorr] version=sender-sample-v1 dimension={} sampleEvery=64",
@@ -340,8 +346,7 @@ public class MovingOriginTickMixin implements FrameCoordinates.Access, FrameSwit
         }
 
         var absolute = farlands$runtimeFrame.absoluteChunk(dx, dz);
-        var origin = new Address(BigInteger.valueOf(absolute.x()), BigInteger.ZERO,
-                BigInteger.valueOf(absolute.z()));
+        var origin = new Address(absolute.x(), BigInteger.ZERO, absolute.z());
         var nextFrame = new FrameCoordinates(origin);
         long nextEpoch = Math.incrementExact(farlands$frameEpoch);
         var migration = FrameSwitch.migrate(level, owner, dx, dz, nextEpoch, farlands$switchDeferred,
@@ -434,14 +439,14 @@ public class MovingOriginTickMixin implements FrameCoordinates.Access, FrameSwit
                     "[MovingOrigin] level={} originSection={} entered={} left={} landingReady={}",
                     level.dimension().identifier(), next.section(), change.entered(), change.left(), false);
             LocalFrame frame = new LocalFrame(farlands$movingOrigin.origin().section());
-            int localX = frame.localBlockX(x);
-            int localZ = frame.localBlockZ(z);
-            long backX = frame.blockXFromLocal(localX);
-            long backZ = frame.blockZFromLocal(localZ);
+            int localX = frame.localBlockX(BigInteger.valueOf(x));
+            int localZ = frame.localBlockZ(BigInteger.valueOf(z));
+            var backX = frame.blockXFromLocal(localX);
+            var backZ = frame.blockZFromLocal(localZ);
             FARLANDS_MOVING_ORIGIN_LOGGER.info(
                     "[LocalFrame] abs=({},{},{}) local=({},{},{}) back=({},{},{}) {}",
                     x, y, z, localX, y, localZ, backX, y, backZ,
-                    (backX == x && backZ == z) ? "roundtrip=ok" : "roundtrip=MISMATCH");
+                    (backX.equals(BigInteger.valueOf(x)) && backZ.equals(BigInteger.valueOf(z))) ? "roundtrip=ok" : "roundtrip=MISMATCH");
         }
         if (FARLANDS_LOAD_COLUMNS) {
             return;

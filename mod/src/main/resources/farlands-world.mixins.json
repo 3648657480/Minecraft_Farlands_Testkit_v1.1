@@ -15,6 +15,7 @@
         "MaterialRuleContextDensityCacheMixin",
         "NoiseBasedChunkGeneratorWideOriginMixin",
         "StructureManagerFrameMixin",
+        "ChunkStructureReferencesAccessor",
         "StructureStartFrameMixin",
         "StructureCheckFrameMixin",
         "ChunkMapFarChunkLoadMixin",
