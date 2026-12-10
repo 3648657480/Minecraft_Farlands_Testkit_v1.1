@@ -40,6 +40,7 @@ import org.slf4j.Logger;
 
 public final class ClientFrameSwitch {
     private static final Logger LOGGER = LogUtils.getLogger();
+    private static final BigInteger FAR_TELEPORT_CHUNK_DELTA = BigInteger.valueOf(1_000_000);
     public static final boolean APPLY = Boolean.parseBoolean(System.getProperty("farlands.frame.clientApply", "true"));
     private static final boolean CLEAN = Boolean.parseBoolean(System.getProperty("farlands.frame.cleanSwitch", "true"));
     private static final ThreadLocal<Pending> PENDING = new ThreadLocal<>();
@@ -113,13 +114,14 @@ public final class ClientFrameSwitch {
                     || origin.y().signum() != 0) {
                 throw new IllegalStateException("unexpected epoch or vertical origin after " + previous);
             }
-            int dx = LocalFrame.absoluteIntNarrow(origin.x().subtract(previous.origin().x()),
-                    "client frame packet chunk delta X");
-            int dz = LocalFrame.absoluteIntNarrow(origin.z().subtract(previous.origin().z()),
-                    "client frame packet chunk delta Z");
+            BigInteger deltaX = origin.x().subtract(previous.origin().x());
+            BigInteger deltaZ = origin.z().subtract(previous.origin().z());
+            boolean farTeleport = deltaX.abs().compareTo(FAR_TELEPORT_CHUNK_DELTA) > 0
+                    || deltaZ.abs().compareTo(FAR_TELEPORT_CHUNK_DELTA) > 0;
+            int dx = farTeleport ? 0 : LocalFrame.absoluteIntNarrow(deltaX, "client frame packet chunk delta X");
+            int dz = farTeleport ? 0 : LocalFrame.absoluteIntNarrow(deltaZ, "client frame packet chunk delta Z");
             long bx = -16L * dx;
             long bz = -16L * dz;
-            boolean farTeleport = Math.abs((long) dx) > 1_000_000L || Math.abs((long) dz) > 1_000_000L;
 
             var cache = level.getChunkSource();
             List<Entity> loaded = new ArrayList<>();
@@ -149,7 +151,7 @@ public final class ClientFrameSwitch {
             ClientRenderShift.ChunkRekey rekey = () -> {
                 // Pre-marker light tasks capture old coordinates. Finish them before publishing.
                 frameLevel.farlands$drainFrameLightUpdates();
-                return rekeyChunkCache(level, cache, farTeleport ? 0 : dx, farTeleport ? 0 : dz, packet.epoch());
+                return rekeyChunkCache(level, cache, dx, dz, packet.epoch());
             };
             boolean shiftRender = !farTeleport && ClientRenderShift.ENABLED && ClientRenderShift.inGame(minecraft);
             var missing = shiftRender

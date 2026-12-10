@@ -1,5 +1,6 @@
 package com.farlands.g1.window.storage;
 
+import com.farlands.g1.net.FrameChangePayloadCheck;
 import com.farlands.g1.util.FarProjection;
 import com.farlands.g1.window.FrameCoordinates;
 import com.farlands.g1.window.FrameCoordinates.AbsoluteChunk;
@@ -34,6 +35,7 @@ import net.minecraft.world.level.levelgen.structure.structures.BuriedTreasureStr
 
 public final class FrameCoordinateCheck {
     public static void main(String[] args) throws Exception {
+        FrameChangePayloadCheck.run();
         BigInteger origin = BigInteger.ONE.shiftLeft(80);
         var frame = new FrameCoordinates(new Address(origin, BigInteger.ZERO, origin.negate()));
         var local = new ChunkPos(3, -4);
