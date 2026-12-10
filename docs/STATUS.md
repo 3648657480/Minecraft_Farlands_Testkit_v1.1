@@ -484,3 +484,10 @@
 - 01B **paused**（实现、构建和安装完成，图形验收待做）。预期在 ClientLevel 为空或进入加载、创建、进度界面时跳过平移。检查 26.3 当前界面和加载覆盖层的类名，检查构建产物；画面验收为新建和重进世界时进度界面显示正常。
 - 01B 类名探针已用最终 JAR 核对 10 个 fork 界面/覆盖层类，覆盖加载、进度、创建、连接和普通界面。同时验证 XYZ 零帧、零帧 NBT 对象不复制、非零帧坐标往返。客户端以 `minecraft.gui.screen()` 和 `minecraft.gui.overlay()` 读取当前界面，按类名及父类名拦截平移。暂停边界是图形显示，恢复条件是在此安装件上实测新建与重进世界的进度画面。
 - JDK 25 `gradlew.bat --offline :mod:build` 成功。覆盖安装到 `26.3-A FarLands/mods/farlands-g1-mod-1.0.3.jar`，与构建件同为 SHA-256 `C6D76C4AEA87ABD5743ABBFF3C66C0012E8E45E5CC7AEAD3C9FDA1C90E7FFB2A`。安装件副本按 01A 相同参数新建零帧世界，运行标记命中、固定点高度 63、关服写出 region，耗时 0.587 秒。
+
+## 坐标宽化 · 67（closed）
+
+- **closed**。绝对区块、绝对方块、绝对区段坐标全链路 `BigInteger`；运行期局部坐标保持 `int`。region 与 sidecar 按 `BigInteger` 选路，sidecar 用 `scalarwide` 的 `WideChunkPos`；越界结构列走 `BigInteger` 宽键旁路；结构起点存档新增 `FarlandsChunkX/Z`（大端补码字节数组）与 `FarlandsLocalChunk`，旧存档回退窄字段。
+- 验收：超 2^63 正负坐标精确往返；低 64 位相同的两个远列独立写读；结构存档 17 项夹具断言；零帧存档移除新增标签后与基线逐字节一致。
+- 已知边界：非零帧下 `ChunkX/Z` 写绝对列（旧版写局部列），旧版读取这类存档会串位；由支持新增标签的版本读取。
+- 下一步：`docs/PRECISION-SAMPLING.md`（格点哈希 + BigInteger 采样）。
