@@ -1,6 +1,7 @@
 package com.farlands.g1.client.debug;
 
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.math.RoundingMode;
 import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
@@ -98,28 +99,42 @@ public final class FarDebugScreen264 {
         var c = new DebugGroupContents(DebugGroups.position());
         var player = mc.player;
         // Positions are frame-local; the debug screen shows absolute world coordinates.
-        long ox = 0L;
-        long oy = 0L;
-        long oz = 0L;
+        // Absolute coordinates can exceed long range, so the math stays in BigInteger.
+        BigInteger ox = BigInteger.ZERO;
+        BigInteger oy = BigInteger.ZERO;
+        BigInteger oz = BigInteger.ZERO;
         if (mc.level instanceof com.farlands.g1.client.ClientFrameLevel framed) {
             var origin = framed.farlands$frame().origin();
-            ox = origin.x().longValueExact() * 16L;
-            oy = origin.y().longValueExact() * 16L;
-            oz = origin.z().longValueExact() * 16L;
+            ox = origin.x().multiply(BigInteger.valueOf(16L));
+            oy = origin.y().multiply(BigInteger.valueOf(16L));
+            oz = origin.z().multiply(BigInteger.valueOf(16L));
         }
-        double wx = player.getX() + ox;
-        double wy = player.getY() + oy;
-        double wz = player.getZ() + oz;
-        if (FarConfig.f3SplitXyz()) {
-            fact(c, "X", String.format(Locale.ROOT, "%.3f", wx));
-            fact(c, "Y", String.format(Locale.ROOT, "%.3f", wy));
-            fact(c, "Z", String.format(Locale.ROOT, "%.3f", wz));
+        BigInteger wx = ox.add(floorToBigInteger(player.getX()));
+        BigInteger wy = oy.add(floorToBigInteger(player.getY()));
+        BigInteger wz = oz.add(floorToBigInteger(player.getZ()));
+        boolean exact = fitsLong(ox) && fitsLong(oy) && fitsLong(oz);
+        if (exact) {
+            double dx = player.getX() + ox.longValueExact();
+            double dy = player.getY() + oy.longValueExact();
+            double dz = player.getZ() + oz.longValueExact();
+            if (FarConfig.f3SplitXyz()) {
+                fact(c, "X", String.format(Locale.ROOT, "%.3f", dx));
+                fact(c, "Y", String.format(Locale.ROOT, "%.3f", dy));
+                fact(c, "Z", String.format(Locale.ROOT, "%.3f", dz));
+            } else {
+                fact(c, "XYZ", String.format(Locale.ROOT, "%.3f / %.3f / %.3f", dx, dy, dz));
+            }
+        } else if (FarConfig.f3SplitXyz()) {
+            fact(c, "X", wx.toString());
+            fact(c, "Y", wy.toString());
+            fact(c, "Z", wz.toString());
         } else {
-            fact(c, "XYZ", String.format(Locale.ROOT, "%.3f / %.3f / %.3f", wx, wy, wz));
+            fact(c, "XYZ", wx + " / " + wy + " / " + wz);
         }
-        fact(c, F3Text.t("方块", "Block"), (long) Math.floor(wx) + ", " + (long) Math.floor(wy) + ", " + (long) Math.floor(wz));
-        fact(c, F3Text.t("区块", "Chunk"), Math.floorDiv((long) Math.floor(wx), 16L) + ", " + Math.floorDiv((long) Math.floor(wz), 16L));
-        fact(c, F3Text.t("区段", "Section"), Math.floorDiv((long) Math.floor(wx), 16L) + ", " + Math.floorDiv((long) Math.floor(wy), 16L) + ", " + Math.floorDiv((long) Math.floor(wz), 16L));
+        BigInteger sixteen = BigInteger.valueOf(16L);
+        fact(c, F3Text.t("方块", "Block"), wx + ", " + wy + ", " + wz);
+        fact(c, F3Text.t("区块", "Chunk"), wx.divide(sixteen) + ", " + wz.divide(sixteen));
+        fact(c, F3Text.t("区段", "Section"), wx.divide(sixteen) + ", " + wy.divide(sixteen) + ", " + wz.divide(sixteen));
         fact(c, F3Text.t("帧内", "Local"), String.format(Locale.ROOT, "%.3f / %.3f / %.3f", player.getX(), player.getY(), player.getZ()));
         Direction dir = player.getDirection();
         fact(c, F3Text.t("朝向", "Facing"), dir.getName());
@@ -127,6 +142,14 @@ public final class FarDebugScreen264 {
         fact(c, F3Text.t("俯仰", "Pitch"), Math.round(player.getXRot()));
         fact(c, F3Text.t("维度", "Dimension"), mc.level.dimension().identifier());
         return c;
+    }
+
+    private static boolean fitsLong(BigInteger value) {
+        return value.bitLength() < 63;
+    }
+
+    private static BigInteger floorToBigInteger(double value) {
+        return BigDecimal.valueOf(value).setScale(0, RoundingMode.FLOOR).toBigInteger();
     }
 
     private static DebugGroupContents farLands(Minecraft mc) {
