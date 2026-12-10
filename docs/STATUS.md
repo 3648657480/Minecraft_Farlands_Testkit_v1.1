@@ -1176,3 +1176,12 @@
 
 - 计时为每个新世界的一次请求。FULL 含依赖与探针开销。正向候选复跑高度矩阵一致，TERRAIN / FULL 为 60.870 / 1308.971 ms。运行标记为 `testgen-grid-v4`、`terrain-probe-v1` 和 `terrain-dump-v1`，绝对路径 `vanilla=false`、`pathInterp=0`。候选均保存三维度并正常退出。
 - JDK 25 `gradlew.bat --offline --no-parallel :mod:build` 通过，含 `frameCoordinateCheck`。首次构建和首次重试遇到已有 Windows 自检目录清理错误 `DirectoryNotEmptyException`，构建改用工作区临时目录后通过。已覆盖 26.3-A FarLands 的 mod，构建件、测试件、安装件 SHA-256 均为 `7A15829E4DA81DA6AC6DA4483287FDEA4EEB68797F561CBCB007E484A4A3A67A`。原件备份后缀 `.before-far-terrain-9f2c60c`，备份哈希等于开工安装件。配套 fork SHA-256 为 `EF941C29431416D4BDF76896FEBB3C9C290EC3B9D9DC9A16037D05D5C46C0371`。
+
+## 极远传送后鞘翅与烟花 · 01
+
+- **closed**。起点 `abd21e3`，安装基线同前一节。独立新普通主世界，种子 1729，生存、结构及并行生成关闭。专服视距/模拟距离 4/4，隐藏窗口的集成客户端 4/5。专服用内存玩家驱动收包入口，集成客户端确认 `isMemoryConnection=true`，走客户端起飞和使用道具入口。两个夹具为临时探针，未纳入发布 JAR。预期及验收清单见 [TASK.md](TASK.md)。
+- 01.1 以配套 fork 的 javap 核对：`Entity.position/chunkPosition` 对应位置与局部列，`ServerChunkCache.getChunkNow` 非空表示当前 FULL；`LivingEntity.isFallFlying` 读同步标志位 7，`Entity.getPose/onGround/isNoGravity/getDeltaMovement` 提供真实状态，`LivingEntity.isInWall` 调用 `Entity.isInWall` 的方块碰撞检查，模式来自 `ServerPlayer.gameMode`。采样每 20 个服务端 tick，严格比较任一轴的绝对位置与 2^53，默认开启，`-Dfarlands.player.diagnostics=false` 可关闭。
+- 01.2 专服诊断基线在目标 `(1.8e24,94,0)` 的局部列 `[0,0]` 已 FULL，中心柱地表空气起始于 Y=95，落点 `inWall=true`。同列 Y=103 时 `inWall=false`，原版收包入口接受起飞和烟花，消耗 1 枚并附着火箭。隐藏窗口将正在滑翔的玩家传送至 Y=94，服务端在地形中记录到 `onGround=true, inWall=true, pose=FALL_FLYING`。客户端被推出方块后着地。无跳跃的试次烟花为 `Pass`，4→4。追加同条件 OpenGL 对照仍复现落点碰撞和短时姿态滞留，被推出后主动跳跃则能重新起飞，4→3 且有助推。Y=105 空中基线同样通过。永久卡姿态未复现。
+- 01.3 根因及修复范围：本条件下命令的精确落点与实际地形相交，着地使原版滑翔停止，地面使用烟花无助推。精确自传送需要换帧时，目的地准备完成后给非旁观玩家检查站立包围盒与方块碰撞。碰撞才向上选第一个足够站立的整数高度，命令反馈报告实际高度及原请求值。样本 X/Z 保持精确，Y=94→96；半径跨相邻高柱，中心柱的 Y=95 仍不足以容纳整个包围盒。空中精确落点和近域入口照常走原有行为。
+- 01.4 最终件在隐藏窗口执行原命令后落在局部 `(0,96,0)`，`loaded=true, inWall=false`。跳跃后 `fallFlying=true, pose=FALL_FLYING`，使用前速度 `(0,0.281197,0)`，5 tick 后客户端 `(0,-0.008820,1.634124)`，数量 4→3。着地 `onGround=true, fallFlying=false, pose=STANDING`。同一 JAR 的近域 `tp 0 94 0` 也成功起飞、助推和退出，两组均保存刷新。独立专服复跑验证空中小数落点局部 `(0.5,105.25,0.25)` 按请求保留，关闭诊断时无采样行。专服人工移动包曾未复现自然着地，着地判据采用集成客户端。部分隐藏窗口在 JVM 资源加载阶段退出，最终复跑使用 OpenGL、4 个 JVM 可见处理器及 C1。日志和字节码在 `build/far-player`。
+- 01.5 JDK 25 `gradlew.bat --offline --no-parallel :mod:build` 通过，含 `frameCoordinateCheck`。26.3-A FarLands 构建件与覆盖安装件 SHA-256 均为 `E1475D2E1B8F61A5FE89A01DB2BF09741C6D6D09FCA0B8EBC29F6DB4695ECAD3`。原 mod 备份后缀为 `.before-far-player-abd21e3`，哈希与开工一致。配套 fork SHA-256 为 `EF941C29431416D4BDF76896FEBB3C9C290EC3B9D9DC9A16037D05D5C46C0371`。
