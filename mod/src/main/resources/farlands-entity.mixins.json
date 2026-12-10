@@ -9,6 +9,7 @@
         "ServerPlayerInteractMixin",
         "ServerGamePacketListenerImplMixin",
         "TeleportCommandMixin",
+        "TeleportCommandInvoker",
         "EntityMixin",
         "EntitySectionStorageMixin",
         "EntityFluidInteractionFarGuardMixin",

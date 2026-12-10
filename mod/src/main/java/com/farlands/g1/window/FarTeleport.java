@@ -1,6 +1,7 @@
 package com.farlands.g1.window;
 
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import com.mojang.brigadier.exceptions.SimpleCommandExceptionType;
 import com.mojang.logging.LogUtils;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import java.util.LinkedHashMap;
@@ -11,6 +12,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ChunkResult;
 import net.minecraft.server.level.ServerLevel;
@@ -29,6 +31,13 @@ public final class FarTeleport {
 
     public static boolean isStaged(Entity entity) {
         return STAGED.containsKey(entity);
+    }
+
+    public static void requireActive(Entity entity) throws CommandSyntaxException {
+        if (isStaged(entity)) {
+            throw new SimpleCommandExceptionType(
+                    Component.literal("This entity already has a far teleport in progress")).create();
+        }
     }
 
     public static FrameCoordinates playerSaveFrame(ServerPlayer player) {
@@ -69,7 +78,7 @@ public final class FarTeleport {
     private final Entity entity;
     private final ServerLevel level;
     private final FrameCoordinates destination;
-    private final Vec3 target;
+    private final Vec3 destinationLocal;
     private final Completion completion;
     private Vec3 original;
     private final ServerLevel originalLevel;
@@ -100,16 +109,15 @@ public final class FarTeleport {
     private boolean published;
 
     public FarTeleport(CommandSourceStack source, Entity entity, ServerLevel level,
-            FrameCoordinates destination, Vec3 target, long started, Completion completion) {
+            FrameCoordinates destination, Vec3 destinationLocal, long started, Completion completion) {
         this.source = source;
         this.entity = entity;
         this.level = level;
         this.destination = destination;
-        this.target = target;
+        this.destinationLocal = destinationLocal;
         this.completion = completion;
         this.started = started;
-        targetColumn = new ChunkPos((int) Math.floor(target.x - destination.blocks().blockXFromLocal(0).doubleValue()) >> 4,
-                (int) Math.floor(target.z - destination.blocks().blockZFromLocal(0).doubleValue()) >> 4);
+        targetColumn = ChunkPos.containing(BlockPos.containing(destinationLocal));
         original = entity.position();
         originalLevel = (ServerLevel) entity.level();
         originalColumn = entity.chunkPosition();
@@ -372,8 +380,7 @@ public final class FarTeleport {
         if (rollback) {
             entity.setPos(original.x, original.y, original.z);
         } else {
-            entity.setPos(target.x - frame.blocks().blockXFromLocal(0).doubleValue(), target.y,
-                    target.z - frame.blocks().blockZFromLocal(0).doubleValue());
+            entity.setPos(destinationLocal.x, destinationLocal.y, destinationLocal.z);
         }
         STAGED.put(entity, frame);
         if (entity instanceof ServerPlayer player) {

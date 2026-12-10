@@ -1,5 +1,6 @@
 package com.farlands.g1.mixin;
 
+import com.farlands.g1.window.FarTeleport;
 import com.farlands.g1.window.FrameCoordinates;
 import com.farlands.g1.window.LocalGenerationBounds;
 import com.mojang.brigadier.context.CommandContext;
@@ -54,7 +55,7 @@ public class TeleportCommandMixin {
             double x, double y, double z, Set<Relative> relatives, float yaw, float pitch, LookAt lookAt,
             CommandSourceStack commandSource, Collection<? extends Entity> targets, ServerLevel destination,
             Coordinates position, Coordinates rotation, LookAt facing) throws CommandSyntaxException {
-        farlands$requireActive(entity);
+        FarTeleport.requireActive(entity);
         Vec3 target = farlands$absoluteTarget(position, new Vec3(x, y, z), source.getLevel());
         FrameCoordinates frame = FrameCoordinates.of(level);
         Vec3 local = target.subtract(farlands$blockOffset(frame));
@@ -69,19 +70,11 @@ public class TeleportCommandMixin {
     private static void farlands$teleportToEntity(CommandSourceStack source, Entity entity, ServerLevel level,
             double x, double y, double z, Set<Relative> relatives, float yaw, float pitch, LookAt lookAt)
             throws CommandSyntaxException {
-        farlands$requireActive(entity);
+        FarTeleport.requireActive(entity);
         FrameCoordinates frame = FrameCoordinates.of(level);
         Vec3 local = new Vec3(x, y, z);
         farlands$teleport(source, entity, level, local.add(farlands$blockOffset(frame)), local, frame,
                 relatives, yaw, pitch, lookAt);
-    }
-
-    @Unique
-    private static void farlands$requireActive(Entity entity) throws CommandSyntaxException {
-        if (com.farlands.g1.window.FarTeleport.isStaged(entity)) {
-            throw new com.mojang.brigadier.exceptions.SimpleCommandExceptionType(
-                    Component.literal("This entity already has a far teleport in progress")).create();
-        }
     }
 
     @Unique
@@ -109,9 +102,10 @@ public class TeleportCommandMixin {
             absoluteRelatives.remove(Relative.X);
             absoluteRelatives.remove(Relative.Y);
             absoluteRelatives.remove(Relative.Z);
-            ((com.farlands.g1.window.FarTeleport.Access) level).farlands$requestTeleport(
-                    new com.farlands.g1.window.FarTeleport(source, entity, level,
-                            new FrameCoordinates(origin), target, start, () -> {
+            var destination = new FrameCoordinates(origin);
+            ((FarTeleport.Access) level).farlands$requestTeleport(
+                    new FarTeleport(source, entity, level,
+                            destination, target.subtract(farlands$blockOffset(destination)), start, () -> {
                         FrameCoordinates next = FrameCoordinates.of(level);
                         Vec3 nextLocal = target.subtract(farlands$blockOffset(next));
                         farlands$teleport(source, entity, level, target, nextLocal, next,
