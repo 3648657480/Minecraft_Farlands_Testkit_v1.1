@@ -1142,3 +1142,9 @@
 - 3. 26.3-A 配套 fork、种子 1729、独立新世界、关闭结构和并行生成。原样近域在零帧 (50,-29) 生成 `grid=1 n=1`、`pathInterp=25`，耗时 736.392 ms。运行标记 `tp68-v1` 与 `testgen-grid-v4`，三维度保存与退出码 0。原样远域首格 (10^307,-32) 在 `SectionStorageFrameMixin.farlands$readPoi` 报 `POI region chunk X … is outside int range`。复用历史探针隔离 POI 与实体存储后，局部 (0,0) 命中 `terrain-probe-v1`，`grid=1 n=1 pathInterp=0`、`vanilla=false`，中心 Y=91，提供者 84.538 ms，FULL 请求 2261.120 ms，三维度保存与退出码 0。98,304 个方块状态和竖列与 `e7a0eb2` 逐字节一致，方块状态 SHA-256 `21ee3cb784f71b1fd93175f8dc837180697e3876e9b59f5577660b034cf63be0`。探针只在测试目录注入。
 - 4. 沿用 68.10 的内存连接、新世界、种子 1729 与去回程目标。预期坐标断言通过并在 2 秒内恢复移动。实测至首次有效移动去程 0.994 s、回程 1.239 s，进程内 `[Tp68]` 为 933.111 / 1236.622 ms，坐标断言成功且刷新停服。脏列 1090 / 723、跳过 135 / 88、发布前待写 1043 / 716。生成和传送日志分别在 `build/integration-2026-12-10` 和 `%TEMP%/g1-fartp-68/integration-2026-12-10-01/console.log`。
 - 5. 覆盖 26.3-A FarLands 的 `mods/farlands-g1-mod-1.0.3.jar`，构建件和安装件 SHA-256 均为 `7D8B7F86FE7844EE98B5E90FD3C496A33BE9FB922CC0F02F733758C884C5CDCB`。原件备份后缀 `.before-integration-2026-12-10`，备份及配套 fork 哈希与开工基线相符。
+
+## 10^307 实机验收
+
+- **in progress**。完成条件、固定实验条件和共享状态见 `docs/TASK.md`。开工时构建件和安装件同为 `7D8B7F86FE7844EE98B5E90FD3C496A33BE9FB922CC0F02F733758C884C5CDCB`，配套 fork 为 `EF941C29431416D4BDF76896FEBB3C9C290EC3B9D9DC9A16037D05D5C46C0371`。
+- 01 POI 寻址。基线命中 `tp68-v1`，在 `SectionStorage.prefetch → tryRead → farlands$readPoi → LocalFrame.absoluteIntNarrow` 报绝对列 X=`10^307/16+5` 超出 int。完整数值和全栈见 `build/integration-2026-12-10/307-00-far/console.log`。本轮预期仅让 POI 路径跨过该故障，int 范围内沿用原 region，超出时 POI 标签以精确绝对列保存和查找，I/O 顺序沿用 vanilla worker。候选应推进至下一处故障或 FULL，且通过零帧与 2^31 复测。
+- 01 实测：JDK 25 构建成功。候选到达远帧 `Done (3.166s)`，启动保存时推进至实体存储异常。零帧基线和候选均 `n=1 pathInterp=25`，候选走原地形入口，其 98,304 方块状态指纹与历史基线一致（SHA-256 `2e690b14ccf9297dd7b464888fcf55b3316c82d6b38c871b81008c4d74cabe36`）。内存连接 2^31 去回程报告 `ok=true`，基线首个有效移动 1029 / 1485 ms，候选 1379 / 2232 ms。单次计时受目的地加载段影响，后续继续对照。证据目录 `build/integration-2026-12-10/307-01-*` 及 `%TEMP%/g1-fartp-68/307-01-tp-reg`。本轮代码与台账同提交。

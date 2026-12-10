@@ -1,9 +1,10 @@
 package com.farlands.g1.mixin;
 
 import com.farlands.g1.window.FrameCoordinates;
-import com.farlands.g1.window.LocalFrame;
+import com.farlands.g1.window.FrameCoordinates.AbsoluteChunk;
 import com.farlands.g1.window.PackedPoiFrame;
 import com.farlands.g1.window.storage.FramePositionTags;
+import com.farlands.g1.window.storage.FrameRegionSidecar;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
@@ -47,7 +48,10 @@ public abstract class SectionStorageFrameMixin {
         if (frame == null || frame.isIdentity()) {
             return storage.read(local);
         }
-        return storage.read(farlands$absolute(frame, local))
+        var absolute = frame.absoluteChunk(local.x(), local.z());
+        var read = FrameRegionSidecar.needsSidecar(absolute) ? FrameRegionSidecar.read(storage, absolute)
+                : storage.read(farlands$regionColumn(absolute));
+        return read
                 .thenApply(result -> result.map(tag -> FramePositionTags.poi(tag, frame, false)));
     }
 
@@ -89,13 +93,15 @@ public abstract class SectionStorageFrameMixin {
         if (frame == null || frame.isIdentity()) {
             return storage.write(local, tag);
         }
-        return storage.write(farlands$absolute(frame, local), FramePositionTags.poi(tag, frame, true));
+        var absolute = frame.absoluteChunk(local.x(), local.z());
+        var saved = FramePositionTags.poi(tag, frame, true);
+        return FrameRegionSidecar.needsSidecar(absolute) ? FrameRegionSidecar.write(storage, absolute, () -> saved)
+                : storage.write(farlands$regionColumn(absolute), saved);
     }
 
     @Unique
-    private static ChunkPos farlands$absolute(FrameCoordinates frame, ChunkPos local) {
-        return new ChunkPos(LocalFrame.absoluteIntNarrow(frame.absoluteChunkX(local.x()), "POI region chunk X"),
-                LocalFrame.absoluteIntNarrow(frame.absoluteChunkZ(local.z()), "POI region chunk Z"));
+    private static ChunkPos farlands$regionColumn(AbsoluteChunk absolute) {
+        return new ChunkPos(absolute.x().intValueExact(), absolute.z().intValueExact());
     }
 
     @Redirect(method = "getOrCreate", at = @At(value = "INVOKE", target = "Ljava/util/function/Function;apply(Ljava/lang/Object;)Ljava/lang/Object;"))
