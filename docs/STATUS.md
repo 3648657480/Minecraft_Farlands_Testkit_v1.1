@@ -5,6 +5,15 @@
 
 更新：2026-12-10
 
+## 远域区块提供者 · 01
+
+- **closed**。起点 `66d57a0`。完成定义见 `docs/TASK.md`。本轮验收实际 `buildTerrain` 入口的采样、区块方块、确定性、近域对照和耗时。测试使用 26.3-A fork、JDK 25、种子 1729、独立全新普通世界、关闭结构生成及并行调度。
+- 01.1 近域基线在零帧局部区块 (50,-29) 跑原版 `doFill`。01.2 在地形 worker 提交处按绝对方块范围决定远域采样。输入为 section 单位的精确绝对 X/Z，任一轴有方块超出 ±2^53 即走远域。采样复用探针的两八度格点缓存和 4×8×4 插值，只求密度可能过零的 Y 切片。远域写入目标区块内的 section 并初始化地形高度图。边界检查与探针 256 列地表高度对照通过，范围 Y=91..93。
+- 01.3 `gradlew.bat :mod:build` 成功。候选第一次完整构建在原有 `frameCoordinateCheck` 的 Windows 临时目录清理处失败（`DirectoryNotEmptyException`），原样重试通过，失败构建未用于运行或安装。
+- 01.4 远帧原点 section 为 (10^307/16,0,-2)，目标局部区块 (0,0)，首格绝对方块 X/Z 为 (10^307,-32)。原样启动在 `SectionStorageFrameMixin.farlands$readPoi` 通过 `LocalFrame.absoluteIntNarrow` 将 POI 区块 X 转为 int 时阻塞。临时隔离 POI 读取后，启动时的保存又在 `EntityStorageFrameMixin` 的空区块键处遇到同一窄化限制。验收用临时探针只对远帧提供空 POI 和实体读取并跳过实体写出，随后用原 `testgen-grid-v4` 请求一个 FULL 区块。生产安装件不含探针。存储缺口的恢复条件是分别验证 POI 与实体区块存储可接受精确绝对列。本轮结构、地物、含水层、生物群系和光照的正确性不在验收范围。
+- 01.4 两次独立计时的运行均输出 `terrain-probe-v1`、`vanilla=false`、`pathInterp=0` 并正常停服。提供者耗时分别为 54.623、100.481 ms，地形任务完成耗时 55.401、101.187 ms。单次 FULL 请求含依赖区块，耗时 1612.386、1411.127 ms。两次 98,304 个方块状态逐字节一致，SHA-256 为 `21ee3cb784f71b1fd93175f8dc837180697e3876e9b59f5577660b034cf63be0`。局部 (0,0) 竖列为 -64..-63 基岩、-62..86 石头、87..90 泥土、91 草方块、92..319 空气、320 越界返回 void_air。近域候选仍执行原版 `doFill`，地形方块状态和 FULL 存档 NBT 分别与基线逐字节一致，SHA-256 为 `2e690b14ccf9297dd7b464888fcf55b3316c82d6b38c871b81008c4d74cabe36`、`e10d677ee7a13a97e1a302c0af411685c6f4d66c4395400201bbcdd063302c13`。探针、385 行竖列和运行日志保存在 `%TEMP%/g1-far-terrain-01`。
+- 01.5 覆盖安装到 `26.3-A FarLands/mods/farlands-g1-mod-1.0.3.jar`。构建件与安装件 SHA-256 同为 `B9DC750C21004F6B864F179204486145977F1E84B8CCCEFAC8C50B42DE9F1D73`。原安装件备份后缀为 `.before-far-terrain-66d57a0`，SHA-256 `97CCAFBA85108655F849B1BAA08FD271394F57A48BBCA80E2AAB2AD2933AAC00`。fork SHA-256 `EF941C29431416D4BDF76896FEBB3C9C290EC3B9D9DC9A16037D05D5C46C0371`。
+
 ## 精度采样性能探针 · 02
 
 - **closed**。从 `ecc7a60` 的干净工作树起步。保留 `tools/precision-spike/` 命令行探针。固定种子 1729，X 从 10^307 到 10^307+15，Z 从 -32 到 -17，Y 从 -64 到 320，均含端点。JDK 21.0.13 以 `javac -Xlint:all -Werror` 构建。各步在两个独立 `-Xmx256m` JVM 内确认并刷新版本标记，先预热同一坐标区块，再用全新采样状态生成并计时。时间含准备、密度与地表计算，排除输出。原始输出和计时日志在 `%TEMP%/g1-precision-performance-02`。

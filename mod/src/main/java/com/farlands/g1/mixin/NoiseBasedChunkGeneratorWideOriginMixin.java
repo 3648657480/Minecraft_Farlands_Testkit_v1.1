@@ -4,6 +4,7 @@ import com.farlands.g1.util.FarProjection;
 import com.farlands.g1.util.WideIdentity;
 import com.farlands.g1.window.FrameCoordinates;
 import com.farlands.g1.window.LocalGenerationBounds;
+import com.farlands.g1.worldgen.FarTerrainProvider;
 import java.math.BigInteger;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -47,8 +48,8 @@ public abstract class NoiseBasedChunkGeneratorWideOriginMixin {
             WorldGenRegion region, Set<Holder<Biome>> biomes) {
         ChunkPos local = chunk.getPos();
         var frame = FrameCoordinates.of(region.getLevel());
-        FarProjection.countTestgenInterpolation();
         if (frame.sectionOrigin().x().signum() == 0 && frame.sectionOrigin().z().signum() == 0) {
+            FarProjection.countTestgenInterpolation();
             if (!Boolean.getBoolean("farlands.sample_wide") || !WideIdentity.available()) {
                 return CompletableFuture.supplyAsync(task, executor);
             }
@@ -61,10 +62,19 @@ public abstract class NoiseBasedChunkGeneratorWideOriginMixin {
                     blockX.intValue(), blockZ.intValue(), blockX, blockZ, task), executor);
         }
 
+        BigInteger chunkX = frame.absoluteChunkX(local.x());
+        BigInteger chunkZ = frame.absoluteChunkZ(local.z());
+        if (FarTerrainProvider.requiresAbsoluteSampling(chunkX, chunkZ)) {
+            long seed = region.getLevel().getSeed();
+            return CompletableFuture.supplyAsync(
+                    () -> FarTerrainProvider.fill(chunkX, chunkZ, frame, chunk, seed), executor);
+        }
+
+        FarProjection.countTestgenInterpolation();
         int localBlockX = local.getMinBlockX();
         int localBlockZ = local.getMinBlockZ();
-        BigInteger blockX = frame.absoluteChunkX(local.x()).shiftLeft(SectionPos.SECTION_BITS);
-        BigInteger blockZ = frame.absoluteChunkZ(local.z()).shiftLeft(SectionPos.SECTION_BITS);
+        BigInteger blockX = chunkX.shiftLeft(SectionPos.SECTION_BITS);
+        BigInteger blockZ = chunkZ.shiftLeft(SectionPos.SECTION_BITS);
         return CompletableFuture.supplyAsync(() -> FarProjection.withGenerationOrigin(
                 localBlockX, localBlockZ, blockX, blockZ, task), executor);
     }
