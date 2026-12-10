@@ -187,7 +187,7 @@ public class TeleportCommandMixin {
 
     @Unique
     private static Vec3 farlands$blockOffset(FrameCoordinates frame) {
-        return new Vec3(frame.blocks().blockXFromLocal(0), 0, frame.blocks().blockZFromLocal(0));
+        return new Vec3(frame.blocks().blockXFromLocal(0).doubleValue(), 0, frame.blocks().blockZFromLocal(0).doubleValue());
     }
 
     /** Horizontal bounds are checked after projecting the target into the destination frame. */

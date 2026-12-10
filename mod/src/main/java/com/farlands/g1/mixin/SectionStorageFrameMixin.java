@@ -1,6 +1,7 @@
 package com.farlands.g1.mixin;
 
 import com.farlands.g1.window.FrameCoordinates;
+import com.farlands.g1.window.LocalFrame;
 import com.farlands.g1.window.PackedPoiFrame;
 import com.farlands.g1.window.storage.FramePositionTags;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
@@ -93,8 +94,8 @@ public abstract class SectionStorageFrameMixin {
 
     @Unique
     private static ChunkPos farlands$absolute(FrameCoordinates frame, ChunkPos local) {
-        return new ChunkPos(Math.toIntExact(frame.absoluteChunkX(local.x())),
-                Math.toIntExact(frame.absoluteChunkZ(local.z())));
+        return new ChunkPos(LocalFrame.absoluteIntNarrow(frame.absoluteChunkX(local.x()), "POI region chunk X"),
+                LocalFrame.absoluteIntNarrow(frame.absoluteChunkZ(local.z()), "POI region chunk Z"));
     }
 
     @Redirect(method = "getOrCreate", at = @At(value = "INVOKE", target = "Ljava/util/function/Function;apply(Ljava/lang/Object;)Ljava/lang/Object;"))
@@ -115,8 +116,8 @@ public abstract class SectionStorageFrameMixin {
             return original;
         }
         SectionPos section = SectionPos.of(key);
-        long x = frame.absoluteChunkX(section.x());
-        long z = frame.absoluteChunkZ(section.z());
+        var x = frame.absoluteChunkX(section.x());
+        var z = frame.absoluteChunkZ(section.z());
         int y = section.y();
         return () -> {
             FrameCoordinates current = farlands$poiFrame();

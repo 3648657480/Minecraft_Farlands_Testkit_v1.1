@@ -18,52 +18,52 @@ public final class LocalFrame {
     }
 
     /** Converts local X in blocks to absolute X in blocks. */
-    public long blockXFromLocal(int localBlock) {
-        return toAbsolute(localBlock, blockOriginX, "block X");
+    public BigInteger blockXFromLocal(int localBlock) {
+        return toAbsolute(localBlock, blockOriginX);
     }
 
     /** Converts absolute X in blocks to local X in blocks. */
-    public int localBlockX(long absoluteBlock) {
+    public int localBlockX(BigInteger absoluteBlock) {
         return toLocal(absoluteBlock, blockOriginX, "block X");
     }
 
     /** Converts local Y in blocks to absolute Y with zero offset. */
-    public long blockYFromLocal(int localBlock) {
-        return localBlock;
+    public BigInteger blockYFromLocal(int localBlock) {
+        return BigInteger.valueOf(localBlock);
     }
 
     /** Converts absolute Y in blocks to local Y with zero offset. */
-    public int localBlockY(long absoluteBlock) {
+    public int localBlockY(BigInteger absoluteBlock) {
         return toLocal(absoluteBlock, BigInteger.ZERO, "block Y");
     }
 
     /** Converts local Z in blocks to absolute Z in blocks. */
-    public long blockZFromLocal(int localBlock) {
-        return toAbsolute(localBlock, blockOriginZ, "block Z");
+    public BigInteger blockZFromLocal(int localBlock) {
+        return toAbsolute(localBlock, blockOriginZ);
     }
 
     /** Converts absolute Z in blocks to local Z in blocks. */
-    public int localBlockZ(long absoluteBlock) {
+    public int localBlockZ(BigInteger absoluteBlock) {
         return toLocal(absoluteBlock, blockOriginZ, "block Z");
     }
 
     /** Converts local X in chunks to absolute X in chunks. */
-    public long chunkFromLocal(int localChunk) {
-        return toAbsolute(localChunk, origin.x(), "chunk X");
+    public BigInteger chunkFromLocal(int localChunk) {
+        return toAbsolute(localChunk, origin.x());
     }
 
     /** Converts absolute X in chunks to local X in chunks. */
-    public int localChunk(long absoluteChunk) {
+    public int localChunk(BigInteger absoluteChunk) {
         return toLocal(absoluteChunk, origin.x(), "chunk X");
     }
 
     /** Converts local X in sections to absolute X in sections. */
-    public long sectionFromLocal(int localSection) {
-        return toAbsolute(localSection, origin.x(), "section X");
+    public BigInteger sectionFromLocal(int localSection) {
+        return toAbsolute(localSection, origin.x());
     }
 
     /** Converts absolute X in sections to local X in sections. */
-    public int localSection(long absoluteSection) {
+    public int localSection(BigInteger absoluteSection) {
         return toLocal(absoluteSection, origin.x(), "section X");
     }
 
@@ -72,17 +72,28 @@ public final class LocalFrame {
         return new LocalFrame(newOrigin);
     }
 
-    static long toAbsolute(int local, BigInteger offset, String coordinate) {
-        BigInteger absolute = offset.add(BigInteger.valueOf(local));
+    static BigInteger toAbsolute(int local, BigInteger offset) {
+        return offset.add(BigInteger.valueOf(local));
+    }
+
+    /** Explicit boundary for callers that require a signed long. */
+    public static long absoluteNarrow(BigInteger absolute, String coordinate) {
         if (absolute.bitLength() > 63) {
-            throw new ArithmeticException(coordinate + ": local=" + local + ", origin=" + offset
-                    + ", absolute=" + absolute + " is outside long range");
+            throw new ArithmeticException(coordinate + ": absolute=" + absolute + " is outside long range");
         }
         return absolute.longValueExact();
     }
 
-    static int toLocal(long absolute, BigInteger offset, String coordinate) {
-        BigInteger local = BigInteger.valueOf(absolute).subtract(offset);
+    /** Explicit boundary for vanilla APIs that require a signed int. */
+    public static int absoluteIntNarrow(BigInteger absolute, String coordinate) {
+        if (absolute.bitLength() > 31) {
+            throw new ArithmeticException(coordinate + ": absolute=" + absolute + " is outside int range");
+        }
+        return absolute.intValueExact();
+    }
+
+    static int toLocal(BigInteger absolute, BigInteger offset, String coordinate) {
+        BigInteger local = absolute.subtract(offset);
         if (local.bitLength() > 31) {
             throw new ArithmeticException(coordinate + ": absolute=" + absolute + ", origin=" + offset
                     + ", local=" + local + " is outside int range");

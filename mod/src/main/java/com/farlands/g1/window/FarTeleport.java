@@ -185,8 +185,8 @@ public final class FarTeleport {
         if (rollback) {
             entity.setPos(original.x, original.y, original.z);
         } else {
-            entity.setPos(target.x - frame.blocks().blockXFromLocal(0), target.y,
-                    target.z - frame.blocks().blockZFromLocal(0));
+            entity.setPos(target.x - frame.blocks().blockXFromLocal(0).doubleValue(), target.y,
+                    target.z - frame.blocks().blockZFromLocal(0).doubleValue());
         }
         if (entity instanceof ServerPlayer player) {
             level.addRespawnedPlayer(player);

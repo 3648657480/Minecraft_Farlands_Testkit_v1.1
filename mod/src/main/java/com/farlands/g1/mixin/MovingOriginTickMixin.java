@@ -293,8 +293,7 @@ public class MovingOriginTickMixin implements FrameCoordinates.Access, FrameSwit
         }
 
         var absolute = farlands$runtimeFrame.absoluteChunk(dx, dz);
-        var origin = new Address(BigInteger.valueOf(absolute.x()), BigInteger.ZERO,
-                BigInteger.valueOf(absolute.z()));
+        var origin = new Address(absolute.x(), BigInteger.ZERO, absolute.z());
         var nextFrame = new FrameCoordinates(origin);
         long nextEpoch = Math.incrementExact(farlands$frameEpoch);
         var migration = FrameSwitch.migrate(level, owner, dx, dz, nextEpoch, farlands$switchDeferred,
@@ -384,14 +383,14 @@ public class MovingOriginTickMixin implements FrameCoordinates.Access, FrameSwit
                     "[MovingOrigin] level={} originSection={} entered={} left={} landingReady={}",
                     level.dimension().identifier(), next.section(), change.entered(), change.left(), false);
             LocalFrame frame = new LocalFrame(farlands$movingOrigin.origin().section());
-            int localX = frame.localBlockX(x);
-            int localZ = frame.localBlockZ(z);
-            long backX = frame.blockXFromLocal(localX);
-            long backZ = frame.blockZFromLocal(localZ);
+            int localX = frame.localBlockX(BigInteger.valueOf(x));
+            int localZ = frame.localBlockZ(BigInteger.valueOf(z));
+            var backX = frame.blockXFromLocal(localX);
+            var backZ = frame.blockZFromLocal(localZ);
             FARLANDS_MOVING_ORIGIN_LOGGER.info(
                     "[LocalFrame] abs=({},{},{}) local=({},{},{}) back=({},{},{}) {}",
                     x, y, z, localX, y, localZ, backX, y, backZ,
-                    (backX == x && backZ == z) ? "roundtrip=ok" : "roundtrip=MISMATCH");
+                    (backX.equals(BigInteger.valueOf(x)) && backZ.equals(BigInteger.valueOf(z))) ? "roundtrip=ok" : "roundtrip=MISMATCH");
         }
         if (FARLANDS_LOAD_COLUMNS) {
             return;

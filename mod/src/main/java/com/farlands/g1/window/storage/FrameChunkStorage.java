@@ -9,6 +9,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
+import java.math.BigInteger;
 import java.util.Arrays;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicLong;
@@ -20,7 +21,7 @@ import org.slf4j.Logger;
 /** The boundary between frame-local chunk identities and persistent columns. */
 public final class FrameChunkStorage {
     private static final Logger LOGGER = LogUtils.getLogger();
-    private static final long REGION_LIMIT = 1L << 27;
+    private static final BigInteger REGION_LIMIT = BigInteger.ONE.shiftLeft(27);
     private static final AtomicLong WRITES = new AtomicLong();
     private static long regionWrites;
     private static long sidecarWrites;
@@ -31,13 +32,18 @@ public final class FrameChunkStorage {
         return usesRegion(absolute.x(), absolute.z());
     }
 
-    public static boolean usesRegion(long x, long z) {
-        return x >= -REGION_LIMIT && x <= REGION_LIMIT && z >= -REGION_LIMIT && z <= REGION_LIMIT;
+    public static boolean usesRegion(BigInteger x, BigInteger z) {
+        return x.abs().compareTo(REGION_LIMIT) <= 0 && z.abs().compareTo(REGION_LIMIT) <= 0;
+    }
+
+    public static boolean usesRegion(int x, int z) {
+        int limit = REGION_LIMIT.intValueExact();
+        return x >= -limit && x <= limit && z >= -limit && z <= limit;
     }
 
     public static CompoundTag toRegionTag(CompoundTag tag, AbsoluteChunk absolute) {
-        tag.putInt("xPos", Math.toIntExact(absolute.x()));
-        tag.putInt("zPos", Math.toIntExact(absolute.z()));
+        tag.putInt("xPos", absolute.x().intValueExact());
+        tag.putInt("zPos", absolute.z().intValueExact());
         return tag;
     }
 
@@ -49,8 +55,8 @@ public final class FrameChunkStorage {
     }
 
     public static void verifyLocation(CompoundTag tag, AbsoluteChunk absolute, ChunkPos local) {
-        if (!tag.getLong("xPos").equals(Optional.of(absolute.x()))
-                || !tag.getLong("zPos").equals(Optional.of(absolute.z()))) {
+        if (!FramePositionTags.readInteger(tag, "xPos").equals(Optional.of(absolute.x()))
+                || !FramePositionTags.readInteger(tag, "zPos").equals(Optional.of(absolute.z()))) {
             throw new IllegalStateException("[Frame] storage location mismatch absolute=" + absolute
                     + " local=" + local + " storedX=" + tag.get("xPos") + " storedZ=" + tag.get("zPos"));
         }
@@ -69,8 +75,8 @@ public final class FrameChunkStorage {
     /** Called by the chunk map's serial IOWorker task. */
     public static void writeSidecar(FarSectionStore store, AbsoluteChunk absolute, CompoundTag tag) throws IOException {
         var key = WideChunkPos.of(absolute.x(), absolute.z());
-        tag.putLong("xPos", absolute.x());
-        tag.putLong("zPos", absolute.z());
+        FramePositionTags.writeInteger(tag, "xPos", absolute.x(), false);
+        FramePositionTags.writeInteger(tag, "zPos", absolute.z(), false);
         byte[] bytes = nbtBytes(tag);
         store.saveChunk(key, bytes);
         long sample = sampleWrite();

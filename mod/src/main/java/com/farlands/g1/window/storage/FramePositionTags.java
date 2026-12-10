@@ -1,6 +1,8 @@
 package com.farlands.g1.window.storage;
 
 import com.farlands.g1.window.FrameCoordinates;
+import java.math.BigInteger;
+import java.util.Optional;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.DoubleTag;
 
@@ -13,10 +15,10 @@ public final class FramePositionTags {
             return source;
         }
         CompoundTag tag = source.copy();
-        tag.getLong("xPos").ifPresent(x -> number(tag, "xPos",
-                save ? frame.absoluteChunkX(Math.toIntExact(x)) : frame.localChunkX(x)));
-        tag.getLong("zPos").ifPresent(z -> number(tag, "zPos",
-                save ? frame.absoluteChunkZ(Math.toIntExact(z)) : frame.localChunkZ(z)));
+        readInteger(tag, "xPos").ifPresent(x -> writeInteger(tag, "xPos",
+                save ? frame.absoluteChunkX(x.intValueExact()) : BigInteger.valueOf(frame.localChunkX(x)), true));
+        readInteger(tag, "zPos").ifPresent(z -> writeInteger(tag, "zPos",
+                save ? frame.absoluteChunkZ(z.intValueExact()) : BigInteger.valueOf(frame.localChunkZ(z)), true));
         for (String key : new String[]{"block_ticks", "fluid_ticks", "block_entities"}) {
             for (var element : tag.getListOrEmpty(key)) {
                 if (element instanceof CompoundTag entry) {
@@ -42,10 +44,12 @@ public final class FramePositionTags {
     }
 
     private static void blockPosition(CompoundTag entry, FrameCoordinates frame, boolean save) {
-        entry.getLong("x").ifPresent(x -> number(entry, "x",
-                save ? frame.blocks().blockXFromLocal(Math.toIntExact(x)) : frame.blocks().localBlockX(x)));
-        entry.getLong("z").ifPresent(z -> number(entry, "z",
-                save ? frame.blocks().blockZFromLocal(Math.toIntExact(z)) : frame.blocks().localBlockZ(z)));
+        readInteger(entry, "x").ifPresent(x -> writeInteger(entry, "x",
+                save ? frame.blocks().blockXFromLocal(x.intValueExact())
+                        : BigInteger.valueOf(frame.blocks().localBlockX(x)), true));
+        readInteger(entry, "z").ifPresent(z -> writeInteger(entry, "z",
+                save ? frame.blocks().blockZFromLocal(z.intValueExact())
+                        : BigInteger.valueOf(frame.blocks().localBlockZ(z)), true));
     }
 
     private static void blockEntityReferences(CompoundTag entry, FrameCoordinates frame, boolean save) {
@@ -82,9 +86,9 @@ public final class FramePositionTags {
         event.getList("pos").filter(pos -> pos.size() == 3).ifPresent(pos -> {
             double direction = save ? 1 : -1;
             pos.getDouble(0).ifPresent(x -> pos.set(0,
-                    DoubleTag.valueOf(x + direction * frame.blocks().blockXFromLocal(0))));
+                    DoubleTag.valueOf(x + direction * frame.blocks().blockXFromLocal(0).doubleValue())));
             pos.getDouble(2).ifPresent(z -> pos.set(2,
-                    DoubleTag.valueOf(z + direction * frame.blocks().blockZFromLocal(0))));
+                    DoubleTag.valueOf(z + direction * frame.blocks().blockZFromLocal(0).doubleValue())));
         });
     }
 
@@ -105,31 +109,58 @@ public final class FramePositionTags {
     }
 
     private static void vector(CompoundTag tag, String key, FrameCoordinates frame, boolean save) {
-        long[] xyz = tag.getLongArray(key).orElse(null);
+        BigInteger[] xyz = readVector(tag, key);
         if (xyz == null) {
-            int[] ints = tag.getIntArray(key).orElse(null);
-            if (ints == null || ints.length != 3) {
-                return;
-            }
-            xyz = new long[]{ints[0], ints[1], ints[2]};
-        }
-        if (xyz.length != 3) {
             return;
         }
-        long x = save ? frame.blocks().blockXFromLocal(Math.toIntExact(xyz[0])) : frame.blocks().localBlockX(xyz[0]);
-        long z = save ? frame.blocks().blockZFromLocal(Math.toIntExact(xyz[2])) : frame.blocks().localBlockZ(xyz[2]);
-        if ((int) x == x && (int) z == z) {
-            tag.putIntArray(key, new int[]{(int) x, Math.toIntExact(xyz[1]), (int) z});
+        var blocks = frame.blocks();
+        BigInteger x = save ? blocks.blockXFromLocal(xyz[0].intValueExact())
+                : BigInteger.valueOf(blocks.localBlockX(xyz[0]));
+        BigInteger z = save ? blocks.blockZFromLocal(xyz[2].intValueExact())
+                : BigInteger.valueOf(blocks.localBlockZ(xyz[2]));
+        int y = xyz[1].intValueExact();
+        if (x.bitLength() <= 31 && z.bitLength() <= 31) {
+            tag.putIntArray(key, new int[]{x.intValueExact(), y, z.intValueExact()});
+        } else if (x.bitLength() <= 63 && z.bitLength() <= 63) {
+            tag.putLongArray(key, new long[]{x.longValueExact(), y, z.longValueExact()});
         } else {
-            tag.putLongArray(key, new long[]{x, xyz[1], z});
+            var wide = new CompoundTag();
+            writeInteger(wide, "x", x, true);
+            wide.putInt("y", y);
+            writeInteger(wide, "z", z, true);
+            tag.put(key, wide);
         }
     }
 
-    private static void number(CompoundTag tag, String key, long value) {
-        if ((int) value == value) {
-            tag.putInt(key, (int) value);
+    private static BigInteger[] readVector(CompoundTag tag, String key) {
+        var wide = tag.getCompound(key).orElse(null);
+        if (wide != null) {
+            return new BigInteger[]{readInteger(wide, "x").orElseThrow(),
+                    readInteger(wide, "y").orElseThrow(), readInteger(wide, "z").orElseThrow()};
+        }
+        long[] longs = tag.getLongArray(key).orElse(null);
+        if (longs != null && longs.length == 3) {
+            return new BigInteger[]{BigInteger.valueOf(longs[0]), BigInteger.valueOf(longs[1]), BigInteger.valueOf(longs[2])};
+        }
+        int[] ints = tag.getIntArray(key).orElse(null);
+        if (ints != null && ints.length == 3) {
+            return new BigInteger[]{BigInteger.valueOf(ints[0]), BigInteger.valueOf(ints[1]), BigInteger.valueOf(ints[2])};
+        }
+        return null;
+    }
+
+    static Optional<BigInteger> readInteger(CompoundTag tag, String key) {
+        return tag.getLong(key).map(BigInteger::valueOf)
+                .or(() -> tag.getByteArray(key).map(BigInteger::new));
+    }
+
+    static void writeInteger(CompoundTag tag, String key, BigInteger value, boolean preferInt) {
+        if (preferInt && value.bitLength() <= 31) {
+            tag.putInt(key, value.intValueExact());
+        } else if (value.bitLength() <= 63) {
+            tag.putLong(key, value.longValueExact());
         } else {
-            tag.putLong(key, value);
+            tag.putByteArray(key, value.toByteArray());
         }
     }
 }

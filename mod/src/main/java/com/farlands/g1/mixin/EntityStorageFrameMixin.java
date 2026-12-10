@@ -1,6 +1,7 @@
 package com.farlands.g1.mixin;
 
 import com.farlands.g1.window.FrameCoordinates;
+import com.farlands.g1.window.LocalFrame;
 import com.farlands.g1.window.storage.FrameEntityPositions;
 import java.util.HashMap;
 import java.util.List;
@@ -40,8 +41,8 @@ public class EntityStorageFrameMixin {
 
     @Unique
     private static ChunkPos farlands$absolute(FrameCoordinates frame, ChunkPos local) {
-        return frame.isIdentity() ? local : new ChunkPos(Math.toIntExact(frame.absoluteChunkX(local.x())),
-                Math.toIntExact(frame.absoluteChunkZ(local.z())));
+        return frame.isIdentity() ? local : new ChunkPos(LocalFrame.absoluteIntNarrow(frame.absoluteChunkX(local.x()), "entity region chunk X"),
+                LocalFrame.absoluteIntNarrow(frame.absoluteChunkZ(local.z()), "entity region chunk Z"));
     }
 
     // Only region addresses and the negative cache use absolute columns.

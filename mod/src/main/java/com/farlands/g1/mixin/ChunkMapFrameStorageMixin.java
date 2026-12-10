@@ -71,14 +71,13 @@ public abstract class ChunkMapFrameStorageMixin extends SimpleRegionStorage impl
         if (frame.isIdentity() && FrameChunkStorage.usesRegion(local.x(), local.z())) {
             return;
         }
-        var absolute = frame.isIdentity() ? new AbsoluteChunk(local.x(), local.z())
-                : frame.absoluteChunk(local.x(), local.z());
+        var absolute = frame.absoluteChunk(local.x(), local.z());
         CompletableFuture<Optional<CompoundTag>> source;
         if (FrameChunkStorage.usesRegion(absolute)) {
-            if (absolute.x() == local.x() && absolute.z() == local.z()) {
+            if (absolute.equals(new AbsoluteChunk(local.x(), local.z()))) {
                 return;
             }
-            source = read(new ChunkPos((int) absolute.x(), (int) absolute.z()));
+            source = read(new ChunkPos(absolute.x().intValueExact(), absolute.z().intValueExact()));
         } else {
             source = farlands$submitSidecar(() -> FrameChunkStorage.readSidecar(farlands$frameStore, absolute));
         }
@@ -102,13 +101,12 @@ public abstract class ChunkMapFrameStorageMixin extends SimpleRegionStorage impl
         if (frame.isIdentity() && FrameChunkStorage.usesRegion(local.x(), local.z())) {
             return write(local, snapshot);
         }
-        var absolute = frame.isIdentity() ? new AbsoluteChunk(local.x(), local.z())
-                : frame.absoluteChunk(local.x(), local.z());
+        var absolute = frame.absoluteChunk(local.x(), local.z());
         if (FrameChunkStorage.usesRegion(absolute)) {
-            if (absolute.x() == local.x() && absolute.z() == local.z()) {
+            if (absolute.equals(new AbsoluteChunk(local.x(), local.z()))) {
                 return write(local, snapshot);
             }
-            return write(new ChunkPos((int) absolute.x(), (int) absolute.z()),
+            return write(new ChunkPos(absolute.x().intValueExact(), absolute.z().intValueExact()),
                     snapshot);
         }
         return farlands$submitSidecar(() -> {
@@ -123,7 +121,7 @@ public abstract class ChunkMapFrameStorageMixin extends SimpleRegionStorage impl
     public CompletableFuture<Void> farlands$scanStructureChunk(ChunkScanAccess scanner, AbsoluteChunk absolute,
             StreamTagVisitor visitor) {
         if (FrameChunkStorage.usesRegion(absolute)) {
-            return scanner.scanChunk(new ChunkPos((int) absolute.x(), (int) absolute.z()), visitor);
+            return scanner.scanChunk(new ChunkPos(absolute.x().intValueExact(), absolute.z().intValueExact()), visitor);
         }
         return farlands$submitSidecar(() -> {
             FrameChunkStorage.readSidecar(farlands$frameStore, absolute).ifPresent(tag -> tag.acceptAsRoot(visitor));

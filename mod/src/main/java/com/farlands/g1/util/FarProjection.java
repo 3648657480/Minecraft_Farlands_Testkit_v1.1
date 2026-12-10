@@ -37,17 +37,23 @@ public final class FarProjection {
         return (double) v;
     }
 
-    private record GenerationOrigin(int localBlockX, int localBlockZ, long blockX, long blockZ) {}
+    private record GenerationOrigin(int localBlockX, int localBlockZ, BigInteger blockX, BigInteger blockZ) {}
 
     private static final ThreadLocal<GenerationOrigin> GENERATION_ORIGIN = new ThreadLocal<>();
 
     /** Publishes a wide block origin whose local coordinates are its wrapped ints. */
     public static void setGenerationOrigin(long blockX, long blockZ) {
-        GENERATION_ORIGIN.set(new GenerationOrigin((int) blockX, (int) blockZ, blockX, blockZ));
+        GENERATION_ORIGIN.set(new GenerationOrigin((int) blockX, (int) blockZ,
+                BigInteger.valueOf(blockX), BigInteger.valueOf(blockZ)));
     }
 
     /** Sets the sampler input for one terrain worker while its writes use local coordinates. */
     public static <T> T withGenerationOrigin(int localBlockX, int localBlockZ, long blockX, long blockZ,
+            Supplier<T> task) {
+        return withGenerationOrigin(localBlockX, localBlockZ, BigInteger.valueOf(blockX), BigInteger.valueOf(blockZ), task);
+    }
+
+    public static <T> T withGenerationOrigin(int localBlockX, int localBlockZ, BigInteger blockX, BigInteger blockZ,
             Supplier<T> task) {
         GenerationOrigin previous = GENERATION_ORIGIN.get();
         GENERATION_ORIGIN.set(new GenerationOrigin(localBlockX, localBlockZ, blockX, blockZ));
@@ -78,7 +84,7 @@ public final class FarProjection {
             return (double) v;
         }
         // Keep the relative offset in the density stack's wrapped int domain.
-        return (double) (origin.blockX() + (v - origin.localBlockX()));
+        return samplerCoordinate(origin.blockX(), v - origin.localBlockX());
     }
 
     /** Noise sampler Z; see {@link #samplerX(int)}. */
@@ -87,7 +93,15 @@ public final class FarProjection {
         if (origin == null) {
             return (double) v;
         }
-        return (double) (origin.blockZ() + (v - origin.localBlockZ()));
+        return samplerCoordinate(origin.blockZ(), v - origin.localBlockZ());
+    }
+
+    private static double samplerCoordinate(BigInteger block, int offset) {
+        if (block.bitLength() <= 62) {
+            // A signed 63-bit origin plus an int fits in a long without allocation.
+            return (double) (block.longValueExact() + offset);
+        }
+        return block.add(BigInteger.valueOf(offset)).doubleValue();
     }
 
     /** Collision-domain X: identity. */

@@ -23,7 +23,6 @@ import net.minecraft.world.level.levelgen.RandomState;
 import net.minecraft.world.level.levelgen.blending.Blender;
 import net.minecraft.world.level.levelgen.Heightmap;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
@@ -48,37 +47,25 @@ public abstract class NoiseBasedChunkGeneratorWideOriginMixin {
             WorldGenRegion region, Set<Holder<Biome>> biomes) {
         ChunkPos local = chunk.getPos();
         var frame = FrameCoordinates.of(region.getLevel());
-        var absolute = frame.absoluteChunk(local.x(), local.z());
         FarProjection.countTestgenInterpolation();
-        if (absolute.x() == local.x() && absolute.z() == local.z()) {
+        if (frame.sectionOrigin().x().signum() == 0 && frame.sectionOrigin().z().signum() == 0) {
             if (!Boolean.getBoolean("farlands.sample_wide") || !WideIdentity.available()) {
                 return CompletableFuture.supplyAsync(task, executor);
             }
 
             // Preserve P2's wide-identity projection in the zero runtime frame.
             var wide = WideIdentity.widePos(local);
-            BigInteger sectionSize = BigInteger.valueOf(SectionPos.SECTION_SIZE);
-            long blockX = wide.x().toBigInteger().multiply(sectionSize).longValue();
-            long blockZ = wide.z().toBigInteger().multiply(sectionSize).longValue();
+            BigInteger blockX = wide.x().toBigInteger().shiftLeft(SectionPos.SECTION_BITS);
+            BigInteger blockZ = wide.z().toBigInteger().shiftLeft(SectionPos.SECTION_BITS);
             return CompletableFuture.supplyAsync(() -> FarProjection.withGenerationOrigin(
-                    (int) blockX, (int) blockZ, blockX, blockZ, task), executor);
+                    blockX.intValue(), blockZ.intValue(), blockX, blockZ, task), executor);
         }
 
         int localBlockX = local.getMinBlockX();
         int localBlockZ = local.getMinBlockZ();
-        long blockX = farlands$minBlock(absolute.x(), "X");
-        long blockZ = farlands$minBlock(absolute.z(), "Z");
+        BigInteger blockX = frame.absoluteChunkX(local.x()).shiftLeft(SectionPos.SECTION_BITS);
+        BigInteger blockZ = frame.absoluteChunkZ(local.z()).shiftLeft(SectionPos.SECTION_BITS);
         return CompletableFuture.supplyAsync(() -> FarProjection.withGenerationOrigin(
                 localBlockX, localBlockZ, blockX, blockZ, task), executor);
-    }
-
-    @Unique
-    private static long farlands$minBlock(long absoluteChunk, String axis) {
-        try {
-            return Math.multiplyExact(absoluteChunk, SectionPos.SECTION_SIZE);
-        } catch (ArithmeticException cause) {
-            throw new IllegalArgumentException("[Frame] absolute block corner outside long range: axis=" + axis
-                    + ", absoluteChunk=" + absoluteChunk + ", sectionSize=" + SectionPos.SECTION_SIZE, cause);
-        }
     }
 }

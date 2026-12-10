@@ -3,6 +3,7 @@ package com.farlands.g1.client;
 import com.farlands.g1.net.FrameAckPayload;
 import com.farlands.g1.net.FrameChangePayload;
 import com.farlands.g1.window.FrameCoordinates;
+import com.farlands.g1.window.LocalFrame;
 import com.farlands.g1.window.FrameSwitch;
 import com.farlands.g1.window.MovingOrigin.Address;
 import com.mojang.logging.LogUtils;
@@ -108,8 +109,10 @@ public final class ClientFrameSwitch {
                     || origin.y().signum() != 0) {
                 throw new IllegalStateException("unexpected epoch or vertical origin after " + previous);
             }
-            int dx = origin.x().subtract(previous.origin().x()).intValueExact();
-            int dz = origin.z().subtract(previous.origin().z()).intValueExact();
+            int dx = LocalFrame.absoluteIntNarrow(origin.x().subtract(previous.origin().x()),
+                    "client frame packet chunk delta X");
+            int dz = LocalFrame.absoluteIntNarrow(origin.z().subtract(previous.origin().z()),
+                    "client frame packet chunk delta Z");
             long bx = -16L * dx;
             long bz = -16L * dz;
             boolean farTeleport = Math.abs((long) dx) > 1_000_000L || Math.abs((long) dz) > 1_000_000L;
