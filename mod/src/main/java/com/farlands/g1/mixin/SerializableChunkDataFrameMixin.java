@@ -7,6 +7,7 @@ import com.farlands.g1.window.StructureColumnReferences;
 import com.farlands.g1.window.WideColumnKey;
 import com.farlands.g1.window.storage.FramePositionTags;
 import com.farlands.g1.window.storage.StructureReferenceTags;
+import com.farlands.g1.window.storage.StructureStartTags;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import java.util.HashMap;
 import java.util.Map;
@@ -19,9 +20,12 @@ import net.minecraft.world.level.LevelHeightAccessor;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.PalettedContainerFactory;
 import net.minecraft.world.level.chunk.storage.SerializableChunkData;
+import net.minecraft.world.level.chunk.storage.RegionStorageInfo;
+import net.minecraft.world.entity.ai.village.poi.PoiManager;
 import net.minecraft.world.level.levelgen.structure.Structure;
 import net.minecraft.world.level.levelgen.structure.StructureStart;
 import net.minecraft.world.level.levelgen.structure.pieces.StructurePieceSerializationContext;
+import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -33,12 +37,29 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(SerializableChunkData.class)
 public class SerializableChunkDataFrameMixin {
+    @Shadow @Final private CompoundTag structureData;
     @Unique private FrameCoordinates farlands$snapshotFrame;
+
+    @Shadow
+    private static Map<Structure, StructureStart> unpackStructureStart(StructurePieceSerializationContext context,
+            CompoundTag data, long seed) {
+        throw new AssertionError();
+    }
 
     @Shadow
     private static Map<Structure, LongSet> unpackStructureReferences(RegistryAccess registries, ChunkPos owner,
             CompoundTag data) {
         throw new AssertionError();
+    }
+
+    @Redirect(method = "read", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/world/level/chunk/storage/SerializableChunkData;unpackStructureStart("
+                    + "Lnet/minecraft/world/level/levelgen/structure/pieces/StructurePieceSerializationContext;"
+                    + "Lnet/minecraft/nbt/CompoundTag;J)Ljava/util/Map;"), require = 1, allow = 1)
+    private Map<Structure, StructureStart> farlands$readStartColumns(StructurePieceSerializationContext context,
+            CompoundTag data, long seed, ServerLevel level, PoiManager poi, RegionStorageInfo storage, ChunkPos owner) {
+        var absolute = FrameCoordinates.of(level).absoluteChunk(owner.x(), owner.z());
+        return unpackStructureStart(context, StructureStartTags.forLoad(data, absolute), seed);
     }
 
     @Redirect(method = "read", at = @At(value = "INVOKE",
@@ -90,8 +111,13 @@ public class SerializableChunkDataFrameMixin {
     private static void farlands$capture(ServerLevel level, ChunkAccess chunk,
             CallbackInfoReturnable<SerializableChunkData> cir) {
         var frame = FrameCoordinates.of(level);
-        if (!frame.isIdentity() && cir.getReturnValue() != null) {
-            ((SerializableChunkDataFrameMixin) (Object) cir.getReturnValue()).farlands$snapshotFrame = frame;
+        if (cir.getReturnValue() != null) {
+            var snapshot = (SerializableChunkDataFrameMixin) (Object) cir.getReturnValue();
+            ChunkPos owner = chunk.getPos();
+            StructureStartTags.write(snapshot.structureData, owner, frame.absoluteChunk(owner.x(), owner.z()));
+            if (!frame.isIdentity()) {
+                snapshot.farlands$snapshotFrame = frame;
+            }
         }
     }
 

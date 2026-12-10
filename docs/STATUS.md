@@ -5,6 +5,14 @@
 
 更新：2026-12-10
 
+## 结构起点宽坐标存档 · 02
+
+- **closed**。起点为 `73fc88c`，已跟踪工作树干净。完成定义及验收预期见 `docs/TASK.md`。本轮只改变结构起点存档编码，离线验证结构 NBT，未启动游戏世界。
+- 02.1 审计安装 fork 的类常量池及 `javap -p -c`。`StructureStart.createTag` 以 int 写出 `ChunkX`、`ChunkZ`。`StructureStart.loadStaticStart` 读取两值构造局部 `ChunkPos`，海底神殿重建也使用该列。唯一外部调用者为 `SerializableChunkData.unpackStructureStart`。另一处读取为 `LegacyStructureFileFix.extractLegacyStructureData`，将旧世界独立结构文件的数据按 int 打包后迁入区块，当前区块 sidecar 不经过该入口。`StructureCheck` 的存在性扫描读取结构 ID 和引用计数。
+- 02.2 仓库的字段读写集中在 `StructureStartTags`。`SerializableChunkData.copyOf` 在快照中增加 `FarlandsChunkX`、`FarlandsChunkZ`，编码为 `BigInteger.toByteArray()` 的大端有符号二进制补码。`ChunkX`、`ChunkZ` 每轴写 int 域内的真实绝对值，越界钳制到对应端点。额外的 `FarlandsLocalChunk` 是两项 int 数组，保存结构部件所在的局部列。`SerializableChunkData.read` 先比对宽列与所属绝对列，错误报告结构 ID 和两列。验证后在交给 vanilla 的临时标签中恢复局部列，再用现有逻辑迁移几何和绑定起点。旧标签直接走 vanilla 的窄字段路径，残缺的新格式会报错。旧 mod 或 vanilla 直接读取新格式会将绝对值或端点当作几何列，非零帧存档应使用支持三个新增标签的版本读取。
+- 02.3 26.3-A fork 与实际应用 Mixin 的离线探针输出 `PASS structure-start-nbt-baseline-73fc88c` 及 `PASS structure-start-nbt-v1 assertions=17 seed=1729`。远列 `(1208925819614629174706183,-1208925819614629174706180)` 经 sidecar 写盘、重开并换帧后保持精确，局部列从 `(7,-4)` 恢复到 `(4,-2)`，部件同步平移。改写一个窄字段并移除另一个仍可回读。篡改宽 X 后，异常同时报告保存 X `1208925819614629174706184` 和所属 X `1208925819614629174706183`，两列 Z 均为 `-1208925819614629174706180`。仅有旧窄字段的样本通过换帧恢复。零帧 `(7,-4)` 移除新增字段后结构 NBT 与基线 SHA-256 一致，均为 `0c7a3b68c0fb057f5a219c57884fbb7d60c648e70d1625abc88b01d27e718e47`。非零帧 int 域样本的部件标签照旧，两个窄字段从旧局部列 `(7,-4)` 改为真实绝对列 `(107,-54)`。探针和控制台日志保存在临时目录 `g1-structure-start-nbt-02`。
+- 02.4 JDK 25 `gradlew.bat --offline :mod:build` 通过，包含现有 `frameCoordinateCheck`。构建、夹具与覆盖安装的 mod SHA-256 均为 `E1BC6D6A1D9F167BC649D8FC914444C42FF04277D1654A922317D43C3CDBF7CD`。已验证旧 mod 备份 `farlands-g1-mod-1.0.3.jar.before-structure-start-nbt-73fc88c` 的 SHA-256 为 `CC487D5E3830603517AD1AFB932527316AAE43DF9D5E40203F195B396F05F1E0`。配套 fork SHA-256 为 `EF941C29431416D4BDF76896FEBB3C9C290EC3B9D9DC9A16037D05D5C46C0371`。
+
 ## 结构绝对列宽键 · 01
 
 - **closed**。基线为 `945dbd4`，工作树干净。26.3-A FarLands 原安装 mod SHA-256 为 `3E9C9A5B55BE10A0FA15624EEECA7CEBEEAA960FC023B991E7B6A327B8C4FCC5`，fork 为 `EF941C29431416D4BDF76896FEBB3C9C290EC3B9D9DC9A16037D05D5C46C0371`。

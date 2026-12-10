@@ -17,7 +17,7 @@ public final class FrameStructureGeometry {
     private FrameStructureGeometry() {}
 
     public static StructureStart restore(StructureStart start, ChunkPos localOwner) {
-        // The existing ChunkX/ChunkZ fields identify the frame of the serialized pieces.
+        // The loader supplies the local column in which the pieces were serialized.
         ChunkPos saved = start.getChunkPos();
         if (!start.isValid() || saved.equals(localOwner)) {
             return start;
