@@ -24,6 +24,11 @@ import net.minecraft.world.level.Level;
  */
 public final class FarConfig {
 
+    public enum TerrainMode { VANILLA, CWG }
+
+    private static final String TERRAIN_MODE = "terrain.mode";
+    private static final String VANILLA_TERRAIN = "vanilla";
+    private static volatile String configuredTerrainMode = VANILLA_TERRAIN;
     private static volatile String mode = "aligned";
     private static volatile int fluidTickLimit = 2000;
     private static volatile int debug = 0;
@@ -58,6 +63,7 @@ public final class FarConfig {
     /** Per-world keys: written to the world file only. */
     private static final String[] WORLD_KEYS = {
         "mode",
+        TERRAIN_MODE,
         "fluid_tick_limit",
         "wide_chunk_save"
     };
@@ -126,8 +132,7 @@ public final class FarConfig {
             }
         } else {
             try (InputStream in = Files.newInputStream(file)) {
-                Properties loaded = new Properties();
-                loaded.load(in);
+                Properties loaded = readProperties(in);
                 for (String k : WORLD_KEYS) {
                     String v = loaded.getProperty(k);
                     if (v != null) {
@@ -157,6 +162,8 @@ public final class FarConfig {
         override(world, "farlands.mode", "mode");
         override(world, "farlands.fluid_tick_limit", "fluid_tick_limit");
         override(world, "farlands.wide_chunk_save", "wide_chunk_save");
+        configuredTerrainMode = world.getProperty(TERRAIN_MODE);
+        requireSupportedTerrainMode(world);
 
         Properties global = globalDefaults();
         if (globalTemplate != null) {
@@ -247,6 +254,44 @@ public final class FarConfig {
         } else if (staleGlobalKeys) {
             save();
         }
+        System.out.println("[TerrainMode] terrain-mode-v1 mode=vanilla");
+        System.out.flush();
+    }
+
+    /** Rejects reserved generators before either launcher starts a server thread. */
+    public static void checkTerrainMode(Path worldDir) {
+        Path config = worldDir.resolve("farlands.properties");
+        Properties world = draft == null ? worldDefaults() : draft;
+        if (Files.isRegularFile(config)) {
+            try (InputStream in = Files.newInputStream(config)) {
+                world = readProperties(in);
+            } catch (Exception e) {
+                policyViolation("world config exists but cannot be read: " + config + " (" + e + ")");
+            }
+        }
+        requireSupportedTerrainMode(world);
+    }
+
+    private static Properties readProperties(InputStream in) throws java.io.IOException {
+        Properties properties = new Properties();
+        properties.load(in);
+        return properties;
+    }
+
+    private static void requireSupportedTerrainMode(Properties world) {
+        String value = world.getProperty(TERRAIN_MODE, VANILLA_TERRAIN);
+        String override = System.getProperty("farlands.terrain.mode");
+        if (override != null && !override.isEmpty()) {
+            value = override;
+        }
+        TerrainMode selected = switch (value.trim()) {
+            case VANILLA_TERRAIN -> TerrainMode.VANILLA;
+            case "cwg" -> TerrainMode.CWG;
+            default -> throw configViolation("terrain.mode must be vanilla/cwg, got '" + value + "'");
+        };
+        if (selected == TerrainMode.CWG) {
+            throw new UnsupportedOperationException("farlands.terrain.mode=cwg is not implemented. Set terrain.mode=vanilla to load this world.");
+        }
     }
 
     private static void writeWorldConfig(Properties p) {
@@ -287,6 +332,7 @@ public final class FarConfig {
     public static Properties worldDefaults() {
         Properties p = new Properties();
         p.setProperty("mode", "aligned");
+        p.setProperty(TERRAIN_MODE, VANILLA_TERRAIN);
         p.setProperty("fluid_tick_limit", "2000");
         p.setProperty("wide_chunk_save", "false");
         return p;
@@ -491,10 +537,14 @@ public final class FarConfig {
     }
 
     private static void policyViolation(String message) {
+        throw configViolation(message);
+    }
+
+    private static ConfigException configViolation(String message) {
         System.out.println("[FarLands-G1] POLICY VIOLATION: " + message);
         System.out.println("[FarLands-G1] configuration rejected; world load aborted.");
         System.out.flush();
-        throw new ConfigException("FarLands-G1 policy violation: " + message);
+        return new ConfigException("FarLands-G1 policy violation: " + message);
     }
 
     public static void log(int level, String message) {
@@ -521,6 +571,7 @@ public final class FarConfig {
             sb.append('\n');
             sb.append("# ---- mode: vanilla | native | aligned ----\n");
             sb.append("mode=").append(mode).append('\n');
+            sb.append(TERRAIN_MODE).append('=').append(configuredTerrainMode).append('\n');
             sb.append('\n');
             sb.append("# ---- performance: max fluid ticks per game tick ----\n");
             sb.append("fluid_tick_limit=").append(fluidTickLimit).append('\n');

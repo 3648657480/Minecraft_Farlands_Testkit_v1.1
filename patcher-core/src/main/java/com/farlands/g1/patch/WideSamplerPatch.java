@@ -11,7 +11,7 @@ import org.objectweb.asm.tree.VarInsnNode;
 
 import java.util.Set;
 
-/** Feeds absolute coordinates into 26.3 point and volume samplers for P2. */
+/** Feeds absolute coordinates into 26.3 point and volume samplers. */
 public final class WideSamplerPatch implements ClassPatch {
 
     private static final String HELPER = "com/farlands/g1/util/FarProjection";
@@ -55,20 +55,28 @@ public final class WideSamplerPatch implements ClassPatch {
         return cw.toByteArray();
     }
 
-    /** Preserves the P2 point-sampling projection of X. */
+    /** Projects horizontal int arguments before a point sampler scales them. */
     private static boolean rewriteSampleValue(MethodNode m) {
         if (!"sampleValue".equals(m.name) || !SAMPLE_VALUE_DESC.equals(m.desc)) {
             return false;
         }
-        for (AbstractInsnNode insn : m.instructions) {
-            if (insn.getOpcode() == Opcodes.I2D && insn.getPrevious() instanceof VarInsnNode load
-                    && load.getOpcode() == Opcodes.ILOAD && load.var == 2) {
-                m.instructions.set(insn,
-                        new MethodInsnNode(Opcodes.INVOKESTATIC, HELPER, "samplerX", "(I)D", false));
-                return true;
+        boolean changed = false;
+        for (AbstractInsnNode insn : m.instructions.toArray()) {
+            if (insn.getOpcode() != Opcodes.I2D || !(insn.getPrevious() instanceof VarInsnNode load)
+                    || load.getOpcode() != Opcodes.ILOAD) {
+                continue;
+            }
+            String unwrap = switch (load.var) {
+                case 2 -> "samplerX";
+                case 4 -> "samplerZ";
+                default -> null;
+            };
+            if (unwrap != null) {
+                m.instructions.set(insn, new MethodInsnNode(Opcodes.INVOKESTATIC, HELPER, unwrap, "(I)D", false));
+                changed = true;
             }
         }
-        return false;
+        return changed;
     }
 
     /** {@code DensityVolume.blockX/blockZ(I)I} followed by {@code I2D} -> unwrap calls. */

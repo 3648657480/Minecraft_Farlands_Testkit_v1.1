@@ -8,7 +8,7 @@
 > [USAGE.en.md](USAGE.en.md).
 >
 > **Current stage**: the epoch architecture (local domain / real origin /
-> archive relocation) is fully retired. Configuration has only seven keys;
+> archive relocation) is fully retired.
 > **any retired epoch key in a world file -> `POLICY VIOLATION` -> the world
 > load is aborted** (fail-fast, never silently ignored). Old worlds are not
 > migrated.
@@ -116,6 +116,20 @@ it).
 ---
 
 ## 1. Per-key reference
+
+### `terrain.mode`
+
+Defaults to `vanilla`, which runs the vanilla interpolated density chain and
+feeds absolute X/Z to the terrain samplers in a shifted frame. At extreme
+distances, converting to double can collapse neighboring sampling coordinates.
+The existing `mode` setting still controls Far Lands folding independently.
+Update the companion fork alongside the mod. Build it from a clean game JAR
+with the matching patcher.
+
+Set `terrain.mode=vanilla` in the world's `farlands.properties`, or override it
+with `-Dfarlands.terrain.mode=vanilla`. The reserved value `cwg` rejects world
+loading and logs an `UnsupportedOperationException`. The client shows an
+error message, and dedicated startup exits before starting the world.
 
 ### 1.1 `mode` (three-state switch)
 

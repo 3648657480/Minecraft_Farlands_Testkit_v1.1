@@ -4,6 +4,7 @@
     "package": "com.farlands.g1.mixin",
     "compatibilityLevel": "JAVA_21",
     "client": [
+        "ClientTerrainModeMixin",
         "ClientPacketListenerWidePayloadMixin",
         "ClientPacketListenerFrameMixin",
         "ClientLevelFrameMixin",

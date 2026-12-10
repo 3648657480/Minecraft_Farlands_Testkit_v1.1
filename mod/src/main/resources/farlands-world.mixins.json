@@ -28,7 +28,6 @@
         "TrackedEntityViewerSetMixin",
         "LightEngineQueueCapacityMixin",
         "WorldGenRegionFeatureTraceMixin",
-        "WorldGenRegionFarTerrainMixin",
         "TreeFeaturePlacementTraceMixin",
         "FeaturePlacerTraceMixin",
         "OreFeatureScratchMixin",
@@ -72,6 +71,9 @@
     "PackedPoiFrameMixin",
     "PoiSectionFrameMixin",
         "LevelChunkPostLoadFarStoreMixin"
+    ],
+    "server": [
+        "DedicatedTerrainModeMixin"
     ],
     "injectors": { "defaultRequire": 1 }
 }
