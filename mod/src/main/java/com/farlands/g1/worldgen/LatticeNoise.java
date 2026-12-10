@@ -145,7 +145,7 @@ final class LatticeNoise {
         return new Axis(cell, coarse.fraction);
     }
 
-    private static double smooth(double u) {
+    static double smooth(double u) {
         return u * u * (3.0 - 2.0 * u);
     }
 

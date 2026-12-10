@@ -28,6 +28,7 @@
         "TrackedEntityViewerSetMixin",
         "LightEngineQueueCapacityMixin",
         "WorldGenRegionFeatureTraceMixin",
+        "WorldGenRegionFarTerrainMixin",
         "TreeFeaturePlacementTraceMixin",
         "FeaturePlacerTraceMixin",
         "OreFeatureScratchMixin",
