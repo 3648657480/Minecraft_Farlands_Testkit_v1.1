@@ -1,5 +1,6 @@
 package com.farlands.g1.mixin;
 
+import com.farlands.g1.window.FarTeleport;
 import com.farlands.g1.window.storage.FrameEntityPositions;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerPlayer;
@@ -18,7 +19,7 @@ public class PlayerDataStorageFrameMixin {
     private CompoundTag farlands$saveAbsolute(TagValueOutput output, Player player) {
         CompoundTag tag = output.buildResult();
         if (player instanceof ServerPlayer serverPlayer) {
-            FrameEntityPositions.player(tag, serverPlayer.level(), true);
+            FrameEntityPositions.player(tag, serverPlayer.level(), FarTeleport.playerSaveFrame(serverPlayer), true);
         }
         return tag;
     }

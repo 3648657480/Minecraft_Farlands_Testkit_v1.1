@@ -60,6 +60,12 @@ public class MovingOriginTickMixin implements FrameCoordinates.Access, FrameSwit
     }
 
     @Override
+    public com.farlands.g1.window.FarTeleport farlands$unloadingTeleport() {
+        return farlands$pendingTeleport != null && farlands$pendingTeleport.isUnloading()
+                ? farlands$pendingTeleport : null;
+    }
+
+    @Override
     public void farlands$publishTeleportFrame(FrameCoordinates frame) {
         farlands$publishFrame(frame, Math.incrementExact(farlands$frameEpoch));
         farlands$lastFrameOrigin = frame.sectionOrigin();
@@ -141,7 +147,7 @@ public class MovingOriginTickMixin implements FrameCoordinates.Access, FrameSwit
         if (farlands$constructionTiming != null) {
             farlands$constructionTiming.end(Phase.ORIGIN_READ);
         }
-        FARLANDS_MOVING_ORIGIN_LOGGER.info("[Frame] entity-save-v1 startup dimension={} section={} perf=frame-diagnostics-v1 save=zero-frame-v1 load=lookahead-v1 tp=tp-far-v1",
+        FARLANDS_MOVING_ORIGIN_LOGGER.info("[Frame] entity-save-v1 startup dimension={} section={} perf=frame-diagnostics-v1 save=zero-frame-v1 load=lookahead-v1 tp=tp68-v1",
                 dimension.identifier(), farlands$runtimeFrame.sectionOrigin());
         return target.getFixerUpper();
     }

@@ -54,6 +54,7 @@ public class TeleportCommandMixin {
             double x, double y, double z, Set<Relative> relatives, float yaw, float pitch, LookAt lookAt,
             CommandSourceStack commandSource, Collection<? extends Entity> targets, ServerLevel destination,
             Coordinates position, Coordinates rotation, LookAt facing) throws CommandSyntaxException {
+        farlands$requireActive(entity);
         Vec3 target = farlands$absoluteTarget(position, new Vec3(x, y, z), source.getLevel());
         FrameCoordinates frame = FrameCoordinates.of(level);
         Vec3 local = target.subtract(farlands$blockOffset(frame));
@@ -68,6 +69,7 @@ public class TeleportCommandMixin {
     private static void farlands$teleportToEntity(CommandSourceStack source, Entity entity, ServerLevel level,
             double x, double y, double z, Set<Relative> relatives, float yaw, float pitch, LookAt lookAt)
             throws CommandSyntaxException {
+        farlands$requireActive(entity);
         FrameCoordinates frame = FrameCoordinates.of(level);
         Vec3 local = new Vec3(x, y, z);
         farlands$teleport(source, entity, level, local.add(farlands$blockOffset(frame)), local, frame,
@@ -75,9 +77,18 @@ public class TeleportCommandMixin {
     }
 
     @Unique
+    private static void farlands$requireActive(Entity entity) throws CommandSyntaxException {
+        if (com.farlands.g1.window.FarTeleport.isStaged(entity)) {
+            throw new com.mojang.brigadier.exceptions.SimpleCommandExceptionType(
+                    Component.literal("This entity already has a far teleport in progress")).create();
+        }
+    }
+
+    @Unique
     private static void farlands$teleport(CommandSourceStack source, Entity entity, ServerLevel level,
             Vec3 target, Vec3 local, FrameCoordinates frame, Set<Relative> relatives,
             float yaw, float pitch, LookAt lookAt) throws CommandSyntaxException {
+        long start = System.nanoTime();
         FARLANDS_TP_STAGED.set(false);
         // Teleport can enqueue destination chunks before a tick can publish a new frame.
         if (!LocalGenerationBounds.contains(local.x, local.z)) {
@@ -90,7 +101,6 @@ public class TeleportCommandMixin {
                     java.math.BigDecimal.valueOf(target.z).divide(java.math.BigDecimal.valueOf(16),
                             0, java.math.RoundingMode.FLOOR).toBigIntegerExact());
             Vec3 from = entity.position().add(farlands$blockOffset(FrameCoordinates.of((ServerLevel) entity.level())));
-            long start = System.nanoTime();
             LookAt deferredLookAt = lookAt instanceof LookAt.LookAtPosition at
                     ? new LookAt.LookAtPosition(at.position().add(farlands$blockOffset(FrameCoordinates.of(source.getLevel())))
                             .subtract(farlands$blockOffset(new FrameCoordinates(origin)))) : lookAt;
@@ -101,7 +111,7 @@ public class TeleportCommandMixin {
             absoluteRelatives.remove(Relative.Z);
             ((com.farlands.g1.window.FarTeleport.Access) level).farlands$requestTeleport(
                     new com.farlands.g1.window.FarTeleport(source, entity, level,
-                            new FrameCoordinates(origin), target, () -> {
+                            new FrameCoordinates(origin), target, start, () -> {
                         FrameCoordinates next = FrameCoordinates.of(level);
                         Vec3 nextLocal = target.subtract(farlands$blockOffset(next));
                         farlands$teleport(source, entity, level, target, nextLocal, next,
