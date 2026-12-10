@@ -5,11 +5,24 @@
 
 更新：2026-12-10
 
+## 结构绝对列宽键 · 01
+
+- **closed**。基线为 `945dbd4`，工作树干净。26.3-A FarLands 原安装 mod SHA-256 为 `3E9C9A5B55BE10A0FA15624EEECA7CEBEEAA960FC023B991E7B6A327B8C4FCC5`，fork 为 `EF941C29431416D4BDF76896FEBB3C9C290EC3B9D9DC9A16037D05D5C46C0371`。
+- 完成定义：使用真实 26.3 类和 Mixin 在离线夹具验证绝对列 (7,-4) 与 (4294967303,-4)，预期截断打包相同、候选各自命中正确起点。验证缓存读写与引用增量、NBT 回读和零帧结构数据对照。仅变更结构列键路径，不运行地形生成实验。构建通过后覆盖安装并核对哈希，中文提交。
+- 安装 fork 的 `javap -p -c` 审计：`StructureManager` 持有一个 `StructureCheck`，没有 `structureStarts` / `structureChecks` 列表。起点的 `Map<Structure, StructureStart>` 在各 `ChunkAccess`，由 `get/setStartForStructure` 读取与写入，由 `getAllStarts/setAllStarts` 参与保存、加载和区块升级。 `StructureStart.chunkPos` 是局部 `ChunkPos`；构造器及 `loadStaticStart` 置值，`getChunkPos` 取值，`createTag` 使用传入的局部 owner 写 `ChunkX/ChunkZ`。项目切帧和读档迁移局部几何，另存精确绝对列。
+- `StructureCheck.loadedChunks` 为 `Long2ObjectMap<Object2IntMap<Structure>>`，`checkStart` 读，`tryLoadFromStorage/onStructureLoad → storeFullResults` 写，`incrementReference` 更新。`featureChecks` 为 `Map<Structure, Long2BooleanMap>`，`checkStart` 查询与计算，`storeFullResults` 清除对应项。`chunksWithoutStartsInStorage` 为 `LongSet`，`checkStart` 查缺、添加和容量清理，`storeFullResults/incrementReference` 删除。`tryLoadFromStorage` 经 `scanChunk` 扫描。
+- `ChunkAccess.structureReferences` 为 `Map<Structure, LongSet>`，`addReferenceForStructure` 写，`startsForStructure/getAllStructuresAt → fillStartsForStructure` 解键后查局部区块；`SerializableChunkData.packStructureData/unpackStructureReferences` 存取 NBT。`ChunkGenerator` 的生成引用、装饰与刷怪查询经这些入口。
+- 选择 A。窄列继续使用原容器和编码。越界列的缓存跟随每个 `StructureCheck`，引用跟随所属区块并用独立 NBT 字段保存。非零帧继续按局部坐标即时预测。
+- 01.1 基线探针 `PASS structure-baseline-945dbd4`。直接截断再打包时，两列均得到 `fffffffc00000007`。实际旧安装件触发守卫 `structure chunk X: absolute=4294967303 is outside int range`。
+- 01.2 候选探针 `PASS structure-wide-v1`。种子 1729，用真实 26.3 类和已应用的 Mixin 构造两个有不同几何的起点。两列均命中正确起点；远列引用计数从 0 增到 1，近列仍为 0。宽引用经 NBT 写入、回读、换帧后重新解析；真实 I/O worker 扫描 sidecar 后正确报告存在及已引用。零帧基线和候选的结构 NBT SHA-256 均为 `0c7a3b68c0fb057f5a219c57884fbb7d60c648e70d1625abc88b01d27e718e47`。共 15 项断言通过，探针位于临时目录 `g1-structure-wide`。本轮证据覆盖结构路径，未启动游戏世界。
+- 构建验收 `PASS structure-wide-columns-v1`，覆盖两个相差 2^32 的远键、int 边界混合引用、±2^80 引用 NBT 和带原值的局部换算护栏。JDK 25 下 `gradlew.bat :mod:build` 成功。构建件、已测件与覆盖安装件 SHA-256 均为 `CC487D5E3830603517AD1AFB932527316AAE43DF9D5E40203F195B396F05F1E0`。已验证旧 mod 备份 `farlands-g1-mod-1.0.3.jar.before-structure-wide-945dbd4`，配套 fork 哈希同基线。
+- 局部起点 `ChunkPos`、几何及 `ChunkX/ChunkZ` 仍为 int。局部换算越界报告绝对列和原点，几何平移越界报告两个局部列和位移。vanilla `LongSet` 只表示能打包的子集，当前 26.3 引用查询和保存入口还读取宽键子集。绝对宽引用保存在 `structures.farlands:wide_references`，起点绝对身份由所属区块的绝对列恢复。
+
 ## 绝对坐标 BigInteger 迁移 · 01
 
 - **closed**。基线为 `migration/moving-origin-int` 的 `7f8732c`，工作树干净。原安装 mod SHA-256 为 `E1A6F9B5ACCBA61D815F97544092D61DB298FE067D1944FAF62BE3489C9E1644`，fork SHA-256 为 `EF941C29431416D4BDF76896FEBB3C9C290EC3B9D9DC9A16037D05D5C46C0371`。
 - 验收预期：固定原点区段 X/Z = ±2^80，局部列 (3, -4)、局部方块 (53, -61) 可精确往返；零帧与旧 long NBT 仍可读；region 在 ±2^27 边界两侧正确选路；相差 2^64 的两个远端列各自写入并在重开后读回。此轮使用坐标与存储夹具，不启动地形生成。构建通过后核对安装哈希。
-- 待宽化：结构键继续使用 `ChunkPos(int,int)` 及打包 long；现有网络区块包继续使用局部 int，帧消息的原点差进入客户端 int 区块迁移前有带原值的护栏。恢复条件为独立立项变更结构键或网络协议，并覆盖旧存档或两端互通的验收。
+- 结构列键已在「结构绝对列宽键 · 01」验收。网络区块包继续使用局部 int，帧消息的原点差进入客户端 int 区块迁移前有带原值的护栏。网络协议的恢复条件为独立立项并覆盖两端互通的验收。
 - 现有其他边界：实体/POI 的 region 地址仍走 int，实体、传送和振动等小数坐标仍走 double。整数 NBT 继续读取 int/long；超过 long 的标量用有符号字节数组，位置向量用包含 X/Y/Z 的复合标签。票据保留原有数组和 long 字段格式，超过 long 的字段写十进制字符串。区块 sidecar 使用 scalarwide 的有符号 1024 位列键。
 - 验收：JDK 25 `gradlew.bat :mod:compileJava` 与 `gradlew.bat :mod:build` 成功。`LocalFrameTest` 通过 10,027 组方块测试；安装 JAR 搭配目标 fork 运行 `:mod:frameCoordinateCheck`，输出 `PASS frame-bigint-v1`。方块 X/Z 为 `19342813113834066795298869` / `-19342813113834066795298877`，区块 X/Z 为 `1208925819614629174706179` / `-1208925819614629174706180`。区块边界、越界原值、相差 2^64 的 sidecar 列及旧 long NBT 均通过。此证据覆盖坐标和存储组件，未启动游戏世界。
 - 构建和安装的 `farlands-g1-mod-1.0.3.jar` SHA-256 均为 `3E9C9A5B55BE10A0FA15624EEECA7CEBEEAA960FC023B991E7B6A327B8C4FCC5`。旧 mod 含有当前分支构建中没有的类（如 `LightRingProbe`），以 `farlands-g1-mod-1.0.3.jar.before-bigint-7f8732c` 保留在原目录，哈希与基线一致。

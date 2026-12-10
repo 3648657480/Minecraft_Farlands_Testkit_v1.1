@@ -6,13 +6,31 @@ import com.farlands.g1.window.FrameCoordinates.AbsoluteChunk;
 import com.farlands.g1.window.FrameStructureKeys;
 import com.farlands.g1.window.LocalFrame;
 import com.farlands.g1.window.MovingOrigin.Address;
+import com.farlands.g1.window.StructureColumnReferences;
+import com.farlands.g1.window.WideColumnKey;
+import com.mojang.serialization.Lifecycle;
+import it.unimi.dsi.fastutil.longs.LongSet;
 import java.math.BigInteger;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Set;
+import net.minecraft.SharedConstants;
+import net.minecraft.core.HolderSet;
+import net.minecraft.core.MappedRegistry;
+import net.minecraft.core.Registry;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.Bootstrap;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.levelgen.GenerationStep;
+import net.minecraft.world.level.levelgen.structure.Structure;
+import net.minecraft.world.level.levelgen.structure.TerrainAdjustment;
+import net.minecraft.world.level.levelgen.structure.structures.BuriedTreasureStructure;
 
 public final class FrameCoordinateCheck {
     public static void main(String[] args) throws Exception {
@@ -89,8 +107,55 @@ public final class FrameCoordinateCheck {
                 }
             }
         }
+        verifyStructureColumns();
         System.out.println("PASS frame-bigint-v1: block X=" + blockX + ", Z=" + blockZ
                 + "; chunk=" + column + "; region boundary, distinct sidecars and legacy NBT");
+    }
+
+    private static void verifyStructureColumns() {
+        var local = new ChunkPos(7, -4);
+        var delta = BigInteger.ONE.shiftLeft(32);
+        var frame = new FrameCoordinates(new Address(delta, BigInteger.ZERO, BigInteger.ZERO));
+        var key = FrameStructureKeys.wideColumn(frame, local);
+        equal(new WideColumnKey(new BigInteger("4294967303"), BigInteger.valueOf(-4)), key);
+        equal(local.pack(), new ChunkPos(key.x().intValue(), key.z().intValue()).pack());
+        var alias = new WideColumnKey(key.x().add(delta), key.z());
+        equal(2, Set.of(key, alias).size());
+        equal(local, FrameStructureKeys.localReference(frame, key));
+        overflow(alias.x(), () -> FrameStructureKeys.localReference(frame, alias));
+
+        SharedConstants.tryDetectVersion();
+        Bootstrap.bootStrap();
+        var structure = new BuriedTreasureStructure(new Structure.StructureSettings(HolderSet.direct(), Map.of(),
+                GenerationStep.Decoration.SURFACE_STRUCTURES, TerrainAdjustment.NONE));
+        var registry = new MappedRegistry<Structure>(Registries.STRUCTURE, Lifecycle.stable());
+        var id = Identifier.withDefaultNamespace("g1_structure_check");
+        Registry.register(registry, id, structure);
+        registry.freeze();
+
+        var boundary = new WideColumnKey(BigInteger.valueOf(Integer.MAX_VALUE).add(BigInteger.ONE),
+                BigInteger.valueOf(Integer.MIN_VALUE));
+        long packed = new ChunkPos(Integer.MAX_VALUE, Integer.MIN_VALUE).pack();
+        var mixed = StructureColumnReferences.withWide(LongSet.of(packed), boundary);
+        var structures = new CompoundTag();
+        var legacy = new CompoundTag();
+        legacy.putLongArray(id.toString(), new long[]{packed, local.pack()});
+        structures.put("References", legacy);
+        StructureReferenceTags.write(structures, registry, Map.of(structure, mixed));
+        var loaded = new HashMap<Structure, LongSet>();
+        StructureReferenceTags.read(structures, registry, boundary, loaded);
+        equal(Set.of(boundary), ((StructureColumnReferences) loaded.get(structure)).wideColumns());
+        equal(LongSet.of(packed), loaded.get(structure));
+
+        var huge = new WideColumnKey(BigInteger.ONE.shiftLeft(80), BigInteger.ONE.shiftLeft(80).negate());
+        StructureReferenceTags.write(structures, registry,
+                Map.of(structure, StructureColumnReferences.withWide(null, huge)));
+        loaded.clear();
+        StructureReferenceTags.read(structures, registry, huge, loaded);
+        equal(Set.of(huge), ((StructureColumnReferences) loaded.get(structure)).wideColumns());
+        equal(LongSet.of(), loaded.get(structure));
+        System.out.printf("PASS structure-wide-columns-v1 columns=%s/%s collidedPacked=%016x mixedBoundary=%s huge=%s%n",
+                key, alias, local.pack(), boundary, huge);
     }
 
     private static void equal(Object expected, Object actual) {

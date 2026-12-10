@@ -11,7 +11,7 @@ import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.level.chunk.storage.ChunkScanAccess;
 import net.minecraft.world.level.levelgen.structure.StructureStart;
 
-/** Structure references use the same packed absolute column on disk and in memory. */
+/** Structure identity is absolute, with packed keys for signed-int columns. */
 public final class FrameStructureKeys {
     public interface StartAccess {
         AbsoluteChunk farlands$absoluteStart();
@@ -46,10 +46,23 @@ public final class FrameStructureKeys {
         return frame.isIdentity() ? localKey : absolutePosition(frame, ChunkPos.unpack(localKey)).pack();
     }
 
+    public static WideColumnKey wideColumn(FrameCoordinates frame, ChunkPos local) {
+        if (frame.isIdentity()) {
+            return null;
+        }
+        var absolute = frame.absoluteChunk(local.x(), local.z());
+        var key = new WideColumnKey(absolute.x(), absolute.z());
+        return key.fitsInt() ? null : key;
+    }
+
     public static ChunkPos localReference(FrameCoordinates frame, long absoluteKey) {
         ChunkPos absolute = ChunkPos.unpack(absoluteKey);
         return frame.isIdentity() ? absolute : new ChunkPos(frame.localChunkX(BigInteger.valueOf(absolute.x())),
                 frame.localChunkZ(BigInteger.valueOf(absolute.z())));
+    }
+
+    public static ChunkPos localReference(FrameCoordinates frame, WideColumnKey key) {
+        return new ChunkPos(frame.localChunkX(key.x()), frame.localChunkZ(key.z()));
     }
 
     public static void bindStart(StructureStart start, FrameCoordinates frame, ChunkPos owner) {

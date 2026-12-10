@@ -3,10 +3,15 @@ package com.farlands.g1.mixin;
 import com.farlands.g1.window.FrameCoordinates;
 import com.farlands.g1.window.FrameStructureGeometry;
 import com.farlands.g1.window.FrameStructureKeys;
+import com.farlands.g1.window.StructureColumnReferences;
+import com.farlands.g1.window.WideColumnKey;
 import com.farlands.g1.window.storage.FramePositionTags;
+import com.farlands.g1.window.storage.StructureReferenceTags;
 import it.unimi.dsi.fastutil.longs.LongSet;
+import java.util.HashMap;
 import java.util.Map;
 import net.minecraft.core.RegistryAccess;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
@@ -16,6 +21,7 @@ import net.minecraft.world.level.chunk.PalettedContainerFactory;
 import net.minecraft.world.level.chunk.storage.SerializableChunkData;
 import net.minecraft.world.level.levelgen.structure.Structure;
 import net.minecraft.world.level.levelgen.structure.StructureStart;
+import net.minecraft.world.level.levelgen.structure.pieces.StructurePieceSerializationContext;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -57,8 +63,27 @@ public class SerializableChunkDataFrameMixin {
             require = 1, allow = 1)
     private Map<Structure, LongSet> farlands$readAbsoluteReferences(RegistryAccess registries, ChunkPos localOwner,
             CompoundTag data, ServerLevel level) {
-        return unpackStructureReferences(registries,
-                FrameStructureKeys.absolutePosition(FrameCoordinates.of(level), localOwner), data);
+        var frame = FrameCoordinates.of(level);
+        var wideOwner = FrameStructureKeys.wideColumn(frame, localOwner);
+        Map<Structure, LongSet> references = wideOwner == null
+                ? unpackStructureReferences(registries, FrameStructureKeys.absolutePosition(frame, localOwner), data)
+                : new HashMap<>();
+        if (wideOwner != null || StructureReferenceTags.hasWide(data)) {
+            var absolute = frame.absoluteChunk(localOwner.x(), localOwner.z());
+            StructureReferenceTags.read(data, registries.lookupOrThrow(Registries.STRUCTURE),
+                    new WideColumnKey(absolute.x(), absolute.z()), references);
+        }
+        return references;
+    }
+
+    @Inject(method = "packStructureData", at = @At("RETURN"), require = 1, allow = 1)
+    private static void farlands$writeWideReferences(StructurePieceSerializationContext context, ChunkPos owner,
+            Map<Structure, StructureStart> starts, Map<Structure, LongSet> references,
+            CallbackInfoReturnable<CompoundTag> cir) {
+        if (references.values().stream().anyMatch(StructureColumnReferences.class::isInstance)) {
+            StructureReferenceTags.write(cir.getReturnValue(), context.registryAccess().lookupOrThrow(Registries.STRUCTURE),
+                    references);
+        }
     }
 
     @Inject(method = "copyOf", at = @At("RETURN"))

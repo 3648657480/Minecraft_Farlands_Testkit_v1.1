@@ -34,8 +34,15 @@ public final class FrameStructureGeometry {
     }
 
     private static void translate(StructureStart start, ChunkPos from, ChunkPos to, FrameSwitch transaction) {
-        int x = Math.toIntExact(((long) to.x() - from.x()) * SectionPos.SECTION_SIZE);
-        int z = Math.toIntExact(((long) to.z() - from.z()) * SectionPos.SECTION_SIZE);
+        long dx = ((long) to.x() - from.x()) * SectionPos.SECTION_SIZE;
+        long dz = ((long) to.z() - from.z()) * SectionPos.SECTION_SIZE;
+        if ((int) dx != dx || (int) dz != dz
+                || (transaction != null && (dx == Integer.MIN_VALUE || dz == Integer.MIN_VALUE))) {
+            throw new ArithmeticException("[Frame] structure geometry shift outside int range: from=" + from
+                    + " to=" + to + " blockDelta=(" + dx + ", " + dz + ")");
+        }
+        int x = (int) dx;
+        int z = (int) dz;
         for (StructurePiece piece : start.getPieces()) {
             movePiece(piece, x, z, transaction);
         }
