@@ -1334,3 +1334,53 @@
 - 01.7 JDK 25 `gradlew.bat --offline --no-parallel :mod:build :patcher-cli:build` 成功，含 `frameCoordinateCheck`。验收 mod、构建 mod、覆盖安装 mod SHA-256 同为 `5af0a844ae0f699404edf2459695f4f28b8770f1fec93639f2b1573165bd65b0`。原安装备份后缀 `.before-vanilla-generation-keys-2dbedae`，SHA-256 与开工相同。配套 identity fork 保持 `9ba9fda02ed8c74b6563047cd5c4d5bdf6719d9aae8447be5580e1894cf2986e`，与本轮补丁器重打件的 ZIP 项名及内容逐项一致。
 
 [构建](../build/vanilla-cache/build.log) · [V2](../build/vanilla-cache/release-v2) · [近域、移帧、CWG](../build/vanilla-cache/release-regression) · [附加帧](../build/vanilla-cache/round-06-point-volume) · [最终件普通 FULL 对照](../build/vanilla-cache/release-ordinary) · [安装校验](../build/vanilla-cache/install.log)
+
+## V3 · 远域结构与地物原版对照
+
+- **paused**。V3 一致性未通过。边界为生成代码维持开工版本，诊断已完成。恢复条件为另轮获准处理海带计数和晶洞采样，并约定如何处理原版矿井的中点溢出以补测结构开启的全窗口。
+- V3.01 开工 HEAD `25d0bdf`，已跟踪工作树干净。V1 近域逐位一致，V2 的 (134217710,0)、(134217711,0) 各 0／98,304 格差异。V3 固定种子 1729、全新默认主世界、视距和模拟距离 4、FarLands 串行、`terrain.mode=vanilla`、默认 `mode=aligned`、帧原点 (134217711,0,0)。预期逐块 98,304 格和起点字段一致。先按相同绝对 X/Z 顺序完成 FULL 矩形外一圈及矩形内的 FEATURES，再同序请求 FULL。逐块检查 DataVersion 5023、状态、坐标与指纹；世界生成设置从落盘 NBT 回读。
+- V3.02 JDK 25 `gradlew.bat --offline --no-parallel :mod:build :patcher-cli:build` 通过，含 `frameCoordinateCheck`。mod SHA-256 `5af0a844ae0f699404edf2459695f4f28b8770f1fec93639f2b1573165bd65b0`，identity fork `9ba9fda02ed8c74b6563047cd5c4d5bdf6719d9aae8447be5580e1894cf2986e`，Mojang 26.3 专服包 `d052f14d7a173734fba553711e5b570162e2f2a313267ee31a21b975a679be64`，原版 SHA-1 与本地版本元数据一致。沿用 V2 的 JDI 类重定义，字节码唯一变更为 `ChunkPos.isValid(int,int)` 的坐标上限比较。日志确认原版 26.3、FarLands `vanilla-generation-keys-v1`、JDI `jdi-batch-v1`、种子、帧、请求顺序及成功试次的 `save-all flush` 和停服保存。JDI 和写入探针只存在实验目录。[构建](../build/v3/build.log)
+- V3.03a 开启结构时 FarLands 完成全部 54 个 FULL，原版在请求 `(134217704,2)` 的 FEATURES 时阻塞。V3.03b 东侧缩窗在 `(134217709,2)` 阻塞。V3.03d 西侧含沉船的较高 Z 窗口在 `(134217700,3)` 阻塞。三次堆栈均指向 `MineshaftPieces$MineShaftPiece.isInInvalidLocation → getBiome → WorldGenRegion.getChunk`，未得原版 FULL。V3.03f 西侧收至 Z=0 后，双方完成报告区两块及直接邻块共 12 个 FULL；另有一圈共计 30 次 FEATURES。V3.03e 单独关闭结构后，全窗口两侧各完成 100 个 FEATURES 请求及 54 个 FULL。V3.03c/g 在新世界单独请求 STRUCTURE_STARTS，分别存下双方 54／270 个同坐标 protochunk。[全窗原版阻塞](../build/v3/structures-on/vanilla/console.log) · [东侧](../build/v3/subset-on/vanilla/console.log) · [西侧外圈](../build/v3/west-on/vanilla/console.log)
+
+### 方块状态与起点
+
+下表 Z=0，每个方块样本 98,304 格。「缺」表示全窗结构开启试次受阻，缺满足直接邻块 FULL 判据的双边样本。每块的双方 SHA-256、首十处及逐层计数见 [开启结构西侧](../build/v3/west-row-on/comparison.json) 和 [关闭结构全窗](../build/v3/structures-off/comparison.json)。
+
+| 区块 X | 开启结构差异格 | 关闭结构差异格 | STRUCTURE_STARTS |
+| ---: | ---: | ---: | --- |
+| 134217700 | 94 | 94 | 一致，均空 |
+| 134217701 | 197 | 192 | 一致，均空 |
+| 134217702 | 缺 | 286 | 一致，均空 |
+| 134217703 | 缺 | 101 | 一致，均空 |
+| 134217704 | 缺 | 0 | 一致，均空 |
+| 134217705 | 缺 | 0 | 一致，均空 |
+| 134217706 | 缺 | 124 | 一致，均空 |
+| 134217707 | 缺 | 12 | 一致，均空 |
+| 134217708 | 缺 | 0 | 一致，均空 |
+| 134217709 | 缺 | 0 | 一致，均空 |
+| 134217710 | 缺 | 0 | 一致，均空 |
+| 134217711 | 缺 | 0 | 一致，均空 |
+| 134217712 | 缺 | 0 | 一致，均空 |
+| 134217713 | 缺 | 0 | 一致，均空 |
+| 134217714 | 缺 | 0 | 一致，均空 |
+| 134217715 | 缺 | 0 | 一致，均空 |
+
+- 结构开启西侧目标合计 291／196,608 格。关闭结构全窗合计 809／1,572,864 格，其中水生地物 673、晶洞地物 136。(134217710,0) 和 (134217711,0) 双方指纹均重复 V2。起点扩窗 X=134217699…134217716、Z=-7…7，双方 270 块逐一检查，5 个非空起点的 ID、ChunkX/Z、piece 数和逐 piece 包围盒相同。NBT 未保存总包围盒时按 `Children.BB` 取并集。FarLands 用 `FarlandsLocalChunk` 把 piece 盒换成绝对坐标，并从 `FarlandsChunkX/Z` 复核起点列。[结构起点原始和换算值](../build/v3/starts-wide/comparison.json)
+
+| NBT id | ChunkX / ChunkZ | 双方绝对包围盒 (minX,minY,minZ → maxX,maxY,maxZ) | 双方 piece 数 |
+| --- | --- | --- | ---: |
+| `minecraft:shipwreck` | 134217699 / -6 | (2147483184,90,-96 → 2147483192,98,-69) | 1 |
+| `minecraft:shipwreck` | 134217701 / 1 | (2147483205,90,27 → 2147483221,98,35) | 1 |
+| `minecraft:mineshaft` | 134217701 / 6 | (2147483124,-31,44 → 2147483312,-7,184) | 183 |
+| `minecraft:mineshaft` | 134217705 / 6 | (2147483202,-22,39 → 2147483374,4,182) | 172 |
+| `minecraft:mineshaft` | 134217716 / 2 | (2147483394,-35,-55 → 2147483535,-12,101) | 107 |
+| `minecraft:shipwreck`（放置后） | 134217701 / 1 | (2147483205,49,27 → 2147483221,57,35) | 1 |
+
+- 沉船放置后的包围盒跨 4 块，Z=1 两块为 FULL，Z=2 两块已完成 FEATURES 并保存为 INITIALIZE_LIGHT。包围盒内 1,377 格仅一格水／海带不同，338 格木制方块及箱子状态相同。该沉船起点所在 FULL 块 `(134217701,1)` 共 30 格状态差异，均涉及水生地物。[分块检查](../build/v3/check-evidence.log)
+
+### 首处差异、跨块写入与后续修法
+
+- **结构**。原版 `MineshaftPieces$MineShaftPiece.isInInvalidLocation` 在群系查找前将裁剪后包围盒的 X 最小值和最大值以 int 相加再除以 2。该远域正坐标之和发生回绕，群系查询落到当前生成区以外。起点一致，差异出现在放置阶段。后续可在单独标注的诊断原版组把中点加法提升为 long、保留原除法舍入，并以不加此补丁的对照记录阻塞点。当前 FarLands 用局部帧传递坐标，完成了全窗生成。[字节码](../build/v3/mineshaft-bytecode.txt)
+- **水生地物**。最早差异 `(2147483200,47,7)` 为诊断原版 `kelp[age=20]`、FarLands `water`，追踪到 `(134217700,0)` 的 `kelp_warm`。`NoiseBasedCountPlacement` 读取局部 BlockPos。用原版 `count` 实现按 `kelp_warm` 配置、Z=0 复算，X=134217700…134217703 的绝对坐标计数为 13、41、67、56，对应局部坐标为 -43、-37、-21、-21。两侧还记录到海草从邻块写入目标的行为。建议仅在生成期将计数噪声输入换算为绝对坐标，保持放置和区域查询使用局部坐标，再量化海草余差。[计数](../build/v3/kelp-counts.log) · [写入归因](../build/v3/trace-evidence.log)
+- **晶洞地物**。关闭结构后 `(2147483304,-26,0)` 的原版平滑玄武岩由 `(134217706,-1)` 的 `amethyst_geode` 写入，FarLands 同点最后观察到 `ore_tuff` 写凝灰岩。该晶洞的源区块向 `(134217706,0)`／`(134217707,0)` 的成功写入次数分别为原版 184／32、FarLands 118／25。现有 `GeodeFeatureRealCoordsMixin` 使用已恒为 false 的 `FarProjection.isEpochActive()`。建议恢复仅在生成帧上下文使用绝对坐标的 `Noise.get` 输入，再复比同源晶洞。写入探针复跑的 54 个 FULL 样本双边指纹与无探针运行完全一致。[写入归因](../build/v3/trace-evidence.log)
+- **矿脉及水**。上述目标行的水状态差异均伴随海带或海草。凝灰岩写入来自普通 `ore_tuff` 地物，存在原版晶洞覆盖的直接证据；目标行无独立矿脉或含水层差异的证据。本轮仅扩展了 NBT 读取脚本的状态参数，用于读取起点阶段 NBT。

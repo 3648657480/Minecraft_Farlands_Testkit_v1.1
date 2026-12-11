@@ -25,7 +25,7 @@ import zlib
 import nbtlib
 
 
-def read_chunk(region_dir, cx, cz):
+def read_chunk(region_dir, cx, cz, *, expected_status="minecraft:full"):
     region_path = region_dir / f"r.{cx // 32}.{cz // 32}.mca"
     slot = (cx % 32) + 32 * (cz % 32)
     with region_path.open("rb") as region:
@@ -51,8 +51,8 @@ def read_chunk(region_dir, cx, cz):
     chunk = nbtlib.File.parse(BytesIO(raw))
     if (chunk["xPos"], chunk["zPos"]) != (cx, cz):
         raise ValueError(f"{region_path}: NBT coordinates do not match its region slot")
-    if chunk["Status"] != "minecraft:full":
-        raise ValueError(f"{region_path}: expected FULL, found {chunk['Status']}")
+    if expected_status is not None and chunk["Status"] != expected_status:
+        raise ValueError(f"{region_path}: expected {expected_status}, found {chunk['Status']}")
     return raw, chunk
 
 
