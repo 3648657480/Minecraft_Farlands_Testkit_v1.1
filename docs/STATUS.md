@@ -1209,7 +1209,7 @@
 
 ## V2 · 远域与原版方块状态
 
-- **paused**。V2 未通过。干净原版在指定远域无法产出 FULL 存档，单独放宽坐标检查后，内退 16 区块的远域样本有 13,885 格差异。近域对照通过。暂停边界为干净原版的远域 FULL 对照缺失。恢复条件为取得满足相同种子、坐标、配置且可生成及保存目标 FULL 区块的原版参照。
+- **closed**。诊断对照已按 V2.08–V2.12 在两个内退样本完成，两列均存在残余差异。V2.01–V2.07 的近域对照通过，干净原版在指定远域拒绝 FULL 请求，仅放宽坐标检查后的旧内退样本有 13,885 格差异。
 - V2.01 开工 HEAD `4d5b464`，工作树干净，原版密度链战线已关闭。JDK 25 `gradlew.bat --offline --no-parallel :mod:build` 通过，含 `frameCoordinateCheck`。所有试次均使用独立全新默认主世界，种子 1729，关闭结构，视距和模拟距离均为 4，FarLands 并行生成关闭，`terrain.mode=vanilla`，折叠档位默认 `mode=aligned`。原版使用 Loom 缓存的 Mojang 26.3 专服包，SHA-1 与本地版本元数据的 `33680f5f2ac32864d6d7cf5e56a705fdb3e05f4c` 一致。SHA-256 为 `d052f14d7a173734fba553711e5b570162e2f2a313267ee31a21b975a679be64`。FarLands 构建 mod 及配套 identity fork SHA-256 与 01.9 一致。实例仅作只读输入。
 - V2.02 近域基线预期逐格一致。原版日志为 26.3，外部 JDI 探针 `jdi-full-v1` 在服务端线程调用 `getChunk(FULL,true)`，返回 `LevelChunk`，随后 `save-all flush` 并退出 0。FarLands 日志为 `1.0.3 no-epoch build (wide identity)` 和 `testgen-grid-v4`，原点 `(0,0,0)`、`grid=1 n=1 seed=1729 pathInterp=21`，保存三个维度后退出 0。两边 (3,-2) 的 98,304 格一致，解压 NBT 的 `LastUpdate` 分别为 44 和 1。
 - V2.03 指定远域 (134217727,0) 的最小块 X 为 2,147,483,632。原版 `forceload add 2147483632 0` 报 `That position is out of this world!`。JDI 的等效 FULL 请求在 `GenerationChunkHolder.<init>` 触发 `Trying to create chunk out of reasonable bounds: [134217727, 0]`。原版 `ChunkPyramid.MAX_CHUNK_COORDINATE_VALUE=2097061`。FarLands 以 `(134217727,0,0)` 为帧原点，局部 (0,0)，`grid=1 n=1 pathInterp=25`，保存三个维度后退出 0。
@@ -1234,7 +1234,7 @@
 
 ## 生成期绝对坐标播种 · 01
 
-- **closed**。开工 HEAD `b402578`。适用条件为 26.3 identity fork、种子 1729、默认主世界、视距和模拟距离 4、并行生成关闭。全部试次使用全新世界。受控验收固定绝对目标和邻区块的 FEATURES 顺序，四次都保存了 FULL。V2 的干净原版远域参照仍按原战线暂停。
+- **closed**。开工 HEAD `b402578`。适用条件为 26.3 identity fork、种子 1729、默认主世界、视距和模拟距离 4、并行生成关闭。全部试次使用全新世界。受控验收固定绝对目标和邻区块的 FEATURES 顺序，四次都保存了 FULL。该阶段结束时 V2 远域对照处于暂停状态，后续诊断见 V2.08–V2.12。
 - 01.1 开工验收判据为两组双帧 98,304 格零差异，近域 (3,-2) 的解压 NBT 和 V2 旧基线逐字节一致。近域原点取 (0,0,0)／(1,0,0)。远域 (134217711,0) 无法在零帧保持局部坐标合规，原点取 (134217711,0,0)／(134217710,0,0)。基线差异分别为 9,690 和 9,830 格，远域基岩过渡带原有 427 格差异。原两件安装 JAR 的 SHA-256 已在开工时记录并复制到实验目录。
 
 ### 播种入口审计
@@ -1266,3 +1266,40 @@
 - 01.20 普通启动的远域移帧对照差 16 格，主要为金合欢树叶。固定原点 (134217711,0,0) 重开世界，逐格重现同样 16 格差异，且方块指纹与移帧后的样本一致。地表最高均为 Y=67。[普通启动移帧](../build/frame-seeds/aquifer-ordinary-far-frames/report.json) · [普通启动同帧重开](../build/frame-seeds/aquifer-ordinary-same-frame/report.json)
 - 01.21 干净 Mojang 26.3 专服再次拒绝 (134217711,0) 的 `forceload` 和 FULL 请求。实测运行上限为 2,097,061 区块。用同一原版 JAR 开新世界，只在诊断进程内放宽 `ChunkPos.isValid`，目标 FULL 保存并执行 `save-all flush`。对比普通启动 FarLands，差异由 **13,885** 降到 **3,729／98,304**（3.79%）。基岩过渡带 Y=-64…-60 为 **0 格**。最多的是原版水／FarLands 空气 3,191 格。首次不同为 (2147483376,20,15)，原版石头、FarLands 空气。[干净原版拒绝日志](../build/frame-seeds/vanilla-far-inset-clean-rerun/console.log) · [逐层诊断对照](../build/frame-seeds/v2-aquifer-final/report.json)
 - 01.22 JDK 25 `gradlew.bat --offline --no-parallel :mod:build :patcher-cli:build` 通过，含 `frameCoordinateCheck`。最终 CLI 重打 fork 后，ZIP 内逐项内容与验收 fork 一致。构建、实测与安装 mod SHA-256 为 `80126de5a4bf560a9392098eefbe67b5f57cdb2b3651bb005ca42cb180027d29`，fork 为 `9ba9fda02ed8c74b6563047cd5c4d5bdf6719d9aae8447be5580e1894cf2986e`。原件备份后缀为 `.before-absolute-worldgen-b402578`，SHA-256 与开工一致。实验探针只留在实验目录。[构建](../build/frame-seeds/build-aquifer.log) · [安装核对](../build/frame-seeds/install-aquifer.log)
+
+## V2.08–V2.12 · 绝对播种后的远域诊断对照
+
+- V2.08 起点 `e18790e`，受跟踪工作树干净，播种战线已关闭。验收为四个独立新世界保存目标 FULL、每组覆盖 98,304 格、记录双方指纹、逐层计数及前十处差异。预期首样本少于旧 V2.05 的 13,885 格，基岩过渡带为零，第二样本检查主类是否重复。JDK 25 离线 `:mod:build :patcher-cli:build` 通过，`frameCoordinateCheck` 已执行。实测 mod 与配套 fork 的 SHA-256 同 01.22，当轮重打的 fork 与实测 fork 的 ZIP 项名和内容逐项一致。安装实例及历史存档仅读取。[构建](../build/v2-rerun/build.log) · [配套校验](../build/v2-rerun/fork-verify.log)
+- V2.09 两侧用默认主世界、种子 1729、结构关闭、视距与模拟距离 4/4。先跑 Mojang 26.3 专服，SHA-1 和 SHA-256 同 V2.01。两个试次的 `forceload` 均报告超出世界范围，沿用本地 JDI 探针 `jdi-full-v1`。反汇编确认探针重定义仅改变 `ChunkPos.isValid(int,int)` 的比较上限。等效 FULL 请求均返回 `LevelChunk`，`save-all flush` 后退出 0。首样本诊断原版指纹与旧 V2 一致，98,304 格逐格匹配。[711 日志](../build/v2-rerun/vanilla-far-inset-relaxed/force-full.log) · [710 日志](../build/v2-rerun/vanilla-far-inset-next-relaxed/force-full.log)
+- V2.10 FarLands 使用串行生成、`terrain.mode=vanilla`、`mode=aligned`、以目标列为帧原点。普通启动，两次日志均有 `absolute-worldgen-seeds-v1`、`testgen-grid-v4`、`grid=1 n=1 seed=1729 pathInterp=25`，保存三个维度后退出 0。两侧存档确认 `Status=minecraft:full`、坐标匹配且 DataVersion 为 5023。[711 日志](../build/v2-rerun/mod-far-inset/console.log) · [710 日志](../build/v2-rerun/mod-far-inset-next/console.log)
+
+| 绝对区块 | 诊断原版方块状态 SHA-256 | FarLands 方块状态 SHA-256 | 差异格数 |
+| --- | --- | --- | ---: |
+| (134217711,0) | `1095662a194d0d704180664d941f780e58d4ec71decbc3299db45759d5d22733` | `b350d2a2f0b3df1d94fcd456aec37ce85347289c6eaa704c22fbbd2644b3cc04` | 3,737／98,304（3.80%） |
+| (134217710,0) | `9a1c5a73a2b2141ac24cc24de1a2939cace90f2bb0d07419469ad93354ea826e` | `f21fd474275c9afcb2279d35b14cc8008d0427c88dc53e71d510e807d246f295` | 1,771／98,304（1.80%） |
+
+- V2.11 逐层分布。711 有 56 个非零层，Y=-4…77，峰值 Y=50 有 223 格。710 有 40 个非零层，Y=-36…74，峰值 Y=48 有 140 格。双方在两个样本的 Y=-64…-60 均逐格相同。按列取最高非空气方块，711 从原版 62–77 到 FarLands 56–77，有 13 列高度变化。710 两侧均为 67–75，256 列逐列高度一致。[逐层 CSV](../build/v2-rerun/differences-by-y.csv) · [711 完整 JSON](../build/v2-rerun/result-134217711/report.json) · [710 完整 JSON](../build/v2-rerun/result-134217710/report.json)
+
+| Y 区间 | 711 | 710 |
+| --- | ---: | ---: |
+| -48…-33 | 0 | 14 |
+| -16…-1 | 74 | 0 |
+| 0…15 | 262 | 11 |
+| 16…31 | 246 | 89 |
+| 32…47 | 1,189 | 454 |
+| 48…63 | 1,928 | 1,196 |
+| 64…79 | 38 | 7 |
+
+| 观测类别（每处只计一次，水优先于矿石及地物） | 711 | 710 |
+| --- | ---: | ---: |
+| 原版水 → FarLands 空气 | 3,191 | 1,346 |
+| 原版水 → FarLands 其他方块 | 29 | 281 |
+| 固体与空气变化 | 206 | 124 |
+| 矿石相关 | 180 | 2 |
+| 岩种互换 | 101 | 0 |
+| 地物（树叶、地衣等） | 17 | 9 |
+| 其他表层或岩浆块变化 | 13 | 9 |
+| 基岩 | 0 | 0 |
+
+- 711 的前十处均在绝对 X=2147483376，按 `(Y,Z)` 依序为 `(20,15) (22,0) (22,1) (22,2) (22,3) (22,4) (22,5) (23,0) (23,1) (23,2)`，原版石头 → FarLands 空气。710 的前十处均在绝对 X=2147483360，依序为 `(-36,2) (-36,3) (-36,4) (-36,5) (-36,6) (-35,4) (-35,5) (-35,6) (-35,7) (-34,6)`，原版深板岩 → FarLands 空气。两组均属固体与空气变化。[711 分类 JSON](../build/v2-rerun/result-134217711/categories.json) · [710 分类 JSON](../build/v2-rerun/result-134217710/categories.json)
+- V2.12 两个相邻样本共有单向水残差，分别占全部差异的 86.17% 和 91.87%。原版含水层字节码使用 `BlockPos.asLong` 编码并从缓存解码中心坐标。只读探针实测两个目标最小 X 经同一编解码分别回读为 -272 和 -288，确认诊断原版在该坐标范围存在系统性的坐标截断。它是水差异的具体候选机制，方块对照尚未量化其独立贡献。固体与空气差异可能涉及密度或雕刻。矿石和岩种可随母岩、水体及地物放置变化，当前证据无法定位到矿脉入口。711 的 FarLands 普通启动较 01.21 的普通启动输出变化 16 格，以金合欢树叶为主，原版水 → FarLands 空气仍为 3,191 格。基岩带未见残差。探针与分类汇总仅存实验目录；本轮没有生成逻辑改动。[原版坐标往返](../build/v2-rerun/vanilla-blockpos-roundtrip.log) · [验收校验](../build/v2-rerun/check.log)

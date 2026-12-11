@@ -8,6 +8,7 @@ range is the standard Overworld interval [-64, 320). Each blockstate dump is
 UTF-8 without a BOM and uses LF, with one line of x<TAB>y<TAB>z<TAB>state per
 position, sorted by numeric (x, y, z). The SHA-256 covers those exact bytes.
 Use saves from the same game version because palettes may omit default properties.
+The JSON report includes up to ten differences in the same coordinate order.
 Exit codes: 0 for a match, 1 for differences, 2 for unreadable inputs.
 """
 
@@ -135,7 +136,7 @@ def dump_chunk(output, label, region, cx, cz, min_y, max_y):
 
 
 def differences(left, right, cx, cz, min_y, max_y):
-    first = None
+    first_differences = []
     by_y = Counter()
     by_state = Counter()
     for index, (vanilla, farlands) in enumerate(zip(left, right, strict=True)):
@@ -146,15 +147,16 @@ def differences(left, right, cx, cz, min_y, max_y):
         y += min_y
         by_y[y] += 1
         by_state[(vanilla, farlands)] += 1
-        if first is None:
-            first = {
+        if len(first_differences) < 10:
+            first_differences.append({
                 "position": [cx * 16 + x, y, cz * 16 + z],
                 "vanilla": vanilla,
                 "farlands": farlands,
-            }
+            })
     return {
         "different_blocks": sum(by_y.values()),
-        "first_difference": first,
+        "first_difference": first_differences[0] if first_differences else None,
+        "first_differences": first_differences,
         "differences_by_y": dict(sorted(by_y.items())),
         "state_changes": [
             {"vanilla": a, "farlands": b, "count": count}
