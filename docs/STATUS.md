@@ -1206,3 +1206,28 @@
 - 01.7 仅改变旧折叠为 `farlands.mode=vanilla` 的 X=1.8e24 对照也成功保存。最终密度 98,304 个样本全部有限，同 Y/Z 的 X 方向样本全部相等，Z 方向仍有变化。地表仍为 Y=62。本轮保留既有折叠模式的选择，仅启用绝对坐标采样。近域 TERRAIN / FULL / 解压 NBT SHA-256 分别为 `2e690b14ccf9297dd7b464888fcf55b3316c82d6b38c871b81008c4d74cabe36`、`ab0ea5c0cf0c197b2ace8332097e648fd3e455f65436c5e91322bc495a02bd52`、`e10d677ee7a13a97e1a302c0af411685c6f4d66c4395400201bbcdd063302c13`。
 - 01.8 专服分别通过世界文件及 JVM 设置 CWG，均记录明确的 `UnsupportedOperationException`，退出码 0，无崩溃报告或 `level.dat`。JVM `vanilla` 覆盖文件 `cwg` 后成功生成并保存，文件值保留。隐藏窗口的单人新世界显示错误提示，未启动集成服务器，存档锁可重新取得，客户端正常退出。
 - 01.9 JDK 25 的 `gradlew.bat --offline --no-parallel :mod:build :patcher-cli:build` 通过，含 `frameCoordinateCheck`。26.3-A FarLands 实例的构建件、实测件和覆盖安装件 SHA-256 一致，mod 为 `2D770556AF1A71DB92B7774BC90F7F94A0802F7FC2EB15AEAC0640B7F653E6F8`，fork 为 `5FE9B05EB3C41BFC4DC387D14ADA498BF3BA86A8D70B1501BF6ABB15C37D1B6E`。补丁器 SHA-256 为 `C061545AE3F19F5FCEB23DDE2C30E9AAACCD4B1CD2F44E06E9E6C3B3C86733C3`。原两件已备份为 `.before-terrain-mode-33f5ac9`，备份哈希与开工一致。构建、探针、日志及安装记录在 `build/terrain-mode-01`，生产 JAR 无探针。
+
+## V2 · 远域与原版方块状态
+
+- **paused**。V2 未通过。干净原版在指定远域无法产出 FULL 存档，单独放宽坐标检查后，内退 16 区块的远域样本有 13,885 格差异。近域对照通过。暂停边界为干净原版的远域 FULL 对照缺失。恢复条件为取得满足相同种子、坐标、配置且可生成及保存目标 FULL 区块的原版参照。
+- V2.01 开工 HEAD `4d5b464`，工作树干净，原版密度链战线已关闭。JDK 25 `gradlew.bat --offline --no-parallel :mod:build` 通过，含 `frameCoordinateCheck`。所有试次均使用独立全新默认主世界，种子 1729，关闭结构，视距和模拟距离均为 4，FarLands 并行生成关闭，`terrain.mode=vanilla`，折叠档位默认 `mode=aligned`。原版使用 Loom 缓存的 Mojang 26.3 专服包，SHA-1 与本地版本元数据的 `33680f5f2ac32864d6d7cf5e56a705fdb3e05f4c` 一致。SHA-256 为 `d052f14d7a173734fba553711e5b570162e2f2a313267ee31a21b975a679be64`。FarLands 构建 mod 及配套 identity fork SHA-256 与 01.9 一致。实例仅作只读输入。
+- V2.02 近域基线预期逐格一致。原版日志为 26.3，外部 JDI 探针 `jdi-full-v1` 在服务端线程调用 `getChunk(FULL,true)`，返回 `LevelChunk`，随后 `save-all flush` 并退出 0。FarLands 日志为 `1.0.3 no-epoch build (wide identity)` 和 `testgen-grid-v4`，原点 `(0,0,0)`、`grid=1 n=1 seed=1729 pathInterp=21`，保存三个维度后退出 0。两边 (3,-2) 的 98,304 格一致，解压 NBT 的 `LastUpdate` 分别为 44 和 1。
+- V2.03 指定远域 (134217727,0) 的最小块 X 为 2,147,483,632。原版 `forceload add 2147483632 0` 报 `That position is out of this world!`。JDI 的等效 FULL 请求在 `GenerationChunkHolder.<init>` 触发 `Trying to create chunk out of reasonable bounds: [134217727, 0]`。原版 `ChunkPyramid.MAX_CHUNK_COORDINATE_VALUE=2097061`。FarLands 以 `(134217727,0,0)` 为帧原点，局部 (0,0)，`grid=1 n=1 pathInterp=25`，保存三个维度后退出 0。
+- V2.04 诊断试次从同一原版 JAR 开新世界，外部 JDI 仅在该进程内重定义 `ChunkPos.isValid(int,int)`，放宽坐标检查。预期推进至下一阻塞点或取得 FULL。实测同一坐标在 FEATURES 的 `ChunkGenerator.applyBiomeDecoration → WorldGenRegion.getChunk` 报 `Requested chunk unavailable during world generation`，FULL 请求超时，未写出该目标。保持此诊断条件，目标向内退到 (134217711,0)，最小 X 为 2,147,483,376，原版返回 `LevelChunk`、刷新并退出 0。FarLands 日志确认对应绝对地址、`pathInterp=25`、正常保存并退出 0。实验仅用本地临时探针，磁盘 JAR 和生产生成代码均未被改动。
+
+| 绝对区块 | 组别 | 方块状态 SHA-256 | 解压 NBT 字节 |
+| --- | --- | --- | ---: |
+| (3,-2) | 干净原版和 FarLands | `1c50e0741ce7c146d494709a692e77026ee8816433959bad19073316231f64dd` | 各 30,472 |
+| (134217727,0) | 干净原版 | 无 FULL 存档 | — |
+| (134217727,0) | FarLands | `7990943c6b937adcda916f79e205ca36aa8aa3e54ce585f2329bb29ddd0ba48f` | 31,638 |
+| (134217711,0) | 原版诊断组，仅放宽坐标检查 | `1095662a194d0d704180664d941f780e58d4ec71decbc3299db45759d5d22733` | 38,547 |
+| (134217711,0) | FarLands | `b8f11a81d83abf35e997957864387cd04bbea5b8420aaf4e7eb6d6d028d4e7f2` | 32,483 |
+
+- V2.05 内退样本 13,885 / 98,304 格不同（14.12%）。以绝对 `(x,y,z)` 数值顺序，第一处为 (2147483376,-63,0)，原版 `minecraft:bedrock`，FarLands `minecraft:deepslate`。140 个 Y 层有差异。峰值 Y=52 有 249 格差异。最多的单向状态变化是原版水、FarLands 空气（3,126 格）。[逐 Y 层差异及状态计数](../build/v2-blockstates/result-far-inset/report.json)。
+
+| Y（闭区间） | -64…-60 | -59…-33 | -32…-1 | 0…31 | 32…63 | 64…77 | 78…319 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 差异格数 | 395 | 1,095 | 2,702 | 3,805 | 5,213 | 675 | 0 |
+
+- V2.06 只将 FarLands 旧折叠切到 `mode=vanilla` 后，内退样本的方块 TSV 逐字节一致，差异仍为 13,885 格。另用默认折叠档位，只把帧原点 X 从 134217711 移到 134217710，同一绝对目标的 FULL 方块有 9,830 格变化，其中 Y=-64…-60 有 427 格变化。偏移帧的指纹为 `9c8c2779ab6905349b6a693b6be7d0998769b5f70719526ceb7616dcb55dbb9c`。实测支持生成结果依赖局部帧。基岩过渡层与 `VerticalGradientConditionMixin → FarRandom.at` 仍用局部 X/Z 播种的源码路径吻合。水、空气和地物多层差异尚未按生成阶段隔离。
+- V2.07 [比对脚本](../tools/compare-chunk-blockstates.py) 核对 region 槽位、NBT 的 FULL 状态、坐标与 DataVersion（本轮 5023），解码 26.3 调色板并覆盖 Y=-64…319。导出 UTF-8/LF 的坐标状态 TSV、两份解压 NBT 和逐层 JSON。校验 98,304 个坐标、每层 256 格、属性状态、5 位调色板填充以及单格差异与退出码。原始存档和日志在 `build/v2-blockstates`，输出包括 [近域结果](../build/v2-blockstates/result-near-final/report.json)、[指定远域 FarLands 结果](../build/v2-blockstates/result-far-farlands-only/report.json)、[折叠对照](../build/v2-blockstates/result-far-inset-vanilla-fold/report.json) 和 [帧原点对照](../build/v2-blockstates/result-far-inset-frame-shift/report.json)。
