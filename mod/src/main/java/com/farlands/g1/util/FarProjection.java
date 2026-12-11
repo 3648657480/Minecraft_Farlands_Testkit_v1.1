@@ -44,6 +44,7 @@ public final class FarProjection {
             boolean shiftBAxes) {}
 
     private static final ThreadLocal<GenerationOrigin> GENERATION_ORIGIN = new ThreadLocal<>();
+    private static final ThreadLocal<GenerationOrigin> POINT_VOLUME_ORIGIN = new ThreadLocal<>();
 
     /** Publishes a wide block origin whose local coordinates are its wrapped ints. */
     public static void setGenerationOrigin(long blockX, long blockZ) {
@@ -130,6 +131,42 @@ public final class FarProjection {
             return (double) v;
         }
         return samplerCoordinate(origin.blockZ(), v - origin.localBlockZ());
+    }
+
+    /** Absolute low words for vanilla's packed point-sample cache. */
+    public static int samplerIntX(int local) {
+        GenerationOrigin origin = GENERATION_ORIGIN.get();
+        return origin == null ? local : origin.blockX().intValue() + (local - origin.localBlockX());
+    }
+
+    public static int samplerIntZ(int local) {
+        GenerationOrigin origin = GENERATION_ORIGIN.get();
+        return origin == null ? local : origin.blockZ().intValue() + (local - origin.localBlockZ());
+    }
+
+    /** Samples a decoded absolute point while existing density volumes still use the chunk frame. */
+    public static <T> T withAbsolutePointSampling(Supplier<T> task) {
+        GenerationOrigin previous = POINT_VOLUME_ORIGIN.get();
+        POINT_VOLUME_ORIGIN.set(GENERATION_ORIGIN.get());
+        try {
+            return withGenerationOrigin(0, 0, 0, 0, task);
+        } finally {
+            if (previous == null) {
+                POINT_VOLUME_ORIGIN.remove();
+            } else {
+                POINT_VOLUME_ORIGIN.set(previous);
+            }
+        }
+    }
+
+    public static int pointToVolumeX(int x) {
+        GenerationOrigin origin = POINT_VOLUME_ORIGIN.get();
+        return origin == null ? x : origin.localBlockX() + (x - origin.blockX().intValue());
+    }
+
+    public static int pointToVolumeZ(int z) {
+        GenerationOrigin origin = POINT_VOLUME_ORIGIN.get();
+        return origin == null ? z : origin.localBlockZ() + (z - origin.blockZ().intValue());
     }
 
     private static double samplerCoordinate(BigInteger block, int offset) {

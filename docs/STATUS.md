@@ -1303,3 +1303,34 @@
 
 - 711 的前十处均在绝对 X=2147483376，按 `(Y,Z)` 依序为 `(20,15) (22,0) (22,1) (22,2) (22,3) (22,4) (22,5) (23,0) (23,1) (23,2)`，原版石头 → FarLands 空气。710 的前十处均在绝对 X=2147483360，依序为 `(-36,2) (-36,3) (-36,4) (-36,5) (-36,6) (-35,4) (-35,5) (-35,6) (-35,7) (-34,6)`，原版深板岩 → FarLands 空气。两组均属固体与空气变化。[711 分类 JSON](../build/v2-rerun/result-134217711/categories.json) · [710 分类 JSON](../build/v2-rerun/result-134217710/categories.json)
 - V2.12 两个相邻样本共有单向水残差，分别占全部差异的 86.17% 和 91.87%。原版含水层字节码使用 `BlockPos.asLong` 编码并从缓存解码中心坐标。只读探针实测两个目标最小 X 经同一编解码分别回读为 -272 和 -288，确认诊断原版在该坐标范围存在系统性的坐标截断。它是水差异的具体候选机制，方块对照尚未量化其独立贡献。固体与空气差异可能涉及密度或雕刻。矿石和岩种可随母岩、水体及地物放置变化，当前证据无法定位到矿脉入口。711 的 FarLands 普通启动较 01.21 的普通启动输出变化 16 格，以金合欢树叶为主，原版水 → FarLands 空气仍为 3,191 格。基岩带未见残差。探针与分类汇总仅存实验目录；本轮没有生成逻辑改动。[原版坐标往返](../build/v2-rerun/vanilla-blockpos-roundtrip.log) · [验收校验](../build/v2-rerun/check.log)
+
+## Vanilla 生成期坐标语义 · 01
+
+- **closed**。从 `2dbedae` 开工，上一轮 V2 对照已关闭。开工共享状态、预期与逐轮清单见 [TASK.md](TASK.md)。全部验收样本为种子 1729 的独立新默认主世界，视距／模拟距离 4／4，结构与 FarLands 并行生成关闭，`terrain.mode=vanilla`、默认 `mode=aligned`。FarLands 记录 `vanilla-generation-keys-v1`、目标 FULL 和三个维度保存。原版使用既有 Mojang 26.3 专服，诊断进程仅放宽 `ChunkPos.isValid(int,int)`，执行 `save-all flush`。受控 V2 双方先按绝对 X/Z 顺序完成目标邻域半径 1 的 FEATURES，再请求 FULL。双帧组使用同一顺序。
+
+| 生成期入口 | 审计结论 |
+| --- | --- |
+| `Aquifer.computeSubstance/getAquiferStatus` | 含水层中心使用绝对方块坐标的 int 低位，执行原版 `BlockPos` 26/12/26 位编解码。距离保持原版 int 减法及乘加回绕。水位采样使用解码后的绝对点。 |
+| `Aquifer.surfaceLevel/maxSurfaceLevel` | `ChunkPos.pack(int,int)` 的实参是量化后的方块 X/Z，按绝对 int 以 32/32 位编码。缓存预填、点查和回退采样采用同一键域，绕过宽键别名。 |
+| `SamplerContext.sampleValueCached` | 点键使用当前采样投影的绝对 int 和原版 `BlockPos` 低位。含水层以绝对点采样时，现有体积缓冲的索引仍按建缓冲时的帧局部坐标查找。 |
+| `Biome.getTemperature` | 只在生成期间以绝对位置缓存并计算温度，恢复原版 `BlockPos` 窄键。 |
+| `BulkSectionAccess.getSection` | 生成期缓存恢复绝对 section 坐标的 22/20/22 位打包。缓存未命中时仍用原局部位置获取实际区块。 |
+| `TreeFeature.place/updateLeaves` | 树位置集合以绝对 int `BlockPos` 的原版哈希表迭代，迭代结果交回局部放置与传播。 |
+| `Blender`、宽键及其他打包 | Blender 在正常移帧路径通过局部 32/32 位列键查旧区块的混合数据，无生成宽键别名。legacy 宽别名只由显式宽命令及旧探针安装。存档、结构引用、网络、区块持有表、票据及光照键保持原路径。 |
+
+| 验收 | 结果 | SHA-256 |
+| --- | --- | --- |
+| V2 (134217711,0)，含历史指纹复比 | **0／98,304** | `1095662a194d0d704180664d941f780e58d4ec71decbc3299db45759d5d22733` |
+| V2 (134217710,0)，含历史指纹复比 | **0／98,304** | `9a1c5a73a2b2141ac24cc24de1a2939cace90f2bb0d07419469ad93354ea826e` |
+| 近域 (3,-2)，零帧与旧基线解压 NBT | **30,472 字节逐字节一致** | `19e12b4bc920231fca7cf10ad6ec04ec050563b18363f8e59c8fd78b2037775f` |
+| 同一绝对区块 (134217711,0)，帧原点 (134217711,0,0)／(134217710,0,0) | **0／98,304** | `1095662a194d0d704180664d941f780e58d4ec71decbc3299db45759d5d22733` |
+| 附加帧原点 (134217728,0,0)，(134217711,0) 对原版历史样本 | **0／98,304** | `1095662a194d0d704180664d941f780e58d4ec71decbc3299db45759d5d22733` |
+| `terrain.mode=cwg` | `farlands.terrain.mode=cwg is not implemented`，启动拒绝、未生成目标区块 | — |
+
+- 01.1–01.2 既有普通对照为 3,737／1,771 格差异。含水层中心修正后为 118／7，水残差归零。补上各生成采样缓存键后，普通对照计数相同。有序的 711 余 4 格树叶距离。
+- 01.3–01.5 用绝对 int 哈希恢复树的遍历顺序后，两个受控 FULL 样本同时匹配历史和新跑的原版指纹。随后替换缓存容器实现和 BulkSectionAccess 窄键复验，受控输出继续一致。普通启动在此期间实测 711 有 114 格差异（102 格闪长岩／花岗岩和 12 格树叶／空气），710 为 0 格。跨区块写入探针确认例子 (2147483382,14,13) 可先由 (134217711,0) 写花岗岩，再由 (134217711,1) 写闪长岩。探头引入的调度变化使另一轮普通 711 降到 8 格，彼时树位置集合修复尚未加入。普通 FULL 的位级比较应固定相同的 FEATURES 写入顺序；生产执行顺序没有改动。探针只留在实验目录。
+- 01.6 额外帧原点 (134217728,0,0) 导致目标局部最小 X 与截断坐标均为 -272。只改点采样使用局部缓存体积时的索引，差异从 614 降到 0 格。近域 (3,-2) 原点 (0,0,0)／(1,0,0) 也为 0／98,304 格。
+- 01.6 最终件普通启动额外试次中，711 和 710 分别有 4 和 0 格差异。711 的 4 格为花岗岩／安山岩 2 格、矮草／高草 1 格及空气／高草上半部 1 格。
+- 01.7 JDK 25 `gradlew.bat --offline --no-parallel :mod:build :patcher-cli:build` 成功，含 `frameCoordinateCheck`。验收 mod、构建 mod、覆盖安装 mod SHA-256 同为 `5af0a844ae0f699404edf2459695f4f28b8770f1fec93639f2b1573165bd65b0`。原安装备份后缀 `.before-vanilla-generation-keys-2dbedae`，SHA-256 与开工相同。配套 identity fork 保持 `9ba9fda02ed8c74b6563047cd5c4d5bdf6719d9aae8447be5580e1894cf2986e`，与本轮补丁器重打件的 ZIP 项名及内容逐项一致。
+
+[构建](../build/vanilla-cache/build.log) · [V2](../build/vanilla-cache/release-v2) · [近域、移帧、CWG](../build/vanilla-cache/release-regression) · [附加帧](../build/vanilla-cache/round-06-point-volume) · [最终件普通 FULL 对照](../build/vanilla-cache/release-ordinary) · [安装校验](../build/vanilla-cache/install.log)

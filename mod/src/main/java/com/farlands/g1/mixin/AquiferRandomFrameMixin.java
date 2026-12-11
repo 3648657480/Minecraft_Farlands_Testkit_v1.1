@@ -1,7 +1,13 @@
 package com.farlands.g1.mixin;
 
 import com.farlands.g1.runtime.FarRandom;
+import com.farlands.g1.runtime.VanillaBlockPosKey;
 import com.farlands.g1.util.FarProjection;
+import com.farlands.g1.util.WideChunkKeys;
+import com.farlands.g1.window.FrameCoordinates;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import net.minecraft.core.SectionPos;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.levelgen.Aquifer;
 import net.minecraft.world.level.levelgen.PositionalRandomFactory;
@@ -13,6 +19,63 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 
 @Mixin(targets = "net.minecraft.world.level.levelgen.Aquifer$NoiseBasedAquifer")
 abstract class AquiferRandomFrameMixin {
+    @Redirect(method = "computeSubstance", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/core/BlockPos;asLong(III)J"))
+    private long farlands$packCenter(int x, int y, int z) {
+        int absoluteX = x + farlands$blockOriginX();
+        int absoluteZ = z + farlands$blockOriginZ();
+        return VanillaBlockPosKey.pack(absoluteX, y, absoluteZ);
+    }
+
+    // Vanilla subtracts the absolute query from the decoded center using int arithmetic.
+    // Translating the center back modulo 2^32 keeps the original subtraction and squaring intact.
+    @Redirect(method = {"computeSubstance", "getAquiferStatus"}, at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/core/BlockPos;getX(J)I"))
+    private int farlands$decodeCenterX(long key) {
+        return VanillaBlockPosKey.x(key) - farlands$blockOriginX();
+    }
+
+    @Redirect(method = {"computeSubstance", "getAquiferStatus"}, at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/core/BlockPos;getY(J)I"))
+    private int farlands$decodeCenterY(long key) {
+        return VanillaBlockPosKey.y(key);
+    }
+
+    @Redirect(method = {"computeSubstance", "getAquiferStatus"}, at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/core/BlockPos;getZ(J)I"))
+    private int farlands$decodeCenterZ(long key) {
+        return VanillaBlockPosKey.z(key) - farlands$blockOriginZ();
+    }
+
+    // Fluid status is sampled at the decoded absolute center, including vanilla's truncation.
+    @WrapMethod(method = "computeFluid")
+    private Aquifer.FluidStatus farlands$sampleCenter(int x, int y, int z,
+            Operation<Aquifer.FluidStatus> original) {
+        if (!FarRandom.rebased(FarRandom.frame())) {
+            return original.call(x, y, z);
+        }
+        int absoluteX = x + farlands$blockOriginX();
+        int absoluteZ = z + farlands$blockOriginZ();
+        return FarRandom.inFrame(FrameCoordinates.IDENTITY, () -> FarProjection.withAbsolutePointSampling(
+                () -> original.call(absoluteX, y, absoluteZ)));
+    }
+
+    @Redirect(method = {"surfaceLevel", "maxSurfaceLevel"}, at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/world/level/ChunkPos;pack(II)J"))
+    private long farlands$packSurfaceSample(int x, int z) {
+        return WideChunkKeys.vanillaPack(x + farlands$blockOriginX(), z + farlands$blockOriginZ());
+    }
+
+    @Unique
+    private static int farlands$blockOriginX() {
+        return FarRandom.frame().sectionOrigin().x().intValue() << SectionPos.SECTION_BITS;
+    }
+
+    @Unique
+    private static int farlands$blockOriginZ() {
+        return FarRandom.frame().sectionOrigin().z().intValue() << SectionPos.SECTION_BITS;
+    }
+
     // The continuity fork already goes through FarAquiferHelper.
     @Redirect(method = "computeSubstance", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/world/level/levelgen/PositionalRandomFactory;at(III)Lnet/minecraft/util/RandomSource;"),
