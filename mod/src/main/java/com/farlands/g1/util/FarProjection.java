@@ -1,8 +1,11 @@
 package com.farlands.g1.util;
 
+import com.farlands.g1.window.FrameCoordinates;
 import java.math.BigInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
+import net.minecraft.core.SectionPos;
+import net.minecraft.world.level.ChunkPos;
 
 /**
  * Coordinate helpers for the bytecode-patched call sites.
@@ -37,14 +40,15 @@ public final class FarProjection {
         return (double) v;
     }
 
-    private record GenerationOrigin(int localBlockX, int localBlockZ, BigInteger blockX, BigInteger blockZ) {}
+    private record GenerationOrigin(int localBlockX, int localBlockZ, BigInteger blockX, BigInteger blockZ,
+            boolean shiftBAxes) {}
 
     private static final ThreadLocal<GenerationOrigin> GENERATION_ORIGIN = new ThreadLocal<>();
 
     /** Publishes a wide block origin whose local coordinates are its wrapped ints. */
     public static void setGenerationOrigin(long blockX, long blockZ) {
         GENERATION_ORIGIN.set(new GenerationOrigin((int) blockX, (int) blockZ,
-                BigInteger.valueOf(blockX), BigInteger.valueOf(blockZ)));
+                BigInteger.valueOf(blockX), BigInteger.valueOf(blockZ), false));
     }
 
     /** Sets the sampler input for one terrain worker while its writes use local coordinates. */
@@ -56,7 +60,7 @@ public final class FarProjection {
     public static <T> T withGenerationOrigin(int localBlockX, int localBlockZ, BigInteger blockX, BigInteger blockZ,
             Supplier<T> task) {
         GenerationOrigin previous = GENERATION_ORIGIN.get();
-        GENERATION_ORIGIN.set(new GenerationOrigin(localBlockX, localBlockZ, blockX, blockZ));
+        GENERATION_ORIGIN.set(new GenerationOrigin(localBlockX, localBlockZ, blockX, blockZ, false));
         try {
             return task.get();
         } finally {
@@ -65,6 +69,31 @@ public final class FarProjection {
             } else {
                 GENERATION_ORIGIN.set(previous);
             }
+        }
+    }
+
+    public static <T> T withGenerationFrame(FrameCoordinates frame, ChunkPos local, Supplier<T> task) {
+        if (frame.sectionOrigin().x().signum() == 0 && frame.sectionOrigin().z().signum() == 0) {
+            return task.get();
+        }
+        return withGenerationOrigin(local.getMinBlockX(), local.getMinBlockZ(),
+                frame.absoluteChunkX(local.x()).shiftLeft(SectionPos.SECTION_BITS),
+                frame.absoluteChunkZ(local.z()).shiftLeft(SectionPos.SECTION_BITS), task);
+    }
+
+    /** Scope for ShiftB, whose noise coordinates are (world Z, world X, 0). */
+    public static void withShiftBVolume(Runnable task) {
+        GenerationOrigin origin = GENERATION_ORIGIN.get();
+        if (origin == null || origin.shiftBAxes()) {
+            task.run();
+            return;
+        }
+        GENERATION_ORIGIN.set(new GenerationOrigin(origin.localBlockX(), origin.localBlockZ(),
+                origin.blockX(), origin.blockZ(), true));
+        try {
+            task.run();
+        } finally {
+            GENERATION_ORIGIN.set(origin);
         }
     }
 
@@ -84,13 +113,20 @@ public final class FarProjection {
             return (double) v;
         }
         // Keep the relative offset in the density stack's wrapped int domain.
-        return samplerCoordinate(origin.blockX(), v - origin.localBlockX());
+        return origin.shiftBAxes() ? samplerCoordinate(origin.blockZ(), v - origin.localBlockZ())
+                : samplerCoordinate(origin.blockX(), v - origin.localBlockX());
+    }
+
+    /** Y is a horizontal coordinate only inside the permuted ShiftB volume. */
+    public static double samplerY(int v) {
+        GenerationOrigin origin = GENERATION_ORIGIN.get();
+        return origin != null && origin.shiftBAxes() ? samplerCoordinate(origin.blockX(), v - origin.localBlockX()) : v;
     }
 
     /** Noise sampler Z; see {@link #samplerX(int)}. */
     public static double samplerZ(int v) {
         GenerationOrigin origin = GENERATION_ORIGIN.get();
-        if (origin == null) {
+        if (origin == null || origin.shiftBAxes()) {
             return (double) v;
         }
         return samplerCoordinate(origin.blockZ(), v - origin.localBlockZ());
@@ -147,11 +183,6 @@ public final class FarProjection {
     /** Exact real block Z: identity. */
     public static BigInteger realBlockBigZ(long local) {
         return BigInteger.valueOf(local);
-    }
-
-    /** Seed offset for integer-domain features: 0 (no epoch). */
-    public static long epochSeedOffset() {
-        return 0L;
     }
 
     /** The epoch was retired; kept so legacy call sites stay inert. */

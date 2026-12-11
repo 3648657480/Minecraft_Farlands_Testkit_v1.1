@@ -1231,3 +1231,38 @@
 
 - V2.06 只将 FarLands 旧折叠切到 `mode=vanilla` 后，内退样本的方块 TSV 逐字节一致，差异仍为 13,885 格。另用默认折叠档位，只把帧原点 X 从 134217711 移到 134217710，同一绝对目标的 FULL 方块有 9,830 格变化，其中 Y=-64…-60 有 427 格变化。偏移帧的指纹为 `9c8c2779ab6905349b6a693b6be7d0998769b5f70719526ceb7616dcb55dbb9c`。实测支持生成结果依赖局部帧。基岩过渡层与 `VerticalGradientConditionMixin → FarRandom.at` 仍用局部 X/Z 播种的源码路径吻合。水、空气和地物多层差异尚未按生成阶段隔离。
 - V2.07 [比对脚本](../tools/compare-chunk-blockstates.py) 核对 region 槽位、NBT 的 FULL 状态、坐标与 DataVersion（本轮 5023），解码 26.3 调色板并覆盖 Y=-64…319。导出 UTF-8/LF 的坐标状态 TSV、两份解压 NBT 和逐层 JSON。校验 98,304 个坐标、每层 256 格、属性状态、5 位调色板填充以及单格差异与退出码。原始存档和日志在 `build/v2-blockstates`，输出包括 [近域结果](../build/v2-blockstates/result-near-final/report.json)、[指定远域 FarLands 结果](../build/v2-blockstates/result-far-farlands-only/report.json)、[折叠对照](../build/v2-blockstates/result-far-inset-vanilla-fold/report.json) 和 [帧原点对照](../build/v2-blockstates/result-far-inset-frame-shift/report.json)。
+
+## 生成期绝对坐标播种 · 01
+
+- **closed**。开工 HEAD `b402578`。适用条件为 26.3 identity fork、种子 1729、默认主世界、视距和模拟距离 4、并行生成关闭。全部试次使用全新世界。受控验收固定绝对目标和邻区块的 FEATURES 顺序，四次都保存了 FULL。V2 的干净原版远域参照仍按原战线暂停。
+- 01.1 开工验收判据为两组双帧 98,304 格零差异，近域 (3,-2) 的解压 NBT 和 V2 旧基线逐字节一致。近域原点取 (0,0,0)／(1,0,0)。远域 (134217711,0) 无法在零帧保持局部坐标合规，原点取 (134217711,0,0)／(134217710,0,0)。基线差异分别为 9,690 和 9,830 格，远域基岩过渡带原有 427 格差异。原两件安装 JAR 的 SHA-256 已在开工时记录并复制到实验目录。
+
+### 播种入口审计
+
+下表行号来自 26.3 专服包的 `LineNumberTable`。开工时旧 epoch 种子重定向已经退出装载，仍装载的基岩、矿脉和含水层桥接也都使用局部输入。
+
+| 文件与行号 | 修改前 | 修订路径 |
+| --- | --- | --- |
+| `ChunkGenerator.java:328`、`NoiseBasedChunkGenerator.java:511` | 装饰和生成时刷怪的 `setDecorationSeed` 使用局部方块列 | 绝对方块列 |
+| `ChunkGenerator.java:352,393` | 结构装饰和地物的 `setFeatureSeed` 继承局部装饰种子 | 继承绝对装饰种子。索引和阶段仍交给原版 |
+| `NoiseBasedChunkGenerator.java:284` | 雕刻器使用局部源区块列和雕刻器索引。26.3 此处调用 `setLargeFeatureSeed` | 绝对源区块列 |
+| `VerticalGradientCondition.java:41`、`MaterialSystem.java:234–241,337` | 基岩梯度、表层厚度和冰山随机使用局部方块列 | 绝对方块列。表层噪声按原版比例采样 |
+| `OreVeinRule.java:87`、`WorldGenRegion.java:110` | 矿脉和区域位置随机使用局部方块列。普通矿石地物继承装饰种子 | 绝对方块列 |
+| `Aquifer.java:322,720–735,756–760`、`FarAquiferHelper.java:12`（开工版） | 含水层位置随机使用局部格点。水位及熔岩噪声用局部格点计算后又叠加方块尺度偏移 | 位置随机使用与区块同尺度的绝对列。水位和熔岩噪声分别按 16／64 方块的绝对格点采样 |
+| `ChunkGenerator.java:513`、`Structure.java:146`、`StrongholdStructure.java:32`、`OceanMonumentStructure.java:66` | 结构集合选取、起点、要塞及神殿重建使用局部区块列 | 起点使用绝对区块列。新神殿持久化播种列，旧记录继续按保存时的坐标读取 |
+| `RandomSpreadStructurePlacement.java:62–72`、`AbstractSpreadingStructurePlacement.java:117–147` | 局部区块列。散布和掠夺者前哨另分格 | 按绝对坐标定位散布格点，再返回局部放置位置 |
+| `BiomeManager.java:105–124` | 模糊边界使用局部 quart 坐标 | 绝对 quart 坐标 |
+| `PoolAliasLookup.java:24`、`DesertPyramidPiece.java:398`、`DesertPyramidStructure.java:45`、`NetherFossilPieces.java:81`、`CappedProcessor.java:54`、`RuleProcessor.java:28`、`StructurePlaceSettings.java:120` | 结构位置随机和模板独立散列使用局部方块列 | 绝对方块列 |
+
+同步生成阶段与 BIOMES、TERRAIN 异步工作传递同一份帧快照。int 范围的绝对坐标保留原版种子算式，超出范围时完整折叠有符号 BigInteger 字节。圆环位置生成的种子只取世界种子，方块与区块派生种子不参与此入口。
+
+### 测量记录
+
+- 01.2–01.4 仅修正绝对种子后，近域余 31 格海草／水，远域余 154 格，远域基岩过渡带已为 0。模糊群系边界也切换为绝对坐标。近域零帧曾与旧基线逐字节一致。
+- 01.5–01.10 阶段探针在远域确认 TERRAIN 已出现差异，表层材质噪声补上绝对采样后，指定远域剩 3 格。近域目标曾在 TERRAIN 一致并在 FEATURES 首次分歧。普通启动的探针记录了跨区块海草写入顺序不同。验收排除启动落点搜索，并固定邻区块 FEATURES 的绝对 X/Z 顺序。此设置只用于全新测试世界。
+- 01.11–01.12 远域残差集中于 (2147483384,68,6) 一列。两帧密度样本为 `-0x1.75dp-14`／`0x1.08dp-13`，填充时已经分别为空气与石头。修正 `ShiftNoiseFunction.java:101–123` 的噪声轴映射 (Z,X,0)，受控远域对照降至 0 格。补丁修订号为 21。
+- 01.16–01.18 附加样本 (3,3) 首次测到 352 格差异，其中 278 格集中于 Y=-25／-24。关闭结构后逐格重现。修复含水层的水位及熔岩格点后，打开和关闭结构两组均为 0／98,304。结构打开的试次村庄引用一致，本列未生成海底神殿。
+- 01.19 最终验收件四次记录 `absolute-worldgen-seeds-v1`、FULL 完成与停服保存。近域 (3,-2) 两帧相差 **0／98,304**，指纹为 `1c50e0741ce7c146d494709a692e77026ee8816433959bad19073316231f64dd`。远域 (134217711,0) 两帧相差 **0／98,304**，指纹为 `46cfcbc09a02984f99ec9469d7efc26aa8dd272c61fbb7cbbbb0fd81fa1695d9`。近域零帧解压 NBT 与 V2 旧基线逐字节一致，共 30,472 字节，SHA-256 为 `19e12b4bc920231fca7cf10ad6ec04ec050563b18363f8e59c8fd78b2037775f`。[受控测试](../tools/test-worldgen-frame.py) · [运行证据](../build/frame-seeds/aquifer-acceptance)
+- 01.20 普通启动的远域移帧对照差 16 格，主要为金合欢树叶。固定原点 (134217711,0,0) 重开世界，逐格重现同样 16 格差异，且方块指纹与移帧后的样本一致。地表最高均为 Y=67。[普通启动移帧](../build/frame-seeds/aquifer-ordinary-far-frames/report.json) · [普通启动同帧重开](../build/frame-seeds/aquifer-ordinary-same-frame/report.json)
+- 01.21 干净 Mojang 26.3 专服再次拒绝 (134217711,0) 的 `forceload` 和 FULL 请求。实测运行上限为 2,097,061 区块。用同一原版 JAR 开新世界，只在诊断进程内放宽 `ChunkPos.isValid`，目标 FULL 保存并执行 `save-all flush`。对比普通启动 FarLands，差异由 **13,885** 降到 **3,729／98,304**（3.79%）。基岩过渡带 Y=-64…-60 为 **0 格**。最多的是原版水／FarLands 空气 3,191 格。首次不同为 (2147483376,20,15)，原版石头、FarLands 空气。[干净原版拒绝日志](../build/frame-seeds/vanilla-far-inset-clean-rerun/console.log) · [逐层诊断对照](../build/frame-seeds/v2-aquifer-final/report.json)
+- 01.22 JDK 25 `gradlew.bat --offline --no-parallel :mod:build :patcher-cli:build` 通过，含 `frameCoordinateCheck`。最终 CLI 重打 fork 后，ZIP 内逐项内容与验收 fork 一致。构建、实测与安装 mod SHA-256 为 `80126de5a4bf560a9392098eefbe67b5f57cdb2b3651bb005ca42cb180027d29`，fork 为 `9ba9fda02ed8c74b6563047cd5c4d5bdf6719d9aae8447be5580e1894cf2986e`。原件备份后缀为 `.before-absolute-worldgen-b402578`，SHA-256 与开工一致。实验探针只留在实验目录。[构建](../build/frame-seeds/build-aquifer.log) · [安装核对](../build/frame-seeds/install-aquifer.log)

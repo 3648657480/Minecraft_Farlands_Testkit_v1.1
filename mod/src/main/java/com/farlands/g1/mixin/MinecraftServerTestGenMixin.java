@@ -7,10 +7,14 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ChunkResult;
 import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.progress.LevelLoadListener;
 import net.minecraft.util.thread.BlockableEventLoop;
 import net.minecraft.world.level.chunk.ChunkAccess;
+import net.minecraft.world.level.chunk.status.ChunkPyramid;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.storage.LevelData;
+import net.minecraft.world.level.storage.ServerLevelData;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -48,6 +52,21 @@ public abstract class MinecraftServerTestGenMixin {
     private static net.minecraft.core.BlockPos farlands$pendingNeighborPos;
     @Unique
     private static int farlands$pendingNeighborTicks;
+
+    @Inject(method = "setInitialSpawn", at = @At("HEAD"), cancellable = true)
+    private static void farlands$isolateFrameBenchmark(ServerLevel level, ServerLevelData data,
+            boolean bonusChest, boolean debugWorld, LevelLoadListener listener, CallbackInfo callback) {
+        if (!Boolean.getBoolean("farlands.testgen.isolated")
+                || !level.getServer().isDedicatedServer()
+                || FarConfig.testgen() == null
+                || System.getProperty("farlands.testgen.origin") == null
+                || Integer.getInteger("farlands.testgen.grid", 0) != 1) {
+            return;
+        }
+        data.setSpawn(LevelData.RespawnData.of(level.dimension(), BlockPos.ZERO.above(80), 0.0F, 0.0F));
+        System.out.println("[Bench] isolated frame test: initial spawn search skipped");
+        callback.cancel();
+    }
 
     @Inject(method = "tickServer", at = @At("HEAD"))
     private void farlands$testgen(BooleanSupplier hasTime, CallbackInfo ci) {
@@ -1318,6 +1337,19 @@ public abstract class MinecraftServerTestGenMixin {
         long interpBefore = FarProjection.testgenInterpolationCount();
         int index = 0;
         long start = System.nanoTime();
+        if (grid == 1 && Boolean.getBoolean("farlands.testgen.isolated")) {
+            // Each feature pass can write into adjacent chunks. Complete those passes in
+            // absolute X/Z order before requesting FULL so both frames see the same writes.
+            var pyramid = ChunkPyramid.GENERATION_PYRAMID;
+            int radius = Math.max(pyramid.getStepTo(ChunkStatus.FEATURES).blockStateWriteRadius(),
+                    pyramid.getStepTo(ChunkStatus.FULL).getAccumulatedRadiusOf(ChunkStatus.FEATURES));
+            System.out.printf(Locale.ROOT, "[Bench] ordered FEATURES radius=%d%n", radius);
+            for (int x = centerX - radius; x <= centerX + radius; x++) {
+                for (int z = centerZ - radius; z <= centerZ + radius; z++) {
+                    source.getChunk(x, z, ChunkStatus.FEATURES, true);
+                }
+            }
+        }
         for (int dx = 0; dx < grid; dx++) {
             for (int dz = 0; dz < grid; dz++) {
                 long scheduled = System.nanoTime();

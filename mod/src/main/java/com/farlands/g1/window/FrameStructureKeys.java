@@ -16,6 +16,8 @@ public final class FrameStructureKeys {
     public interface StartAccess {
         AbsoluteChunk farlands$absoluteStart();
         void farlands$setAbsoluteStart(AbsoluteChunk column);
+        AbsoluteChunk farlands$monumentSeedColumn();
+        void farlands$setMonumentSeedColumn(AbsoluteChunk column);
     }
 
     public interface StorageAccess {

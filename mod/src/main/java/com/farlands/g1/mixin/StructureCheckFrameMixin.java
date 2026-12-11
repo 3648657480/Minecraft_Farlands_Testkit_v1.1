@@ -1,8 +1,11 @@
 package com.farlands.g1.mixin;
 
+import com.farlands.g1.runtime.FarRandom;
 import com.farlands.g1.window.FrameCoordinates;
 import com.farlands.g1.window.FrameStructureKeys;
 import com.farlands.g1.window.WideColumnKey;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import it.unimi.dsi.fastutil.longs.Long2BooleanFunction;
 import it.unimi.dsi.fastutil.longs.Long2BooleanMap;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
@@ -55,6 +58,12 @@ public abstract class StructureCheckFrameMixin {
             require = 2, allow = 2)
     private long farlands$absoluteCacheKey(ChunkPos local) {
         return FrameStructureKeys.absolutePosition(farlands$structureFrame(), local).pack();
+    }
+
+    @WrapMethod(method = "checkStart")
+    private StructureCheckResult farlands$withCheckFrame(ChunkPos local, Structure structure,
+            StructurePlacement placement, boolean skipReferenced, Operation<StructureCheckResult> original) {
+        return FarRandom.inFrame(farlands$structureFrame(), () -> original.call(local, structure, placement, skipReferenced));
     }
 
     @Inject(method = "checkStart", at = @At("HEAD"), cancellable = true, require = 1, allow = 1)

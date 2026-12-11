@@ -23,8 +23,12 @@ public final class FrameStructureGeometry {
             return start;
         }
         translate(start, saved, localOwner, null);
-        return new StructureStart(start.getStructure(), localOwner, start.getReferences(),
+        var restored = new StructureStart(start.getStructure(), localOwner, start.getReferences(),
                 new PiecesContainer(start.getPieces()));
+        var previousAccess = (FrameStructureKeys.StartAccess) (Object) start;
+        ((FrameStructureKeys.StartAccess) (Object) restored)
+                .farlands$setMonumentSeedColumn(previousAccess.farlands$monumentSeedColumn());
+        return restored;
     }
 
     static void prepare(FrameSwitch transaction, StructureStart start, ChunkPos newOwner) {

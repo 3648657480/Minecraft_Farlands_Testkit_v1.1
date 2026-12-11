@@ -27,6 +27,7 @@ public final class WideSamplerPatch implements ClassPatch {
         BASIC_SAMPLER,
         "net/minecraft/world/level/levelgen/densityfunction/generator/NoiseFunction$ShiftedXzSampler",
         "net/minecraft/world/level/levelgen/densityfunction/generator/NoiseFunction$ShiftedXyzSampler",
+        "net/minecraft/world/level/levelgen/synth/Noise",
         "net/minecraft/world/level/levelgen/synth/PerlinNoise",
         "net/minecraft/world/level/levelgen/synth/SimplexNoise",
         "net/minecraft/world/level/levelgen/synth/NoiseStack",
@@ -79,7 +80,7 @@ public final class WideSamplerPatch implements ClassPatch {
         return changed;
     }
 
-    /** {@code DensityVolume.blockX/blockZ(I)I} followed by {@code I2D} -> unwrap calls. */
+    /** Replace volume-coordinate conversions, including the permuted horizontal axis in ShiftB. */
     private static boolean rewriteVolumeSites(MethodNode m) {
         boolean changed = false;
         for (AbstractInsnNode insn = m.instructions.getFirst(); insn != null; insn = insn.getNext()) {
@@ -89,6 +90,7 @@ public final class WideSamplerPatch implements ClassPatch {
             }
             String unwrap = switch (mi.name) {
                 case "blockX" -> "samplerX";
+                case "blockY" -> "samplerY";
                 case "blockZ" -> "samplerZ";
                 default -> null;
             };

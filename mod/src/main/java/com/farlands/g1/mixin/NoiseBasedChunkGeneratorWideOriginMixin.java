@@ -1,5 +1,6 @@
 package com.farlands.g1.mixin;
 
+import com.farlands.g1.runtime.FarRandom;
 import com.farlands.g1.util.FarProjection;
 import com.farlands.g1.util.WideIdentity;
 import com.farlands.g1.window.FrameCoordinates;
@@ -62,11 +63,7 @@ public abstract class NoiseBasedChunkGeneratorWideOriginMixin {
         }
 
         FarProjection.countTestgenInterpolation();
-        int localBlockX = local.getMinBlockX();
-        int localBlockZ = local.getMinBlockZ();
-        BigInteger blockX = frame.absoluteChunkX(local.x()).shiftLeft(SectionPos.SECTION_BITS);
-        BigInteger blockZ = frame.absoluteChunkZ(local.z()).shiftLeft(SectionPos.SECTION_BITS);
-        return CompletableFuture.supplyAsync(() -> FarProjection.withGenerationOrigin(
-                localBlockX, localBlockZ, blockX, blockZ, task), executor);
+        return CompletableFuture.supplyAsync(() -> FarRandom.inFrame(frame,
+                () -> FarProjection.withGenerationFrame(frame, local, task)), executor);
     }
 }
