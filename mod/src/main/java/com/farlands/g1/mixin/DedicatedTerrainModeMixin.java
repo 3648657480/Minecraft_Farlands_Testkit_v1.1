@@ -17,7 +17,7 @@ abstract class DedicatedTerrainModeMixin {
             + "LevelStorageSource$LevelStorageAccess;hasWorldData()Z"), cancellable = true)
     private static void farlands$checkTerrainMode(String[] args, CallbackInfo ci, @Local LevelStorageAccess access) {
         try {
-            FarConfig.checkTerrainMode(access.getLevelPath(LevelResource.ROOT));
+            FarConfig.checkTerrainConfig(access.getLevelPath(LevelResource.ROOT));
         } catch (UnsupportedOperationException e) {
             LogUtils.getLogger().error("[TerrainMode] World load rejected: {}", e.toString());
             access.safeClose();

@@ -144,6 +144,18 @@ public final class FarProjection {
         return origin == null ? local : origin.blockZ().intValue() + (local - origin.localBlockZ());
     }
 
+    public static BigInteger samplerBlockX(int local) {
+        GenerationOrigin origin = GENERATION_ORIGIN.get();
+        return origin == null ? BigInteger.valueOf(local)
+                : origin.blockX().add(BigInteger.valueOf((long) local - origin.localBlockX()));
+    }
+
+    public static BigInteger samplerBlockZ(int local) {
+        GenerationOrigin origin = GENERATION_ORIGIN.get();
+        return origin == null ? BigInteger.valueOf(local)
+                : origin.blockZ().add(BigInteger.valueOf((long) local - origin.localBlockZ()));
+    }
+
     /** Samples a decoded absolute point while existing density volumes still use the chunk frame. */
     public static <T> T withAbsolutePointSampling(Supplier<T> task) {
         GenerationOrigin previous = POINT_VOLUME_ORIGIN.get();

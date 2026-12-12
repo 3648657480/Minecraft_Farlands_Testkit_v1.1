@@ -6,7 +6,7 @@
 > 文中的红线编号（R1-R6）见 [USAGE.md](USAGE.md)。
 >
 > **当前阶段**：epoch 架构（本地域 / 真实原点 / 归档重定位）已整体退役。配置分成两套**互不重叠**的键：
-> - **世界键**（写入 `<世界>\farlands.properties`）：`mode`、`terrain.mode`、`fluid_tick_limit`、`wide_chunk_save`
+> - **世界键**（写入 `<世界>\farlands.properties`）：`mode`、`terrain.mode`、`terrain.cacheKeys`、`fluid_tick_limit`、`wide_chunk_save`
 > - **全局键**（只写入 `config\farlands-g1.properties`）：`debug`、`testgen`、`testgen_stop`、`testgen_settle`、`testgen_spawn`
 >
 > **世界文件里出现任何一个旧 epoch 键 → `POLICY VIOLATION` → 世界加载中止**（fail-fast，不静默忽略）。
@@ -111,6 +111,13 @@ pro_sample_offset_x  pro_sample_offset_z  pro_sample_scale  spawnset
 默认 `vanilla`。地形使用原版的插值密度链，远帧将绝对 X/Z 传入采样器。绝对坐标转换为 double 后，超远域可以失去相邻方块的采样差异。原有 `mode` 仍独立控制边境折叠行为。安装时使用同版补丁器从干净的游戏 JAR 构建配套 fork，随 mod 一起更新。
 
 可直接编辑世界文件中的 `terrain.mode=vanilla`，或用 `-Dfarlands.terrain.mode=vanilla` 覆盖。保留值 `cwg` 会以 `UnsupportedOperationException` 拒绝加载并写入日志。单人客户端显示错误提示，专服在启动世界前退出。
+
+### `terrain.cacheKeys`
+
+在世界的 `farlands.properties` 中设置 `terrain.cacheKeys=vanilla` 或 `terrain.cacheKeys=wide`。JVM 参数 `-Dfarlands.terrain.cacheKeys=wide` 优先于世界文件。非法值会拒绝世界加载。
+
+- `vanilla`（默认）沿用原版生成缓存的绝对坐标编码。其中方块位置按 X/Y/Z 26/12/26 位截断，区段和表面采样缓存沿用各自的原版编码。
+- `wide` 保留生成缓存的位置精度。含水层中心在远域按实际位置采样，生成结果可随模式改变。同一绝对位置的生成缓存语义与所选局部帧无关。
 
 ### 1.1 `mode`（三状态开关）
 

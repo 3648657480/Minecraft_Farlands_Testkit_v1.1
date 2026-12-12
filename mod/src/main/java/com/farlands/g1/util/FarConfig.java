@@ -27,8 +27,11 @@ public final class FarConfig {
     public enum TerrainMode { VANILLA, CWG }
 
     private static final String TERRAIN_MODE = "terrain.mode";
+    private static final String TERRAIN_CACHE_KEYS = "terrain.cacheKeys";
     private static final String VANILLA_TERRAIN = "vanilla";
     private static volatile String configuredTerrainMode = VANILLA_TERRAIN;
+    private static String configuredCacheKeys = VANILLA_TERRAIN;
+    private static volatile boolean wideTerrainCacheKeys;
     private static volatile String mode = "aligned";
     private static volatile int fluidTickLimit = 2000;
     private static volatile int debug = 0;
@@ -64,6 +67,7 @@ public final class FarConfig {
     private static final String[] WORLD_KEYS = {
         "mode",
         TERRAIN_MODE,
+        TERRAIN_CACHE_KEYS,
         "fluid_tick_limit",
         "wide_chunk_save"
     };
@@ -164,6 +168,7 @@ public final class FarConfig {
         override(world, "farlands.wide_chunk_save", "wide_chunk_save");
         configuredTerrainMode = world.getProperty(TERRAIN_MODE);
         requireSupportedTerrainMode(world);
+        boolean wideCacheKeys = parseTerrainCacheKeys(world);
 
         Properties global = globalDefaults();
         if (globalTemplate != null) {
@@ -248,6 +253,8 @@ public final class FarConfig {
             policyViolation("config parse failed: " + e.getMessage());
         }
 
+        configuredCacheKeys = world.getProperty(TERRAIN_CACHE_KEYS);
+        wideTerrainCacheKeys = wideCacheKeys;
         if (fresh) {
             writeWorldConfig(world);
             draft = null;
@@ -255,11 +262,13 @@ public final class FarConfig {
             save();
         }
         System.out.println("[TerrainMode] terrain-mode-v1 mode=vanilla");
+        System.out.println("[TerrainCacheKeys] generation-cache-keys-v1 mode="
+                + (wideTerrainCacheKeys ? "wide" : VANILLA_TERRAIN));
         System.out.flush();
     }
 
-    /** Rejects reserved generators before either launcher starts a server thread. */
-    public static void checkTerrainMode(Path worldDir) {
+    /** Validates terrain settings before either launcher starts a server thread. */
+    public static void checkTerrainConfig(Path worldDir) {
         Path config = worldDir.resolve("farlands.properties");
         Properties world = draft == null ? worldDefaults() : draft;
         if (Files.isRegularFile(config)) {
@@ -270,6 +279,21 @@ public final class FarConfig {
             }
         }
         requireSupportedTerrainMode(world);
+        parseTerrainCacheKeys(world);
+    }
+
+    private static boolean parseTerrainCacheKeys(Properties world) {
+        String value = System.getProperty("farlands." + TERRAIN_CACHE_KEYS,
+                world.getProperty(TERRAIN_CACHE_KEYS, VANILLA_TERRAIN));
+        return switch (value.trim()) {
+            case VANILLA_TERRAIN -> false;
+            case "wide" -> true;
+            default -> throw configViolation(TERRAIN_CACHE_KEYS + " must be vanilla/wide, got '" + value + "'");
+        };
+    }
+
+    public static boolean wideTerrainCacheKeys() {
+        return wideTerrainCacheKeys;
     }
 
     private static Properties readProperties(InputStream in) throws java.io.IOException {
@@ -333,6 +357,7 @@ public final class FarConfig {
         Properties p = new Properties();
         p.setProperty("mode", "aligned");
         p.setProperty(TERRAIN_MODE, VANILLA_TERRAIN);
+        p.setProperty(TERRAIN_CACHE_KEYS, VANILLA_TERRAIN);
         p.setProperty("fluid_tick_limit", "2000");
         p.setProperty("wide_chunk_save", "false");
         return p;
@@ -572,6 +597,7 @@ public final class FarConfig {
             sb.append("# ---- mode: vanilla | native | aligned ----\n");
             sb.append("mode=").append(mode).append('\n');
             sb.append(TERRAIN_MODE).append('=').append(configuredTerrainMode).append('\n');
+            sb.append(TERRAIN_CACHE_KEYS).append('=').append(configuredCacheKeys).append('\n');
             sb.append('\n');
             sb.append("# ---- performance: max fluid ticks per game tick ----\n");
             sb.append("fluid_tick_limit=").append(fluidTickLimit).append('\n');

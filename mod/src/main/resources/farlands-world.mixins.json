@@ -23,6 +23,7 @@
         "BiomeZoomRandomFrameMixin",
         "AquiferRandomFrameMixin",
         "SamplerContextCacheKeyMixin",
+        "SamplerCacheCellMixin",
         "BiomeTemperatureCacheKeyMixin",
         "BulkSectionAccessCacheKeyMixin",
         "SpreadingStructureRandomFrameMixin",

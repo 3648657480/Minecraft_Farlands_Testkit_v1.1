@@ -131,6 +131,19 @@ with `-Dfarlands.terrain.mode=vanilla`. The reserved value `cwg` rejects world
 loading and logs an `UnsupportedOperationException`. The client shows an
 error message, and dedicated startup exits before starting the world.
 
+### `terrain.cacheKeys`
+
+Set `terrain.cacheKeys=vanilla` or `terrain.cacheKeys=wide` in the world's
+`farlands.properties`. The JVM option `-Dfarlands.terrain.cacheKeys=wide`
+takes precedence over the world file. An invalid value rejects world loading.
+
+- `vanilla` is the default. Generation caches use vanilla's absolute-coordinate
+  encoding, including 26/12/26-bit truncation for block positions and the
+  respective vanilla encodings for sections and surface samples.
+- `wide` retains full position identity in generation caches. Far aquifers
+  sample their actual centers, which can change the generated terrain. Cache
+  semantics at a given absolute position are independent of the local frame.
+
 ### 1.1 `mode` (three-state switch)
 
 | Item | Value |

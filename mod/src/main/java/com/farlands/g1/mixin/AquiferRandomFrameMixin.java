@@ -2,6 +2,7 @@ package com.farlands.g1.mixin;
 
 import com.farlands.g1.runtime.FarRandom;
 import com.farlands.g1.runtime.VanillaBlockPosKey;
+import com.farlands.g1.util.FarConfig;
 import com.farlands.g1.util.FarProjection;
 import com.farlands.g1.util.WideChunkKeys;
 import com.farlands.g1.window.FrameCoordinates;
@@ -22,6 +23,11 @@ abstract class AquiferRandomFrameMixin {
     @Redirect(method = "computeSubstance", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/core/BlockPos;asLong(III)J"))
     private long farlands$packCenter(int x, int y, int z) {
+        // Each aquifer owns its cache. The frame's ±30M bounds and the generation
+        // band's build heights fit losslessly, including the aquifer's grid halo.
+        if (FarConfig.wideTerrainCacheKeys()) {
+            return VanillaBlockPosKey.pack(x, y, z);
+        }
         int absoluteX = x + farlands$blockOriginX();
         int absoluteZ = z + farlands$blockOriginZ();
         return VanillaBlockPosKey.pack(absoluteX, y, absoluteZ);
@@ -32,7 +38,8 @@ abstract class AquiferRandomFrameMixin {
     @Redirect(method = {"computeSubstance", "getAquiferStatus"}, at = @At(value = "INVOKE",
             target = "Lnet/minecraft/core/BlockPos;getX(J)I"))
     private int farlands$decodeCenterX(long key) {
-        return VanillaBlockPosKey.x(key) - farlands$blockOriginX();
+        int x = VanillaBlockPosKey.x(key);
+        return FarConfig.wideTerrainCacheKeys() ? x : x - farlands$blockOriginX();
     }
 
     @Redirect(method = {"computeSubstance", "getAquiferStatus"}, at = @At(value = "INVOKE",
@@ -44,14 +51,15 @@ abstract class AquiferRandomFrameMixin {
     @Redirect(method = {"computeSubstance", "getAquiferStatus"}, at = @At(value = "INVOKE",
             target = "Lnet/minecraft/core/BlockPos;getZ(J)I"))
     private int farlands$decodeCenterZ(long key) {
-        return VanillaBlockPosKey.z(key) - farlands$blockOriginZ();
+        int z = VanillaBlockPosKey.z(key);
+        return FarConfig.wideTerrainCacheKeys() ? z : z - farlands$blockOriginZ();
     }
 
     // Fluid status is sampled at the decoded absolute center, including vanilla's truncation.
     @WrapMethod(method = "computeFluid")
     private Aquifer.FluidStatus farlands$sampleCenter(int x, int y, int z,
             Operation<Aquifer.FluidStatus> original) {
-        if (!FarRandom.rebased(FarRandom.frame())) {
+        if (FarConfig.wideTerrainCacheKeys() || !FarRandom.rebased(FarRandom.frame())) {
             return original.call(x, y, z);
         }
         int absoluteX = x + farlands$blockOriginX();
@@ -63,6 +71,10 @@ abstract class AquiferRandomFrameMixin {
     @Redirect(method = {"surfaceLevel", "maxSurfaceLevel"}, at = @At(value = "INVOKE",
             target = "Lnet/minecraft/world/level/ChunkPos;pack(II)J"))
     private long farlands$packSurfaceSample(int x, int z) {
+        // Surface prefill and fallback both use this aquifer's full local int pair.
+        if (FarConfig.wideTerrainCacheKeys()) {
+            return WideChunkKeys.vanillaPack(x, z);
+        }
         return WideChunkKeys.vanillaPack(x + farlands$blockOriginX(), z + farlands$blockOriginZ());
     }
 

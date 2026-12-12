@@ -23,7 +23,7 @@ abstract class ClientTerrainModeMixin {
     private void farlands$checkTerrainMode(LevelStorageAccess access, PackRepository packs, WorldStem stem,
             Optional<GameRules> gameRules, boolean quickPlay, CallbackInfo ci) {
         try {
-            FarConfig.checkTerrainMode(access.getLevelPath(LevelResource.ROOT));
+            FarConfig.checkTerrainConfig(access.getLevelPath(LevelResource.ROOT));
         } catch (UnsupportedOperationException e) {
             LogUtils.getLogger().error("[TerrainMode] World load rejected: {}", e.toString());
             try {

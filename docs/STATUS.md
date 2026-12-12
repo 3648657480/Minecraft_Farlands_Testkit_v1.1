@@ -1384,3 +1384,25 @@
 - **水生地物**。最早差异 `(2147483200,47,7)` 为诊断原版 `kelp[age=20]`、FarLands `water`，追踪到 `(134217700,0)` 的 `kelp_warm`。`NoiseBasedCountPlacement` 读取局部 BlockPos。用原版 `count` 实现按 `kelp_warm` 配置、Z=0 复算，X=134217700…134217703 的绝对坐标计数为 13、41、67、56，对应局部坐标为 -43、-37、-21、-21。两侧还记录到海草从邻块写入目标的行为。建议仅在生成期将计数噪声输入换算为绝对坐标，保持放置和区域查询使用局部坐标，再量化海草余差。[计数](../build/v3/kelp-counts.log) · [写入归因](../build/v3/trace-evidence.log)
 - **晶洞地物**。关闭结构后 `(2147483304,-26,0)` 的原版平滑玄武岩由 `(134217706,-1)` 的 `amethyst_geode` 写入，FarLands 同点最后观察到 `ore_tuff` 写凝灰岩。该晶洞的源区块向 `(134217706,0)`／`(134217707,0)` 的成功写入次数分别为原版 184／32、FarLands 118／25。现有 `GeodeFeatureRealCoordsMixin` 使用已恒为 false 的 `FarProjection.isEpochActive()`。建议恢复仅在生成帧上下文使用绝对坐标的 `Noise.get` 输入，再复比同源晶洞。写入探针复跑的 54 个 FULL 样本双边指纹与无探针运行完全一致。[写入归因](../build/v3/trace-evidence.log)
 - **矿脉及水**。上述目标行的水状态差异均伴随海带或海草。凝灰岩写入来自普通 `ore_tuff` 地物，存在原版晶洞覆盖的直接证据；目标行无独立矿脉或含水层差异的证据。本轮仅扩展了 NBT 读取脚本的状态参数，用于读取起点阶段 NBT。
+
+## 远域生成缓存键开关
+
+- **closed**。开工 HEAD `bc8ba91`，V3 保持原暂停边界。完成条件与五步清单见 [TASK.md](TASK.md)。
+- `farlands.properties` 使用 `terrain.cacheKeys=vanilla|wide`，JVM 的 `-Dfarlands.terrain.cacheKeys` 优先。默认 `vanilla` 按绝对坐标复现原版编码。方块键为 X/Y/Z 26/12/26，含水层表面键为 32/32，矿石区段键为 22/20/22，树位置集合沿用绝对 int 哈希顺序。
+- `wide` 保留含水层中心及表面、密度点、群系温度、矿石区段和树叶传播的位置身份。含水层及矿石批量访问使用各自生成作用域内的无碰撞局部键。密度点、温度和树位置保留采样投影中的完整 X/Z；树位置哈希在原版 int 域延续原来的顺序。含水层以实际中心采样。
+- 01 验收使用 26.3-A identity fork 和独立新建的默认主世界，种子 1729，结构及并行生成关闭，视距和模拟距离为 4。固定目标邻域半径 1 的绝对 FEATURES 请求顺序，再取 FULL。14 个有效试次均记录 `generation-cache-keys-v1`、实际模式、帧、FULL、三维度停服保存；落盘世界设置已回读。V2 比较同时使用既有独立历史样本和上一轮成对运行的原版样本。有序 testgen 和比对脚本为验收探针。
+
+| 对照 | vanilla | wide |
+| --- | ---: | ---: |
+| 与 V2 原版 (134217710,0) 的方块状态差异 | 0／98,304 | 1,764／98,304 |
+| 与 V2 原版 (134217711,0) 的方块状态差异 | 0／98,304 | 3,620／98,304 |
+| 近域 (3,-2) 零帧对旧基线的解压 NBT | 30,472 字节一致 | 30,472 字节一致 |
+| 近域 (3,-2)，原点 (0,0,0) 对 (1,0,0) | 0／98,304，解压 NBT 一致 | 0／98,304，解压 NBT 一致 |
+| 远域 (134217711,0)，原点 (134217711,0,0) 对 (134217710,0,0) 及 (134217728,0,0) | 各 0／98,304，解压 NBT 一致 | 各 0／98,304，解压 NBT 一致 |
+| 远域 (134217711,0)，原点 (134217711,0,0) 同模式独立重跑 | — | 0／98,304，42,694 字节解压 NBT 一致 |
+
+- 开关生效证据。两模式之间的差异计数同表中 wide 列。方块 (2147483376,20,15) 在 `vanilla` 为石头，在 `wide` 为空气。区块 (134217711,0) 的方块状态 SHA-256 依次为 `1095662a194d0d704180664d941f780e58d4ec71decbc3299db45759d5d22733` 和 `90d5673e7766f79f33431a824f5760e48ae711b06c55e1dcb01285cf37f77cfa`。两次 wide 该区块的解压 NBT SHA-256 均为 `56791601387df6b1446a6a92e2b5cdbbfe7b6dcaadc8dbfcbf5eb1772548c4e1`。两模式近域零帧解压 NBT SHA-256 均为 `19e12b4bc920231fca7cf10ad6ec04ec050563b18363f8e59c8fd78b2037775f`。
+- 配置验收。世界文件单独设 wide、JVM 单独设 wide 均生效。世界文件设 wide 且 JVM 设 vanilla 时运行 vanilla，世界文件保留 wide。世界文件和 JVM 分别输入非法值，均记录 `POLICY VIOLATION` 和 `FarConfig.ConfigException` 并在生成前退出。
+- JDK 25 `gradlew.bat --offline --no-parallel :mod:build :patcher-cli:build` 成功，含 `frameCoordinateCheck`。测试、构建与 26.3-A FarLands 覆盖安装的 mod SHA-256 均为 `c401dba16817f611d46a596bdc6fa3f9c92c1a000d055401f85689f468a680a1`。备份旧 mod 为同目录后缀 `.before-generation-cache-keys-bc8ba91`。已安装的 identity fork SHA-256 为 `9ba9fda02ed8c74b6563047cd5c4d5bdf6719d9aae8447be5580e1894cf2986e`，与同版补丁器重打件的 ZIP 项名及内容逐项相同。
+
+[构建](../build/cache-keys/build.log) · [逐格及 NBT 对照](../build/cache-keys/comparison.log) · [各试次启动与保存日志](../build/cache-keys/candidate) · [覆盖安装校验](../build/cache-keys/install.log)

@@ -1,6 +1,7 @@
 package com.farlands.g1.mixin;
 
 import com.farlands.g1.runtime.FarRandom;
+import com.farlands.g1.util.FarConfig;
 import com.farlands.g1.util.FarProjection;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
@@ -17,10 +18,12 @@ abstract class BulkSectionAccessCacheKeyMixin {
         if (!FarRandom.generationActive()) {
             return SectionPos.asLong(pos);
         }
-        int x = SectionPos.blockToSectionCoord(FarProjection.samplerIntX(pos.getX()));
+        boolean wide = FarConfig.wideTerrainCacheKeys();
+        int x = SectionPos.blockToSectionCoord(wide ? pos.getX() : FarProjection.samplerIntX(pos.getX()));
         int y = SectionPos.blockToSectionCoord(pos.getY());
-        int z = SectionPos.blockToSectionCoord(FarProjection.samplerIntZ(pos.getZ()));
-        // The vanilla SectionPos key stores sections as 22/20/22 bits.
+        int z = SectionPos.blockToSectionCoord(wide ? pos.getZ() : FarProjection.samplerIntZ(pos.getZ()));
+        // A bulk access belongs to one feature invocation. Its local sections
+        // fit the 22/20/22-bit fields throughout the generation window.
         return ((x & 0x3FFFFFL) << 42) | ((z & 0x3FFFFFL) << 20) | (y & 0xFFFFFL);
     }
 }
