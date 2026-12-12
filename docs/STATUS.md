@@ -1337,7 +1337,7 @@
 
 ## V3 · 远域结构与地物原版对照
 
-- **paused**。V3 一致性未通过。边界为生成代码维持开工版本，诊断已完成。恢复条件为另轮获准处理海带计数和晶洞采样，并约定如何处理原版矿井的中点溢出以补测结构开启的全窗口。
+- V3.01–03 为历史诊断。该轮停在结构开启时的原版矿井溢出，以及海带计数和晶洞采样差异。后续验收见本页「V3 · 结构整数边界与双组验收」。
 - V3.01 开工 HEAD `25d0bdf`，已跟踪工作树干净。V1 近域逐位一致，V2 的 (134217710,0)、(134217711,0) 各 0／98,304 格差异。V3 固定种子 1729、全新默认主世界、视距和模拟距离 4、FarLands 串行、`terrain.mode=vanilla`、默认 `mode=aligned`、帧原点 (134217711,0,0)。预期逐块 98,304 格和起点字段一致。先按相同绝对 X/Z 顺序完成 FULL 矩形外一圈及矩形内的 FEATURES，再同序请求 FULL。逐块检查 DataVersion 5023、状态、坐标与指纹；世界生成设置从落盘 NBT 回读。
 - V3.02 JDK 25 `gradlew.bat --offline --no-parallel :mod:build :patcher-cli:build` 通过，含 `frameCoordinateCheck`。mod SHA-256 `5af0a844ae0f699404edf2459695f4f28b8770f1fec93639f2b1573165bd65b0`，identity fork `9ba9fda02ed8c74b6563047cd5c4d5bdf6719d9aae8447be5580e1894cf2986e`，Mojang 26.3 专服包 `d052f14d7a173734fba553711e5b570162e2f2a313267ee31a21b975a679be64`，原版 SHA-1 与本地版本元数据一致。沿用 V2 的 JDI 类重定义，字节码唯一变更为 `ChunkPos.isValid(int,int)` 的坐标上限比较。日志确认原版 26.3、FarLands `vanilla-generation-keys-v1`、JDI `jdi-batch-v1`、种子、帧、请求顺序及成功试次的 `save-all flush` 和停服保存。JDI 和写入探针只存在实验目录。[构建](../build/v3/build.log)
 - V3.03a 开启结构时 FarLands 完成全部 54 个 FULL，原版在请求 `(134217704,2)` 的 FEATURES 时阻塞。V3.03b 东侧缩窗在 `(134217709,2)` 阻塞。V3.03d 西侧含沉船的较高 Z 窗口在 `(134217700,3)` 阻塞。三次堆栈均指向 `MineshaftPieces$MineShaftPiece.isInInvalidLocation → getBiome → WorldGenRegion.getChunk`，未得原版 FULL。V3.03f 西侧收至 Z=0 后，双方完成报告区两块及直接邻块共 12 个 FULL；另有一圈共计 30 次 FEATURES。V3.03e 单独关闭结构后，全窗口两侧各完成 100 个 FEATURES 请求及 54 个 FULL。V3.03c/g 在新世界单独请求 STRUCTURE_STARTS，分别存下双方 54／270 个同坐标 protochunk。[全窗原版阻塞](../build/v3/structures-on/vanilla/console.log) · [东侧](../build/v3/subset-on/vanilla/console.log) · [西侧外圈](../build/v3/west-on/vanilla/console.log)
@@ -1406,3 +1406,57 @@
 - JDK 25 `gradlew.bat --offline --no-parallel :mod:build :patcher-cli:build` 成功，含 `frameCoordinateCheck`。测试、构建与 26.3-A FarLands 覆盖安装的 mod SHA-256 均为 `c401dba16817f611d46a596bdc6fa3f9c92c1a000d055401f85689f468a680a1`。备份旧 mod 为同目录后缀 `.before-generation-cache-keys-bc8ba91`。已安装的 identity fork SHA-256 为 `9ba9fda02ed8c74b6563047cd5c4d5bdf6719d9aae8447be5580e1894cf2986e`，与同版补丁器重打件的 ZIP 项名及内容逐项相同。
 
 [构建](../build/cache-keys/build.log) · [逐格及 NBT 对照](../build/cache-keys/comparison.log) · [各试次启动与保存日志](../build/cache-keys/candidate) · [覆盖安装校验](../build/cache-keys/install.log)
+
+## V3 · 结构整数边界与双组验收
+
+- **closed**。开工 HEAD `c53fe0f`，工作树干净。完成条件见 [TASK.md](TASK.md)。种子 1729，普通主世界，视距与模拟距离 4，串行，同序请求 FEATURES 再取 FULL，生成轮次各用新世界。运行标记为 `structure-wide-midpoint-v1`，世界设置从存档回读。诊断原版使用 SHA-1 经版本元数据验证的 Mojang 26.3 专服，JDI 唯一字节码改动为放宽 `ChunkPos.isValid(int,int)` 的坐标上限。JDI 及 NBT 脚本为验收探针。
+- V3.04 基线在 `(134217704,2)` 的 FEATURES 重现。堆栈落在 `MineshaftPieces.java:100` 的群系查询。该处原版中点加法回绕后访问生成区外。运行到这里的方块坐标仍在 32 位有符号范围。该试次无法用作 B 的方块或结构对照。 [原版日志](../build/v3-wide/boundary-baseline/vanilla/console.log)
+
+### 26.3 结构坐标审计
+
+行号取自 Mojang 26.3 专服类的 LineNumberTable。反汇编检查 257 个类，覆盖结构包及其区块生成、定位入口，并复核 mod 的帧迁移和保存边界。下表区分绝对坐标进入 int 后的风险和实际进入局部窗口时的取值范围。
+
+| 位置 | 运算与处理 |
+| --- | --- |
+| `MineshaftPieces.java:93–98` | 裁剪盒边界先扩 1 格，随后 `(min + max) / 2`。两端同为高位正数或负数时会回绕。裁剪使用局部坐标；群系采样替换为宽中点。 |
+| `JigsawPlacement.java:302–303` | 村庄、试炼密室等起点盒的 X/Z 端点直接相加再除 2；回绕会传入高度采样和拼接。用宽中点替换保存的 X/Z 中心。 |
+| `ChunkPos.java:126–138,170–174`、`ChunkGenerator.java:421–429,564–594` | 区块乘 16、加格偏移、构造写入盒和结构引用窗口。在 2^31 方块边界若用绝对 int 即可回绕。运行时输入是局部区块；绝对起点和引用走宽键。 |
+| `BoundingBox.java:77–90,140–169,175–181,206–212,229–241`、`StructurePiece.java:135–159,171–180,469–470`、`StructureStart.java:86–102` | 盒朝向、边界偏移、跨度、块距、放置坐标。通用盒中心为 `min + (max - min + 1) / 2`，计算的是局部短跨度，加回局部端点；保持它自己的取中语义。跨帧几何偏移在 `FrameStructureGeometry.translate` 用 long 求差，再校验后缩窄。 |
+| `MineshaftPieces.java:179`、`StrongholdPieces.java:205`、`StrongholdStructure.java:25–48` | 比较距起始件的局部坐标差，生成和移动局部盒。要塞同心环在 `ChunkGeneratorStructureState.java:118–167` 计算；本轮没有把近域环外推到远域。 |
+| `OceanMonumentStructure.java:35–52,62–80`、`OceanMonumentPieces.java:88–114,172–176` | 群系检查、起点减 29、重读后重建、旋转房间盒与区块相交。查询和几何按局部帧，重建种子列有宽地址。高位绝对 int 若直接减偏移会跨界。 |
+| `RuinedPortalStructure.java:121–137`、`RuinedPortalPiece.java:155–177,231–265` | 模板盒中心采样、扩盒和局部距离。用 `BoundingBox.getCenter`，跨度和局部距离有界。Jigsaw 子件及其他模板盒的平移见 `JigsawPlacement.java:75–260`、`StructureTemplate.java:235,511–550,577–589`，以局部锚点加模板偏移。 |
+| `RandomSpreadStructurePlacement.java:62–72`、`BuriedTreasureStructure.java:25–27`、`EndCityStructure.java:27–50`、`NetherFortressStructure.java:36–57` | 区块网格乘加、区块中心和结构锚点偏移。随机网格由现有 `RandomSpreadStructureFrameMixin` 先走宽绝对网格再回局部。其余锚点经局部区块/模板入口。fork 的 `FarStructureSkipPatch` 守卫读取局部列，阈值 67,108,863 列，局部安全域约 1,875,000 列。 |
+
+- V3.05 矿井和 Jigsaw 用 long 求局部和，以绝对坐标 BigInteger 的符号还原原版对奇数和的向零舍入；返回值仍为局部查询坐标。移除了旧矿井跳过注入。独立算术探针以 BigInteger 绝对坐标相加、除 2 后回局部为基准，检查 140,000 项，含 int 两端、正负 2^31 和正负 2^100 的原点。 [算术记录](../build/v3-wide/midpoint-check.log)
+- V3.06 只修中点时，A 两处完整起点 NBT 已 0 差异，方块尚差 97 和 95 格。分别启用晶洞采样、海带计数的绝对坐标。先修晶洞，同一个村庄样本从 97 降到 0，海底废墟仍为 95。再修海带计数，两处都为 0。仅对采样坐标投影，写入位置仍走局部帧。
+
+### A · 诊断原版双端对照
+
+种子 1729，开启结构，`cacheKeys=vanilla`。每组同序生成目标及外一圈的 9 个 FEATURES，再取目标 FULL。逐格检查 Y=-64…319。对完整结构起点 NBT 统一绝对坐标，核对包围盒、模板坐标与 Jigsaw 接点及其余字段。FarLands 的帧专用存储字段在归一化时处理。
+
+| 绝对区块 | 起点 | 方块状态 | 起点 NBT |
+| --- | --- | ---: | ---: |
+| (8388600,9)，约 2^27 | `village_plains`，137 件 | 0／98,304 | 0 |
+| (67108847,8)，约 2^30 | `ocean_ruin_warm`，1 件 | 0／98,304 | 0 |
+
+- (8388600,9) 双方方块 SHA-256 `08f1aaf37a7b49256e8735f34b3924e57c4d190ac9053a855f702565cb2abf6d`，归一化起点 `c7008cd4d1af57dc1236f4828a08d61bfad2c9839be4d5522ba0b0a31d43a120`。
+- (67108847,8) 双方方块 SHA-256 `b4db9e4d99b8125c1ec3c740bda1b1b8e2611f46ba4affe888c4d613874543d9`，归一化起点 `5a79c1ade991db30d889fead71efe0252361cbdabefa484e9379784aa24e6505`。 [A 双端对照](../build/v3-wide/a-evidence.log)
+
+### B · 2^31 邻域生成与重读
+
+V3.07 开启结构，`cacheKeys=vanilla`，种子及生成条件同 A。绝对区块 X=134217699…134217729、Z=-1…6，原点 (134217711,0,0)。330 次 FEATURES 请求和 248 次 FULL 请求完成，覆盖原版失败的 (134217704,2) 及 2^31 方块坐标两侧。失败列在 FarLands 的方块 SHA-256 为 `05f8b9e4246d93b356a0eef2df524e10ded148988c5305c2bea06ad892fbe50e`。
+
+| 起点类型 | 数量 | 件数 | 绝对区块 |
+| --- | ---: | ---: | --- |
+| `minecraft:mineshaft` | 4 | 630 | (134217701,6)、(134217705,6)、(134217716,2)、(134217726,5) |
+| `minecraft:shipwreck` | 1 | 1 | (134217701,1) |
+| `minecraft:ruined_portal` | 1 | 1 | (134217726,5) |
+| `minecraft:shipwreck_beached` | 1 | 1 | (134217729,2) |
+
+执行 `save-all flush` 后正常停服。重启从存档读取原点，请求 EMPTY 直接返回 248 个持久 FULL 区块，运行时逐块起点数与保存前一致。独立校验同时读取 MCA 和远端搁浅沉船所在的 G2C1，核对绝对坐标、块状态和完整起点 NBT，重启前后均 0 差异。B 的宽中点取正确绝对位置；在导致原版回绕的输入上，不能同时保留该错误采样位置和取得成功生成的原版对照。 [生成](../build/v3-wide/b31-release/farlands/force-full.log) · [重读](../build/v3-wide/b31-release/farlands/reload-force-full.log) · [落盘核对](../build/v3-wide/b-evidence-final.log) · [地形统计](../build/v3-wide/terrain-stats.log)
+
+### 回归与安装
+
+- V3.08 两种 `cacheKeys` 在近域 (3,-2) 的零帧解压 NBT 均与前版逐字节一致，共 30,472 字节，SHA-256 `19e12b4bc920231fca7cf10ad6ec04ec050563b18363f8e59c8fd78b2037775f`。远域 (134217711,0) 关闭结构时，每个模式与自己的前版、以及帧原点 X=134217711 对 X=134217710，均为 0／98,304 差异且解压 NBT 一致。两模式之间仍差 3,620 格，与前版相同。  [缓存键回归](../build/v3-wide/regression-evidence.log)
+- (134217705,6) 开启结构、按同序生成，帧原点 X=134217711 对 X=134217696。两种缓存模式各为 0／98,304 差异，172 件矿井的归一化完整起点 NBT 同样 0 差异。 [结构移帧回归](../build/v3-wide/frame-structure-evidence.log)
+- V3.09 JDK 25 `gradlew.bat --offline --no-parallel :mod:build :patcher-cli:build` 成功，含 `frameCoordinateCheck`。测试件、构建件及覆盖至 26.3-A FarLands 的 mod SHA-256 均为 `195b5d9a45d590a4e68b7a84864ee307a57135755b8df1798dd69a85c0173c9e`。旧件备份后缀 `.before-v3-wide-c53fe0f`。已安装 identity fork SHA-256 `9ba9fda02ed8c74b6563047cd5c4d5bdf6719d9aae8447be5580e1894cf2986e`，本轮同步重打后 34,225 个 ZIP 项名及内容与其逐项相同。 [构建](../build/v3-wide/build-release.log) · [安装](../build/v3-wide/install.log)
