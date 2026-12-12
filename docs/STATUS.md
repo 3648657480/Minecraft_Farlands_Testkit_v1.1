@@ -5,6 +5,25 @@
 
 更新：2026-12-10
 
+## V4 · 远域存档闭环
+
+- **closed**。开工 HEAD `b1c4004`，跟踪工作树干净，无 Java 进程。V3 已关闭。JDK 25 执行 `gradlew.bat --offline --no-parallel :mod:build :patcher-cli:build` 成功，含 `frameCoordinateCheck`。实际运行 mod 与配套 26.3 identity fork 的 SHA-256 分别为 `195b5d9a45d590a4e68b7a84864ee307a57135755b8df1798dd69a85c0173c9e` 和 `9ba9fda02ed8c74b6563047cd5c4d5bdf6719d9aae8447be5580e1894cf2986e`。[构建日志](../build/v4/build.log)
+- 运行前预期：普通主世界种子 1729，结构开启，串行，视距和模拟距离 4。在两个新世界分别让 testgen 以绝对 X/Z (2147483600,0) 和 (1800000000000000000000000,0) 所在区块为帧原点并取 FULL，记录地表。通过服务端探针放连续三金块、一个装 17 钻石的箱子和一块固定文本的告示牌。正常 flush、stop 后分别重开各自同一个存档，先请求 EMPTY 确认读回持久 FULL，要求摆放坐标、箱子完整 NBT、告示牌文本及逐格状态 SHA-256 均一致。另以 V3 的设置重跑近域 (3,-2)，原始解压 NBT 应逐字节一致。记录存档路径及任何差异，生产代码无改动。
+- V4.01 两处均通过。运行标记为 `structure-wide-midpoint-v1` 和 `testgen-grid-v4`。各用 testgen 初始化帧并生成地形，独立探针通过 `ServerLevel.setBlock`、箱子和告示牌 API 摆放。种子、普通主世界和结构开关从存档校验。每次写入和重启读回都执行 `save-all flush` 与 `stop`，服务端正常退出。重启沿用原世界目录及存盘原点，首次 EMPTY 请求报告持久状态 `minecraft:full`。[明细](../build/v4/confirmed/report.json)
+
+| 校验 | 2^31 邻域（X=2147483600） | 极远（X=1800000000000000000000000） |
+| --- | --- | --- |
+| 绝对区块 (X,Z) 与中心地表 Y | (134217725,0)，69 | (112500000000000000000000,0)，-55 |
+| 金块与绝对坐标 | 通过，(X…X+2,65,4) | 通过，(X…X+2,-54,4) |
+| 箱子坐标、完整 NBT、物品 | 通过，(X+4,65,4)，槽 0 的 17 钻石 | 通过，(X+4,-54,4)，槽 0 的 17 钻石 |
+| 告示牌坐标、文本和完整 NBT | 通过，(X+1,66,4) | 通过，(X+1,-53,4) |
+| 整块方块状态 | 通过，0／98,304 格差异 | 通过，0／98,304 格差异 |
+
+- 五个目标位置放置前都是空气；告示牌立在中间金块上，正面四行是 `V4 persist`、`17 diamonds`、空、空。2^31 样本在 (2147483600,64,4) 补了一格石头，将金块线垫平。箱子及告示牌的运行时 NBT 重启前后逐字节相同，盘上记录的完整 NBT 也分别一致。MCA 的方块实体 X 为 NBT int，G2C1 的方块实体 X 为可精确解码的有符号字节数组。[2^31 写入](../build/v4/confirmed/int31/write-console.log) · [2^31 重启](../build/v4/confirmed/int31/reload-console.log) · [极远写入](../build/v4/confirmed/extreme/write-console.log) · [极远重启](../build/v4/confirmed/extreme/reload-console.log)
+- V4.02 指纹覆盖 Y=-64…319、按 Y→Z→X 排列、每格一行完整状态。停服前运行时、首停落盘、重启运行时、重启再停服落盘四份的 SHA-256 在 2^31 样本均为 `2be33237f0a77d23cac05211c2ca3afe38b23d2883ac37deac781ffcc097df5e`，在极远样本均为 `2e956d12b08b7d4b1063c04f580e2314ad10bbd69dc137fdbc6e12913baf38bf`。首轮解析将省略默认属性的磁盘状态直接和完整运行时状态比较，两处分别显示 14,639 和 2,562 格文本差异，例如 `deepslate` 的 `axis=y`、`lava` 的 `level=0`。复跑仅给探针增加注册表默认状态导出，独立解码补齐默认值后四份逐格比较均为 0 差异，两个运行时指纹复现首轮。[首轮解析记录](../build/v4/report.json) · [复跑报告](../build/v4/confirmed/report.json)
+- V4.03 近域沿用 V3 对照设置，关闭结构，以相同有序 FEATURES 路径生成零帧 (3,-2)。原始解压 NBT 与 V3 基线逐字节一致，均为 30,472 字节，SHA-256 `19e12b4bc920231fca7cf10ad6ec04ec050563b18363f8e59c8fd78b2037775f`。[比较日志](../build/v4/near.log) · [近域存档](../build/v4/near/world/dimensions/minecraft/overworld/region/r.0.-1.mca)
+- 最终存档：[2^31 邻域 MCA, r.4194303.0.mca](../build/v4/confirmed/int31/world/dimensions/minecraft/overworld/region/r.4194303.0.mca) · [极远 G2C1](../build/v4/confirmed/extreme/world/dimensions/minecraft/overworld/farlands_sections/3b3b93988b05f05d391fcd5e8f96e5c0170cc1479d8e3862c5d59fbdd71a9cc9.g2c)。首停快照分别在各试次目录的 `before-restart.mca` 和 `before-restart.g2c`。服务端注入与脚本是本地验收探针，保存在 `build/v4/probe`。
+
 ## 单人世界启动与加载预算
 
 - **paused**。边界为现有启动计时和加载预算实现，恢复条件为安排下列固定种子实机采样。01 轮只加启动计时。预期每次进入单人世界输出一条 `[Boot]`，覆盖原点、实体存储、区块缓存、出生点准备和首个列请求。验收用 26.3 fork、固定种子 1729 的新世界，记录固定点 (50, -29) 的地表高度、运行标记和各段耗时。
